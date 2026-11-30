@@ -1,5 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useAuth } from '@/hooks/use-auth'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Camera, Trash2 } from 'lucide-react'
 import { useSearchParams, Link } from 'react-router-dom'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -33,6 +35,7 @@ import ProfilesPage from '@/pages/profiles/ProfilesPage'
 import { ClientNotificationSettingsTab } from '@/components/settings/ClientNotificationSettingsTab'
 import { DesignSettingsTab } from '@/components/settings/DesignSettingsTab'
 import ClientPortalSettingsTab from '@/components/settings/ClientPortalSettingsTab'
+>>>>>>>
 import { AiTicketSettingsTab } from '@/components/settings/AiTicketSettingsTab'
 import { ClientConsumptionAgentTab } from '@/components/settings/ClientConsumptionAgentTab'
 import { AutoAssignSettingsTab } from '@/components/settings/AutoAssignSettingsTab'
@@ -430,7 +433,59 @@ export default function SettingsPage() {
     }
   }
 
+  /**
+   * Foto do perfil do colaborador: grava no campo `avatar` (file) já existente na
+   * coleção users (limite de 5 MB). Ao salvar, atualiza o authStore para que o
+   * avatar do topo exiba a foto no lugar da inicial sem recarregar a página.
+   */
+  const avatarFileInputRef = useRef<HTMLInputElement>(null)
+  const avatarFilename = user?.avatar || ''
+  const avatarUrl = avatarFilename
+    ? `${import.meta.env.VITE_POCKETBASE_URL}/api/files/users/${user!.id}/${avatarFilename}`
+    : ''
+  const [avatarSaving, setAvatarSaving] = useState(false)
+  const [avatarRemoving, setAvatarRemoving] = useState(false)
+
+  const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || !user || avatarSaving) return
+    if (!file.type.startsWith('image/')) {
+      toast({ title: 'Selecione um arquivo de imagem (JPG, PNG ou WEBP).', variant: 'destructive' })
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast({ title: 'A imagem deve ter no máximo 5 MB.', variant: 'destructive' })
+      return
+    }
+    setAvatarSaving(true)
+    try {
+      await pb.collection('users').update(user.id, { avatar: file })
+      await refreshUser()
+      toast({ title: 'Foto do perfil atualizada' })
+    } catch {
+      toast({ title: 'Erro ao enviar a foto', variant: 'destructive' })
+    } finally {
+      setAvatarSaving(false)
+    }
+  }
+
+  const handleAvatarRemove = async () => {
+    if (!user || avatarRemoving) return
+    setAvatarRemoving(true)
+    try {
+      await pb.collection('users').update(user.id, { avatar: null })
+      await refreshUser()
+      toast({ title: 'Foto do perfil removida' })
+    } catch {
+      toast({ title: 'Erro ao remover a foto', variant: 'destructive' })
+    } finally {
+      setAvatarRemoving(false)
+    }
+  }
+
   const handleVoiceToggle = (checked: boolean) => {
+>>>>>>>
     setVoiceEnabled(checked)
     setVoiceAlertsEnabled(checked)
     toast({ title: checked ? 'Alertas de voz ativados' : 'Alertas de voz desativados' })
@@ -972,6 +1027,74 @@ export default function SettingsPage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4 p-6">
+              {/* Foto do perfil: exibida no avatar do topo no lugar da inicial quando definida */}
+              <div className="flex items-center gap-4 pb-2">
+                <Avatar className="h-16 w-16 border border-border">
+                  {avatarUrl && <AvatarImage src={avatarUrl} alt="Foto do perfil" />}
+                  <AvatarFallback className="bg-primary text-primary-foreground font-bold">
+                    {(user?.name || 'US').substring(0, 2).toUpperCase()}
+                  </AvatarFallback>
+                </Avatar>
+                <div className="flex flex-col items-start gap-2">
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={avatarFileInputRef}
+                      id="profile-photo-input"
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={handleAvatarFileChange}
+                      disabled={avatarSaving || avatarRemoving}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="itsm-btn-secondary"
+                      onClick={() => avatarFileInputRef.current?.click()}
+                      disabled={avatarSaving || avatarRemoving}
+                    >
+                      {avatarSaving ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Enviando...
+                        </>
+                      ) : (
+                        <>
+                          <Camera className="mr-2 h-4 w-4" />
+                          {avatarUrl ? 'Trocar foto' : 'Adicionar foto'}
+                        </>
+                      )}
+                    </Button>
+                    {avatarUrl && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="text-red-600 hover:text-red-700 dark:text-red-400"
+                        onClick={handleAvatarRemove}
+                        disabled={avatarSaving || avatarRemoving}
+                      >
+                        {avatarRemoving ? (
+                          <>
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            Removendo...
+                          </>
+                        ) : (
+                          <>
+                            <Trash2 className="mr-2 h-4 w-4" />
+                            Remover
+                          </>
+                        )}
+                      </Button>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 max-w-md">
+                    Formatos JPG, PNG ou WEBP de até 5&nbsp;MB. A foto aparece no avatar no lugar
+                    da inicial do nome.
+                  </p>
+                </div>
+              </div>
               <div className="space-y-1.5">
                 <label className="itsm-label">Nome</label>
                 <Input
