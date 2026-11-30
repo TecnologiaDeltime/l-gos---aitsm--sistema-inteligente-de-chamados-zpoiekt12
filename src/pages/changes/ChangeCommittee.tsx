@@ -458,7 +458,11 @@ export default function ChangeCommittee() {
               </div>
               <div>
                 <Label className="text-xs">Empresa *</Label>
-                <Select value={companyId} onValueChange={handleCompanyChange}>
+                <Select
+                  value={companyId}
+                  onValueChange={handleCompanyChange}
+                  disabled={isInternal && !!companyId}
+                >
                   <SelectTrigger>
                     <SelectValue placeholder="Selecione a empresa" />
                   </SelectTrigger>
@@ -470,6 +474,12 @@ export default function ChangeCommittee() {
                     ))}
                   </SelectContent>
                 </Select>
+                {isInternal && !!companyId && (
+                  <p className="text-[10px] text-muted-foreground mt-1">
+                    Comitê Interno: empresa fixada — as votações acontecem nas mudanças desta
+                    empresa.
+                  </p>
+                )}
               </div>
             </div>
 
