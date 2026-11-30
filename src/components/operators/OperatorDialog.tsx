@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { UsersRound } from 'lucide-react'
 import {
   Dialog,
@@ -78,54 +78,83 @@ export function OperatorDialog({
 
   const isEditing = !!operator
 
+  // Chave da sessão do formulário: o reset só pode acontecer quando o diálogo
+  // abre (ou troca o operador em edição). Atualizações em segundo plano de
+  // profiles/teams (ex.: realtime de users) NÃO devem limpar os campos digitados.
+  const formSessionRef = useRef<string | null>(null)
+
   useEffect(() => {
-    if (open) {
-      if (operator) {
-        // Splitting full name if first_name is not yet populated
-        const parts = (operator.name || '').split(' ')
-        setFirstName(operator.first_name || parts[0] || '')
-        setLastName(operator.last_name || parts.slice(1).join(' ') || '')
-        setEmail(operator.email || '')
-        setPassword('')
-        setPasswordConfirm('')
-
-        if (operator.team && teams.includes(operator.team)) {
-          setTeam(operator.team)
-          setCustomTeam('')
-        } else if (operator.team) {
-          setTeam('custom')
-          setCustomTeam(operator.team)
-        } else {
-          setTeam(teams[0] || '')
-          setCustomTeam('')
-        }
-
-        setType(operator.type || 'Interno')
-        setExtension(operator.extension || '')
-        setMobile(operator.mobile || operator.phone || '')
-        setProfileId(operator.profile_id || '')
-        setActive(operator.active ?? true)
-        setPosition(operator.position || '')
-      } else {
-        setFirstName('')
-        setLastName('')
-        setEmail('')
-        setPassword('Skip@Pass')
-        setPasswordConfirm('Skip@Pass')
-        setTeam(teams[0] || 'Suporte N1')
-        setCustomTeam('')
-        setType('Interno')
-        setExtension('')
-        setMobile('')
-        // Pick default profile (e.g. Técnico N1 or first non-admin)
-        const defaultProfile = profiles.find((p) => p.name === 'Técnico N1') || profiles[0]
-        setProfileId(defaultProfile?.id || '')
-        setActive(true)
-        setPosition('Analista de Suporte')
-      }
-      setError(null)
+    if (!open) {
+      formSessionRef.current = null
+      return
     }
+    const sessionKey = isEditing ? `edit:${operator?.id}` : 'create'
+    if (formSessionRef.current === sessionKey) return
+    formSessionRef.current = sessionKey
+
+    if (operator) {
+      // Splitting full name if first_name is not yet populated
+      const parts = (operator.name || '').split(' ')
+      setFirstName(operator.first_name || parts[0] || '')
+      setLastName(operator.last_name || parts.slice(1).join(' ') || '')
+      setEmail(operator.email || '')
+      setPassword('')
+      setPasswordConfirm('')
+
+      if (operator.team && teams.includes(operator.team)) {
+        setTeam(operator.team)
+        setCustomTeam('')
+      } else if (operator.team) {
+        setTeam('custom')
+        setCustomTeam(operator.team)
+      } else {
+        setTeam(teams[0] || '')
+        setCustomTeam('')
+      }
+
+      setType(operator.type || 'Interno')
+      setExtension(operator.extension || '')
+      setMobile(operator.mobile || operator.phone || '')
+      setProfileId(operator.profile_id || '')
+      setActive(operator.active ?? true)
+      setPosition(operator.position || '')
+    } else {
+      setFirstName('')
+      setLastName('')
+      setEmail('')
+      setPassword('Skip@Pass')
+      setPasswordConfirm('Skip@Pass')
+      setTeam(teams[0] || 'Suporte N1')
+      setCustomTeam('')
+      setType('Interno')
+      setExtension('')
+      setMobile('')
+      // Pick default profile (e.g. Técnico N1 or first non-admin)
+      const defaultProfile = profiles.find((p) => p.name === 'Técnico N1') || profiles[0]
+      setProfileId(defaultProfile?.id || '')
+      setActive(true)
+      setPosition('Analista de Suporte')
+    }
+    setError(null)
   }, [open, operator, profiles, teams])
+
+  // Fallback: se as equipes chegarem depois da abertura, aplica o padrão
+  // apenas quando o valor atual não é válido — sem tocar no que foi digitado.
+  useEffect(() => {
+    if (!open || isEditing) return
+    if (teams.length > 0 && team !== 'custom' && !teams.includes(team)) {
+      setTeam(teams[0])
+    }
+  }, [open, isEditing, teams, team])
+
+  // Fallback análogo para o perfil de acesso padrão.
+  useEffect(() => {
+    if (!open || isEditing || profileId) return
+    if (profiles.length > 0) {
+      const defaultProfile = profiles.find((p) => p.name === 'Técnico N1') || profiles[0]
+      if (defaultProfile) setProfileId(defaultProfile.id)
+    }
+  }, [open, isEditing, profiles, profileId])
 
   // Carrega as equipes (filas) que o gestor acompanha via supervisor_team_links
   useEffect(() => {
