@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
+  ArrowLeft,
   Camera,
   CheckCircle2,
   Eye,
@@ -137,6 +139,7 @@ function matchesDeviceSearch(device: InventoryDevice, tokens: string[]): boolean
 
 export default function InventoryPage() {
   const { toast } = useToast()
+  const navigate = useNavigate()
   const { canAccessItem, isGestor, isAdmin } = usePermissions()
   const canManage = isAdmin || isGestor || canAccessItem('inventory', 'inventario_gerenciar')
 
@@ -281,6 +284,16 @@ export default function InventoryPage() {
     }
   }
 
+  const handleBack = () => {
+    // Com entrada anterior no histórico do app, volta para ela; senão vai ao Dashboard.
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
+    if (idx > 0) {
+      navigate(-1)
+    } else {
+      navigate('/dashboard', { replace: true })
+    }
+  }
+
   const handleActivate = async (device: InventoryDevice) => {
     setActivatingId(device.id)
     try {
@@ -298,11 +311,22 @@ export default function InventoryPage() {
   return (
     <div className="space-y-6 p-4 md:p-6">
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Inventário de Aparelhos</h1>
-          <p className="text-sm text-muted-foreground">
-            Aparelhos de celular e câmera utilizados pela equipe de campo nos laudos fotográficos.
-          </p>
+        <div className="flex items-start gap-3">
+          <Button
+            variant="outline"
+            onClick={handleBack}
+            className="min-h-[44px] shrink-0"
+            aria-label="Voltar para a tela anterior"
+          >
+            <ArrowLeft className="mr-2 h-4 w-4" />
+            Voltar
+          </Button>
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">Inventário de Aparelhos</h1>
+            <p className="text-sm text-muted-foreground">
+              Aparelhos de celular e câmera utilizados pela equipe de campo nos laudos fotográficos.
+            </p>
+          </div>
         </div>
         {canManage && (
           <Button onClick={openCreate} className="min-h-[44px]">
