@@ -8,6 +8,7 @@ import {
   Crown,
   ShieldAlert,
   ShieldCheck,
+  Vote,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -80,6 +81,7 @@ export default function ChangeCommittee() {
   const [selectedMembers, setSelectedMembers] = useState<string[]>([])
   const [memberType, setMemberType] = useState<Record<string, 'user' | 'client_contact'>>({})
   const [active, setActive] = useState(true)
+  const [isInternal, setIsInternal] = useState(false)
   const [votingDeadlineHours, setVotingDeadlineHours] = useState(48)
   const [saving, setSaving] = useState(false)
 
@@ -173,6 +175,7 @@ export default function ChangeCommittee() {
     setSelectedMembers([])
     setMemberType({})
     setActive(true)
+    setIsInternal(false)
     setVotingDeadlineHours(48)
     setOpen(true)
   }
@@ -187,6 +190,7 @@ export default function ChangeCommittee() {
     setSelectedMembers(c.members || [])
     setMemberType(c.member_type || {})
     setActive(c.active ?? true)
+    setIsInternal(c.is_internal ?? false)
     setVotingDeadlineHours(c.voting_deadline_hours ?? 48)
     setOpen(true)
   }
@@ -287,6 +291,7 @@ export default function ChangeCommittee() {
         chairperson,
         member_type: memberType,
         active,
+        is_internal: isInternal,
         voting_deadline_hours: votingDeadlineHours,
       }
       if (editTarget) {
@@ -360,15 +365,22 @@ export default function ChangeCommittee() {
                       )}
                       <h3 className="font-semibold text-sm">{c.name}</h3>
                     </div>
-                    <Badge
-                      className={
-                        isEmerg
-                          ? 'bg-green-100 text-green-700 hover:bg-green-100'
-                          : 'bg-blue-100 text-blue-700 hover:bg-blue-100'
-                      }
-                    >
-                      {c.committee_type || 'Padrão'}
-                    </Badge>
+                    <div className="flex items-center gap-1">
+                      {c.is_internal && (
+                        <Badge className="bg-violet-100 text-violet-700 hover:bg-violet-100 gap-1">
+                          <Vote className="h-3 w-3" /> Comitê Interno
+                        </Badge>
+                      )}
+                      <Badge
+                        className={
+                          isEmerg
+                            ? 'bg-green-100 text-green-700 hover:bg-green-100'
+                            : 'bg-blue-100 text-blue-700 hover:bg-blue-100'
+                        }
+                      >
+                        {c.committee_type || 'Padrão'}
+                      </Badge>
+                    </div>
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {c.description || 'Sem descrição'}
@@ -557,6 +569,21 @@ export default function ChangeCommittee() {
             <div className="flex items-center gap-2">
               <Switch checked={active} onCheckedChange={setActive} />
               <Label className="text-xs">Ativo</Label>
+            </div>
+
+            <div className="rounded-lg border p-3 space-y-2">
+              <div className="flex items-center gap-2">
+                <Switch checked={isInternal} onCheckedChange={setIsInternal} id="is-internal" />
+                <Label htmlFor="is-internal" className="text-xs">
+                  Comitê Interno (vota nas mudanças da empresa cadastrada)
+                </Label>
+              </div>
+              {isInternal && (
+                <p className="text-[10px] text-muted-foreground">
+                  Os membros deste comitê votarão (Aprovar/Recusar) nas mudanças desta empresa. O
+                  resultado finaliza a mudança por maioria simples.
+                </p>
+              )}
             </div>
 
             <div>

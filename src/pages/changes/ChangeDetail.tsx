@@ -16,6 +16,7 @@ import {
   Users,
   ShieldAlert,
   Send,
+  Vote,
 } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
@@ -44,9 +45,14 @@ import {
   updateChange,
   decideChangeApproval,
   submitChangeForApproval,
+  voteChangeCommitteeInternal,
   type ChangeRecord,
 } from '@/services/changes'
-import { getCommitteeByCompanyAndType } from '@/services/change-committee'
+import {
+  getCommitteeByCompanyAndType,
+  getCommitteeVotes,
+  type CommitteeVoteRecord,
+} from '@/services/change-committee'
 import { CHANGE_STATUSES } from '@/lib/change-constants'
 import {
   ChangeStatusBadge,
@@ -62,15 +68,17 @@ export default function ChangeDetail() {
   const { id } = useParams<{ id: string }>()
   const { user } = useAuth()
   const { toast } = useToast()
-  const { canEdit, canDelete } = usePermissions()
+  const { canEdit, canDelete, canView } = usePermissions()
   const canEditChanges = canEdit('changes_lista') || canEdit('changes')
   const canDeleteChanges = canDelete('changes_lista') || canDelete('changes')
   const [change, setChange] = useState<ChangeRecord | null>(null)
   const [auditLogs, setAuditLogs] = useState<any[]>([])
   const [approvals, setApprovals] = useState<any[]>([])
   const [committee, setCommittee] = useState<any | null>(null)
+  const [committeeVotes, setCommitteeVotes] = useState<CommitteeVoteRecord[]>([])
   const [voteComment, setVoteComment] = useState('')
   const [processing, setProcessing] = useState<string | null>(null)
+  const [committeeVoteProcessing, setCommitteeVoteProcessing] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [showSubmit, setShowSubmit] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -131,6 +139,9 @@ export default function ChangeDetail() {
     getChangeApprovals(id)
       .then(setApprovals)
       .catch(() => {})
+    getCommitteeVotes(id)
+      .then(setCommitteeVotes)
+      .catch(() => setCommitteeVotes([]))
   }
   useEffect(() => {
     loadData()
@@ -138,12 +149,72 @@ export default function ChangeDetail() {
   useRealtime('changes', () => loadData())
   useRealtime('change_audit_logs', () => loadData())
   useRealtime('change_approvals', () => loadData())
+  useRealtime('change_committee_votes', () => loadData())
 
   const handleStatusChange = async (newStatus: string) => {
     if (!id) return
     await updateChange(id, { status: newStatus })
     toast({ title: `Status alterado para: ${newStatus}` })
     loadData()
+  }
+
+  // ===== Comitê Interno (vota nas mudanças da empresa cadastrada) =====
+  const isInternalCommittee = !!(committee as any)?.is_internal
+  const inInternalVoting =
+    change?.status === 'Solicitada' || change?.status === 'Aguardando Aprovação'
+
+  const myInternalVote = useMemo(
+    () => committeeVotes.find((v) => v.voter === user?.id),
+    [committeeVotes, user],
+  )
+
+  const internalVoteCounts = useMemo(() => {
+    let approved = 0
+    let refused = 0
+    committeeVotes.forEach((v) => {
+      if (v.vote === 'Aprovado') approved++
+      else if (v.vote === 'Recusado') refused++
+    })
+    const totalMembers = ((committee as any)?.members || []).length
+    const needed = totalMembers > 0 ? Math.floor(totalMembers / 2) + 1 : 0
+    return { approved, refused, totalMembers, needed, voted: committeeVotes.length }
+  }, [committeeVotes, committee])
+
+  const internalVoteResult = useMemo(() => {
+    const { approved, refused, totalMembers, needed } = internalVoteCounts
+    if (totalMembers === 0) return ''
+    if (approved >= needed) return 'Aprovada'
+    if (refused >= needed) return 'Recusada'
+    return ''
+  }, [internalVoteCounts])
+
+  const canVoteInternal =
+    !!change &&
+    !!committee &&
+    isInternalCommittee &&
+    inInternalVoting &&
+    !change.approval_status?.match(/^(Aprovada|Recusada)$/) &&
+    !!user?.id &&
+    ((committee as any)?.members || []).includes(user.id) &&
+    !myInternalVote
+
+  const handleCommitteeVote = async (vote: 'Aprovado' | 'Recusado') => {
+    if (!id) return
+    setCommitteeVoteProcessing(vote)
+    try {
+      await voteChangeCommitteeInternal(id, vote, voteComment)
+      toast({ title: `Voto registrado: ${vote}` })
+      setVoteComment('')
+      loadData()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao registrar voto',
+        description: err?.message || err?.response?.message || 'Não foi possível registrar o voto.',
+        variant: 'destructive',
+      })
+    } finally {
+      setCommitteeVoteProcessing(null)
+    }
   }
 
   const myApproval = useMemo(
@@ -584,6 +655,117 @@ export default function ChangeDetail() {
                   </p>
                 )
               )}
+            </div>
+          )}
+
+          {isInternalCommittee && canView('changes_committee_vote') && (
+            <div className="itsm-card p-4 space-y-3">
+              <h3 className="font-semibold text-sm border-b pb-2 flex items-center gap-2">
+                <Vote className="h-4 w-4" /> Comitê Interno
+              </h3>
+              <div className="text-xs space-y-1">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Aprovações</span>
+                  <Badge className="bg-green-100 text-green-700 hover:bg-green-100">
+                    {internalVoteCounts.approved}
+                  </Badge>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Rejeições</span>
+                  <Badge className="bg-red-100 text-red-700 hover:bg-red-100">
+                    {internalVoteCounts.refused}
+                  </Badge>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Membros</span>
+                  <Badge variant="outline">{internalVoteCounts.totalMembers}</Badge>
+                </div>
+                <p className="text-[10px] text-slate-500 pt-1">
+                  Maioria simples: {internalVoteCounts.needed} voto(s) para decidir ·{' '}
+                  {internalVoteCounts.voted} de {internalVoteCounts.totalMembers} votaram
+                </p>
+              </div>
+
+              {internalVoteResult && (
+                <div
+                  className={
+                    'rounded-md border p-2 text-xs font-semibold ' +
+                    (internalVoteResult === 'Aprovada'
+                      ? 'bg-green-50 border-green-200 text-green-800'
+                      : 'bg-red-50 border-red-200 text-red-800')
+                  }
+                >
+                  Resultado: mudança {internalVoteResult.toLowerCase()} pelo Comitê Interno
+                </div>
+              )}
+
+              {committeeVotes.length > 0 && (
+                <div className="space-y-1 pt-1 border-t">
+                  {committeeVotes.map((v) => (
+                    <div key={v.id} className="flex items-center justify-between text-xs gap-2">
+                      <span className="truncate">{v.expand?.voter?.name || '—'}</span>
+                      <Badge
+                        variant="outline"
+                        className={
+                          'text-[10px] shrink-0 ' +
+                          (v.vote === 'Aprovado'
+                            ? 'bg-green-50 text-green-700'
+                            : 'bg-red-50 text-red-700')
+                        }
+                      >
+                        {v.vote}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {canVoteInternal ? (
+                <div className="space-y-2 pt-1 border-t">
+                  <Textarea
+                    placeholder="Comentário (opcional)..."
+                    value={voteComment}
+                    onChange={(e) => setVoteComment(e.target.value)}
+                    rows={2}
+                    className="text-xs"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      className="bg-green-600 hover:bg-green-700 min-h-[44px]"
+                      onClick={() => handleCommitteeVote('Aprovado')}
+                      disabled={committeeVoteProcessing !== null}
+                    >
+                      {committeeVoteProcessing === 'Aprovado' ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="h-4 w-4" />
+                      )}{' '}
+                      Aprovar
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      className="min-h-[44px]"
+                      onClick={() => handleCommitteeVote('Recusado')}
+                      disabled={committeeVoteProcessing !== null}
+                    >
+                      {committeeVoteProcessing === 'Recusado' ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <XCircle className="h-4 w-4" />
+                      )}{' '}
+                      Recusar
+                    </Button>
+                  </div>
+                </div>
+              ) : myInternalVote ? (
+                <p className="text-[11px] text-slate-500 pt-1 border-t">
+                  Seu voto no Comitê Interno já foi registrado ({myInternalVote.vote}).
+                </p>
+              ) : inInternalVoting ? (
+                <p className="text-[11px] text-slate-500 pt-1 border-t">
+                  Você não é membro do Comitê Interno desta empresa.
+                </p>
+              ) : null}
             </div>
           )}
 

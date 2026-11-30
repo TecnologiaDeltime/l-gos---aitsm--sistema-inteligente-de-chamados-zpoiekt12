@@ -20,7 +20,8 @@ routerAdd(
 
     try {
       var change = $app.findRecordById('changes', changeId)
-      if (change.getString('status') !== 'Aguardando Aprovação') {
+      var currentStatus = change.getString('status')
+      if (currentStatus !== 'Solicitada' && currentStatus !== 'Aguardando Aprovação') {
         return e.badRequestError('Esta mudança não está em votação pelo comitê.')
       }
 
