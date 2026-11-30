@@ -11,6 +11,7 @@ import {
   updateProfile,
   saveProfileGranularPermissions,
   initializeProfilePermissions,
+  loadProfilePermissionsReadOnly,
 } from '@/services/profiles'
 import {
   Dialog,
@@ -34,16 +35,27 @@ import {
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
 import { PermissionMatrixEditor } from './PermissionMatrixEditor'
-import { Shield, ShieldAlert, Check, Loader2, Home } from 'lucide-react'
+import { Shield, ShieldAlert, Check, Loader2, Home, Copy } from 'lucide-react'
 
 interface ProfileDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   profile?: ProfileRecord | null
+  /** Perfil de origem para pré-carregar as permissões (modo "Copiar perfil") */
+  copyFrom?: ProfileRecord | null
+  /** Perfis disponíveis para o seletor "Copiar permissões de:" */
+  availableProfiles?: ProfileRecord[]
   onSuccess: () => void
 }
 
-export function ProfileDialog({ open, onOpenChange, profile, onSuccess }: ProfileDialogProps) {
+export function ProfileDialog({
+  open,
+  onOpenChange,
+  profile,
+  copyFrom = null,
+  availableProfiles = [],
+  onSuccess,
+}: ProfileDialogProps) {
   const { toast } = useToast()
   const isEditing = !!profile
 
@@ -54,8 +66,36 @@ export function ProfileDialog({ open, onOpenChange, profile, onSuccess }: Profil
   const [loading, setLoading] = useState(false)
   const [loadingPerms, setLoadingPerms] = useState(false)
   const [activeTab, setActiveTab] = useState('permissions')
+  const [copySourceId, setCopySourceId] = useState<string>('')
+  const [copyingPerms, setCopyingPerms] = useState(false)
 
   const isAdminProfile = profile?.name?.toLowerCase() === 'administrador'
+
+  const applyGranularMap = (map: ProfilePermissionMap) => {
+    setGranularPermissions(map)
+  }
+
+  // Carrega as permissões de um perfil de origem SOMENTE-LEITURA (sem tocar na origem)
+  const copyPermissionsFromProfile = async (source: ProfileRecord) => {
+    setCopyingPerms(true)
+    try {
+      const map = await loadProfilePermissionsReadOnly(source.id, true)
+      applyGranularMap(map)
+      toast({
+        title: 'Permissões copiadas',
+        description: `As permissões do perfil "${source.name}" foram carregadas. Ajuste o que quiser antes de salvar.`,
+      })
+    } catch (err: any) {
+      console.error('Erro ao copiar permissões:', err)
+      toast({
+        title: 'Erro ao copiar permissões',
+        description: err?.message || 'Não foi possível carregar as permissões do perfil de origem.',
+        variant: 'destructive',
+      })
+    } finally {
+      setCopyingPerms(false)
+    }
+  }
 
   useEffect(() => {
     if (open) {
@@ -79,6 +119,39 @@ export function ProfileDialog({ open, onOpenChange, profile, onSuccess }: Profil
           .finally(() => {
             setLoadingPerms(false)
           })
+      } else if (copyFrom) {
+        // Modo "Copiar perfil": nasce como cópia distinguível, dados da origem
+        // são apenas lidos — salvar o novo perfil nunca altera o original.
+        setName(`Cópia de ${copyFrom.name}`)
+        setDescription(copyFrom.description || '')
+        const fallbackRoute =
+          copyFrom.name?.toLowerCase() === 'administrador' ? '/dashboard' : '/operator-dashboard'
+        setLandingRoute(copyFrom.landing_route || fallbackRoute)
+        setActiveTab('info')
+
+        setLoadingPerms(true)
+        loadProfilePermissionsReadOnly(copyFrom.id, true)
+          .then((map) => {
+            applyGranularMap(map)
+          })
+          .catch((err) => {
+            console.error('Erro ao carregar permissões do perfil de origem:', err)
+            // Fallback: mapa padrão completo, como na criação comum
+            const fallbackMap: ProfilePermissionMap = {}
+            GRANULAR_SYSTEM_MODULES.forEach((mod) => {
+              fallbackMap[`${mod.key}.__module`] = { granted: true, level: 'edit' }
+              mod.items.forEach((item) => {
+                fallbackMap[`${mod.key}.${item.key}`] = {
+                  granted: true,
+                  level: item.defaultLevel || 'edit',
+                }
+              })
+            })
+            applyGranularMap(fallbackMap)
+          })
+          .finally(() => {
+            setLoadingPerms(false)
+          })
       } else {
         setName('')
         setDescription('')
@@ -88,6 +161,7 @@ export function ProfileDialog({ open, onOpenChange, profile, onSuccess }: Profil
         // Novo perfil nasce com tudo concedido por padrão em nível 'edit'
         const initialMap: ProfilePermissionMap = {}
         GRANULAR_SYSTEM_MODULES.forEach((mod) => {
+          initialMap[`${mod.key}.__module`] = { granted: true, level: 'edit' }
           mod.items.forEach((item) => {
             initialMap[`${mod.key}.${item.key}`] = {
               granted: true,
@@ -98,7 +172,10 @@ export function ProfileDialog({ open, onOpenChange, profile, onSuccess }: Profil
         setGranularPermissions(initialMap)
       }
     }
-  }, [open, profile])
+    if (!open) {
+      setCopySourceId('')
+    }
+  }, [open, profile, copyFrom])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -254,6 +331,51 @@ export function ProfileDialog({ open, onOpenChange, profile, onSuccess }: Profil
                     </p>
                   )}
                 </div>
+
+                {!isEditing && availableProfiles.length > 0 && (
+                  <div className="space-y-1.5 p-3 rounded-lg border border-primary/20 bg-primary/5">
+                    <Label
+                      htmlFor="copy_from"
+                      className="text-xs font-medium flex items-center gap-1.5"
+                    >
+                      <Copy className="h-3.5 w-3.5 text-primary" />
+                      Copiar permissões de
+                    </Label>
+                    <Select
+                      value={copySourceId}
+                      onValueChange={(value) => {
+                        if (value === '__none') {
+                          setCopySourceId('')
+                          return
+                        }
+                        setCopySourceId(value)
+                        const source = availableProfiles.find((p) => p.id === value)
+                        if (source) copyPermissionsFromProfile(source)
+                      }}
+                      disabled={loading || copyingPerms}
+                    >
+                      <SelectTrigger id="copy_from" className="h-9 text-xs bg-background">
+                        <SelectValue placeholder="Não copiar — começar do padrão" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none" className="text-xs">
+                          Não copiar — começar do padrão
+                        </SelectItem>
+                        {availableProfiles.map((p) => (
+                          <SelectItem key={p.id} value={p.id} className="text-xs">
+                            {p.name}
+                            {p.is_system ? ' (Sistema)' : ''}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-[11px] text-muted-foreground">
+                      Carrega a matriz completa de permissões do perfil escolhido (inclusive os
+                      toggles de acesso por módulo). O perfil original não é alterado — você pode
+                      ajustar tudo antes de salvar.
+                    </p>
+                  </div>
+                )}
 
                 <div className="space-y-1.5">
                   <Label

@@ -11,6 +11,46 @@ import {
 import { moduleAccessFullKey } from '@/lib/permissions-registry'
 
 /**
+ * Carrega o mapa granular de permissões de um perfil SEM escrever nada:
+ * usado ao copiar um perfil (origem nunca é modificada). Chaves ausentes
+ * são preenchidas em memória com os padrões.
+ */
+export const loadProfilePermissionsReadOnly = async (
+  profileId: string,
+  defaultGranted = true,
+  defaultLevel: PermissionLevel = 'edit',
+): Promise<ProfilePermissionMap> => {
+  const existing = await getProfilePermissions(profileId)
+  const map: ProfilePermissionMap = {}
+
+  existing.forEach((r) => {
+    const fullKey = `${r.module_key}.${r.item_key}`
+    map[fullKey] = {
+      granted: !!r.granted,
+      level: normalizePermissionLevel(r.level, !!r.granted),
+    }
+  })
+
+  for (const mod of GRANULAR_SYSTEM_MODULES) {
+    const modAccessFullKey = moduleAccessFullKey(mod.key)
+    if (!map[modAccessFullKey]) {
+      map[modAccessFullKey] = { granted: true, level: defaultLevel }
+    }
+    for (const item of mod.items) {
+      const fullKey = `${mod.key}.${item.key}`
+      if (!map[fullKey]) {
+        map[fullKey] = {
+          granted: defaultGranted,
+          level: item.defaultLevel || defaultLevel,
+        }
+      }
+    }
+  }
+
+  return map
+}
+
+/**
  * Erros 429 (Too Many Requests) do backend: o seed/salvamento da matriz
  * granular pode gerar >100 writes de uma vez e o rate limit rejeita o excesso.
  * Retentamos com backoff crescente em vez de abortar o save inteiro.

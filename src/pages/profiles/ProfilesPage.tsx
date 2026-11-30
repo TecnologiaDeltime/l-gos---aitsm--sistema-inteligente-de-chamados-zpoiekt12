@@ -12,6 +12,7 @@ import {
   AlertTriangle,
   RefreshCw,
   Lock,
+  Copy,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -60,6 +61,7 @@ export default function ProfilesPage({ embeddedTab = false }: ProfilesPageProps)
   const [search, setSearch] = useState('')
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingProfile, setEditingProfile] = useState<ProfileRecord | null>(null)
+  const [copySourceProfile, setCopySourceProfile] = useState<ProfileRecord | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<ProfileRecord | null>(null)
   const [deleting, setDeleting] = useState(false)
 
@@ -119,6 +121,12 @@ export default function ProfilesPage({ embeddedTab = false }: ProfilesPageProps)
       toast({
         title: 'Perfil atualizado com sucesso!',
         description: `O perfil "${data.name}" foi atualizado.`,
+      })
+    }
+    if (data && !editingProfile) {
+      toast({
+        title: 'Perfil criado com sucesso!',
+        description: `O perfil "${data.name}" foi criado.`,
       })
     }
     await loadData()
@@ -212,6 +220,7 @@ export default function ProfilesPage({ embeddedTab = false }: ProfilesPageProps)
             <Button
               onClick={() => {
                 setEditingProfile(null)
+                setCopySourceProfile(null)
                 setDialogOpen(true)
               }}
               className="bg-primary hover:brightness-110 text-primary-foreground font-semibold h-9 shadow-md shadow-primary/20"
@@ -276,6 +285,7 @@ export default function ProfilesPage({ embeddedTab = false }: ProfilesPageProps)
             <Button
               onClick={() => {
                 setEditingProfile(null)
+                setCopySourceProfile(null)
                 setDialogOpen(true)
               }}
               size="sm"
@@ -422,6 +432,23 @@ export default function ProfilesPage({ embeddedTab = false }: ProfilesPageProps)
                             <Edit2 className="h-4 w-4 text-muted-foreground hover:text-foreground" />
                           </Button>
 
+                          {canManage && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-8 w-8 p-0"
+                              title={`Criar novo perfil copiando as permissões de "${p.name}"`}
+                              aria-label={`Copiar perfil ${p.name}`}
+                              onClick={() => {
+                                setEditingProfile(null)
+                                setCopySourceProfile(p)
+                                setDialogOpen(true)
+                              }}
+                            >
+                              <Copy className="h-4 w-4 text-muted-foreground hover:text-foreground" />
+                            </Button>
+                          )}
+
                           {!p.is_system && canDeleteProfilePerm && (
                             <Button
                               variant="ghost"
@@ -543,6 +570,22 @@ export default function ProfilesPage({ embeddedTab = false }: ProfilesPageProps)
                       {p.is_system ? 'Visualizar' : 'Editar'}
                     </Button>
 
+                    {canManage && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="text-xs h-8"
+                        onClick={() => {
+                          setEditingProfile(null)
+                          setCopySourceProfile(p)
+                          setDialogOpen(true)
+                        }}
+                      >
+                        <Copy className="h-3.5 w-3.5 mr-1" />
+                        Copiar
+                      </Button>
+                    )}
+
                     {!p.is_system && canDeleteProfilePerm && (
                       <Button
                         variant="ghost"
@@ -565,8 +608,13 @@ export default function ProfilesPage({ embeddedTab = false }: ProfilesPageProps)
       {/* Dialog for create/edit */}
       <ProfileDialog
         open={dialogOpen}
-        onOpenChange={setDialogOpen}
+        onOpenChange={(open) => {
+          setDialogOpen(open)
+          if (!open) setCopySourceProfile(null)
+        }}
         profile={editingProfile}
+        copyFrom={copySourceProfile}
+        availableProfiles={profiles}
         onSuccess={handleSaveProfile}
       />
 
