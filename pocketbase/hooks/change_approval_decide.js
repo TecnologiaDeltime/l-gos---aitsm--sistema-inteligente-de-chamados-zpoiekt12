@@ -359,7 +359,7 @@ routerAdd(
             var brand = globalThis.SYSTEM_BRAND_NAME || 'Lógos AITSM'
             var brandEmail = globalThis.SYSTEM_DEFAULT_SENDER_EMAIL || 'noreply@logositsm.com.br'
             message.from = { address: brandEmail, name: brand }
-            message.to = [{ address: recipients[k].email }]
+            message.to = [{ address: recipients[ei].email }]
             message.subject = subject
             message.text = bodyText
             if (typeof globalThis.itsmRenderBaseEmailTemplate === 'function') {

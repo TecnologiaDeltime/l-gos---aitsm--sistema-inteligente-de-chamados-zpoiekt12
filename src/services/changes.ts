@@ -96,6 +96,18 @@ export const submitChangeForApproval = (changeId: string) =>
     method: 'POST',
   })
 
+/** Voto (aprovar/rejeitar) de um membro do Comitê Interno da empresa */
+export const voteChangeCommitteeInternal = (
+  changeId: string,
+  vote: 'Aprovado' | 'Recusado',
+  comment: string,
+) =>
+  pb.send(`/backend/v1/changes/${changeId}/committee-vote`, {
+    method: 'POST',
+    body: JSON.stringify({ vote, comment }),
+    headers: { 'Content-Type': 'application/json' },
+  })
+
 export const getMyChanges = (userId: string) =>
   pb.collection('changes').getFullList<ChangeRecord>({
     filter: `requester = "${userId}" || responsible = "${userId}" || assigned_to = "${userId}"`,

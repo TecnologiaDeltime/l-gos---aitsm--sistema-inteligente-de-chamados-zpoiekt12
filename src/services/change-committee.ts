@@ -19,6 +19,8 @@ export interface ChangeCommitteeRecord {
   voting_rule?: 'Presidente Unilateral' | 'Maioria Simples'
   member_type?: CommitteeMemberType
   voting_deadline_hours?: number
+  /** Comitê interno: vota nas mudanças da empresa cadastrada */
+  is_internal?: boolean
   created: string
   updated: string
   expand?: any
@@ -62,6 +64,25 @@ export const MAX_MEMBERS_BY_TYPE: Record<'Emergencial' | 'Padrão', number> = {
   Emergencial: 3,
   Padrão: 5,
 }
+
+/** Voto do comitê interno em uma mudança da empresa */
+export interface CommitteeVoteRecord {
+  id: string
+  change: string
+  voter: string
+  vote: 'Aprovado' | 'Recusado'
+  comment?: string
+  created: string
+  updated: string
+  expand?: any
+}
+
+export const getCommitteeVotes = (changeId: string) =>
+  pb.collection('change_committee_votes').getFullList<CommitteeVoteRecord>({
+    filter: `change = "${changeId}"`,
+    sort: '-created',
+    expand: 'voter',
+  })
 
 export const VOTING_RULE_BY_TYPE: Record<
   'Emergencial' | 'Padrão',

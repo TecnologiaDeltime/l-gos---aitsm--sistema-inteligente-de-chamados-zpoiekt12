@@ -422,6 +422,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         path: '/changes/committee',
       },
       {
+        key: 'changes_committee_vote',
+        label: 'Votar em Comitê Interno',
+        description:
+          'Permite registrar voto (aprovar/recusar) como membro do comitê interno de mudanças da empresa',
+        path: '/changes/pending',
+      },
+      {
         key: 'changes_types',
         label: 'Tipos de Mudança',
         description: 'Classificação de risco e regras de aprovação',
