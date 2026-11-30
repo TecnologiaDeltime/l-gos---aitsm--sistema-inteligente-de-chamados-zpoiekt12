@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
+import type { ChangeEvent } from 'react'
 import { useAuth } from '@/hooks/use-auth'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Camera, Trash2 } from 'lucide-react'
+import { Camera, Trash2, Loader2 } from 'lucide-react'
 import { useSearchParams, Link } from 'react-router-dom'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -29,13 +30,13 @@ import {
   GRAPH_SECRET_ID_WARNING,
 } from '@/services/email-config'
 import { ImapEmailSettings } from '@/components/settings/ImapEmailSettings'
+import { getUserAvatarUrl } from '@/lib/avatar'
 import VaultPage from '@/pages/vault/VaultPage'
 import { SecuritySettingsTab } from '@/components/settings/SecuritySettingsTab'
 import ProfilesPage from '@/pages/profiles/ProfilesPage'
 import { ClientNotificationSettingsTab } from '@/components/settings/ClientNotificationSettingsTab'
 import { DesignSettingsTab } from '@/components/settings/DesignSettingsTab'
 import ClientPortalSettingsTab from '@/components/settings/ClientPortalSettingsTab'
->>>>>>>
 import { AiTicketSettingsTab } from '@/components/settings/AiTicketSettingsTab'
 import { ClientConsumptionAgentTab } from '@/components/settings/ClientConsumptionAgentTab'
 import { AutoAssignSettingsTab } from '@/components/settings/AutoAssignSettingsTab'
@@ -439,14 +440,11 @@ export default function SettingsPage() {
    * avatar do topo exiba a foto no lugar da inicial sem recarregar a página.
    */
   const avatarFileInputRef = useRef<HTMLInputElement>(null)
-  const avatarFilename = user?.avatar || ''
-  const avatarUrl = avatarFilename
-    ? `${import.meta.env.VITE_POCKETBASE_URL}/api/files/users/${user!.id}/${avatarFilename}`
-    : ''
+  const avatarUrl = user ? getUserAvatarUrl(user) : ''
   const [avatarSaving, setAvatarSaving] = useState(false)
   const [avatarRemoving, setAvatarRemoving] = useState(false)
 
-  const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file || !user || avatarSaving) return
@@ -485,7 +483,6 @@ export default function SettingsPage() {
   }
 
   const handleVoiceToggle = (checked: boolean) => {
->>>>>>>
     setVoiceEnabled(checked)
     setVoiceAlertsEnabled(checked)
     toast({ title: checked ? 'Alertas de voz ativados' : 'Alertas de voz desativados' })
@@ -1090,8 +1087,8 @@ export default function SettingsPage() {
                     )}
                   </div>
                   <p className="text-xs text-slate-500 max-w-md">
-                    Formatos JPG, PNG ou WEBP de até 5&nbsp;MB. A foto aparece no avatar no lugar
-                    da inicial do nome.
+                    Formatos JPG, PNG ou WEBP de até 5&nbsp;MB. A foto aparece no avatar no lugar da
+                    inicial do nome.
                   </p>
                 </div>
               </div>

@@ -69,6 +69,7 @@ import {
   Smartphone,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/use-auth'
+import { getUserAvatarUrl } from '@/lib/avatar'
 import { useTheme } from '@/hooks/use-theme'
 import { normalizeThemeVariant } from '@/services/design-settings'
 import { usePermissions } from '@/hooks/use-permissions'
@@ -1725,7 +1726,10 @@ export default function Layout() {
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" className="flex items-center gap-2 p-1.5">
                   <Avatar className="h-8 w-8">
-                    <AvatarImage src={user?.avatar} />
+                    <AvatarImage
+                      src={user?.avatar ? getUserAvatarUrl(user) : undefined}
+                      alt="Foto do perfil"
+                    />
                     <AvatarFallback className="bg-primary text-primary-foreground font-bold text-xs">
                       {user?.name?.substring(0, 2).toUpperCase() || 'US'}
                     </AvatarFallback>
