@@ -25,6 +25,12 @@ Este documento registra oficialmente os **Pontos de Restauração (Restore Point
 
 ---
 
+## 0.9. Nota de Build do Preview — v0.0.591 (01/12/2026)
+
+- A versão **v0.0.591** (commit `9cc9099` — botão "Capturar" reposicionado para o canto superior direito da ficha do chamado; apenas um botão de ciclo de trabalho na coluna direita) foi commitada com sucesso, porém o rebuild do preview falhou com exit code 137 (OOM do sandbox no fim do build de desenvolvimento). Esta nota força o rebuild do preview para que ele sirva o conteúdo da v0.0.591. Nenhuma alteração de código foi feita.
+
+---
+
 ## 1. Ponto de Restauração Atual — `restore-point-0.0.585` (Vigente)
 
 - **Identificador de Referência:** `restore-point-0.0.585`
