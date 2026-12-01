@@ -25,7 +25,32 @@ Este documento registra oficialmente os **Pontos de Restauração (Restore Point
 
 ---
 
-## 1. Ponto de Restauração Atual — `restore-point-0.0.567` (Vigente)
+## 1. Ponto de Restauração Atual — `restore-point-0.0.585` (Vigente)
+
+- **Identificador de Referência:** `restore-point-0.0.585`
+- **Versão Base Homologada:** `0.0.585` — commit exato no GitHub `b9945fa67f35ee0f0843f073316d3e677d8fd270` (mensagem "v0.0.585", 01/12/2026), que consolida o commit funcional `35cd072b2905b95b6e7f83e04e2499c3e24e6b88` ("ClientEdit: botão "Salvar e Continuar Editando"; ContractEdit: digitação fluida de horas e números"). Repositório: `TecnologiaDeltime/l-gos---aitsm--sistema-inteligente-de-chamados-zpoiekt12`.
+- **Data de Registro:** 01 de Dezembro de 2026
+- **Status de Qualidade:** Testes estáticos (oxlint), verificação de tipos (TypeScript tsc) e build Vite 100% aprovados sem erros nem advertências.
+- **Estado do Banco de Dados PocketBase:**
+  - Migrações aplicadas no Skip Cloud até a migração **`0564_change_committee_is_internal.js`** (564 migrações ativas, incluindo o bloco 055x — sugestões/votos, laudos fotográficos, campos customizados com validação, inventário com movimentações — e o bloco 056x — comitê de mudanças interno e flag `is_internal`).
+- **Estado do Sistema neste Ponto (Evoluções Consolidadas):**
+  - Todos os módulos e evoluções consolidadas até o ponto `restore-point-0.0.567` (Seção 1.1 abaixo), além de:
+  - **Perfis de Acesso — "Copiar perfil":** replicação da matriz granular + toggles de módulo em leitura da origem (v0.0.579/580); perfil copiado nasce como "Cópia de X" e salvar nunca altera o perfil original; erro espúrio de colisão de nome tratado.
+  - **Contratos — distribuição de horas por nível:** distribuição de horas por nível de atendimento no painel do contrato (`/contracts/:id`) e no PDF do contrato, derivada dos níveis de serviço + acordos customizados ativos (v0.0.582).
+  - **Relatório Mensal do Cliente — logotipo no PDF:** logotipo da empresa (gestão de logotipos/design) centralizado no topo da capa do PDF do relatório mensal (v0.0.583).
+  - **Cadastro do Cliente — ponto focal somente consulta + Filial reposicionada:** seção de Pontos Focais vira somente consulta em `/clients/:id/edit`; apontamento exclusivo no cadastro do colaborador; seção Filial sobe para logo após o formulário (v0.0.584).
+  - **Cadastro do Cliente — "Salvar e Continuar Editando":** botão que salva e permanece na tela de edição, sem voltar à listagem (v0.0.585).
+  - **Contratos — digitação fluida de horas e números:** `DurationInput` reescrito com valor cru (HH:MM digitado sem reformatação durante a digitação) e campos numéricos livres para Limite de Horas Mensais e Valor Hora Extra (v0.0.585).
+- **Tag Git de Referência (clones exportados — criar em ambiente com git disponível):**
+  ```bash
+  git tag -a restore-point-0.0.585 b9945fa67f35ee0f0843f073316d3e677d8fd270 -m "Ponto de Restauracao Logos AITSM v0.0.585 (Salvar e Continuar Editando; DurationInput fluido no contrato; logotipo no PDF mensal; ponto focal somente consulta; copiar perfil)"
+  git checkout restore-point-0.0.585
+  ```
+  > Nota: a tag NÃO pode ser criada neste ambiente (sem git no workspace) — o comando acima é o registro oficial para execução em clone local ou via conector GitHub.
+
+---
+
+## 1.1 Ponto de Restauração Anterior — `restore-point-0.0.567`
 
 - **Identificador de Referência:** `restore-point-0.0.567`
 - **Versão Base Homologada:** `0.0.567` (commit base `539fec5` — "Correção da exclusão de operador", 27/11/2026; SHA completo verificável no histórico de Versões da plataforma Skip e no GitHub)
@@ -51,7 +76,7 @@ Este documento registra oficialmente os **Pontos de Restauração (Restore Point
 
 ---
 
-## 1.1 Ponto de Restauração Anterior — `restore-point-0.0.353` / `restore-point-0.0.352`
+## 1.2 Ponto de Restauração Anterior — `restore-point-0.0.353` / `restore-point-0.0.352`
 
 - **Identificador de Referência:** `restore-point-0.0.353` (equivalente ao snapshot estável homologado da v0.0.352)
 - **Versão Base Homologada:** `0.0.352` / `0.0.353` (consolidada com QA 100% aprovado)
@@ -121,7 +146,7 @@ O projeto é hospedado e versionado nativamente na plataforma Skip Cloud (React 
 Na plataforma Skip, o versionamento é atômico por commit e dispensa ferramentas externas:
 
 1. Acesse o painel do projeto no Skip Cloud / Histórico de Versões (**Versions / Deployments**).
-2. Localize a versão marcada como **`0.0.567`** (ponto vigente — "Correção da exclusão de operador"), ou versões anteriores **`0.0.352`/`0.0.353`** (consolidação estável pós-migração 0131 e chat/TV) ou a versão histórica **`0.0.291`**.
+2. Localize a versão marcada como **`0.0.585`** (ponto vigente — "Salvar e Continuar Editando" no cliente + digitação fluida de horas no contrato), ou os pontos anteriores **`0.0.567`** ("Correção da exclusão de operador"), **`0.0.352`/`0.0.353`** (consolidação estável pós-migração 0131 e chat/TV) ou a versão histórica **`0.0.291`**.
 3. Clique em **"Rollback to this version"** / **"Restaurar esta versão"**.
 4. A plataforma restaura imediatamente o snapshot do código-fonte daquele commit, executa o build limpo do frontend e atualiza o servidor de Preview em tempo real.
 
@@ -130,7 +155,8 @@ Na plataforma Skip, o versionamento é atômico por commit e dispensa ferramenta
 Para desenvolvedores que trabalham com uma cópia exportada/clonada do repositório Git:
 
 - **Tags Recomendadas de Restauração:**
-  - `restore-point-0.0.567` (commit base `539fec5`) para o ponto vigente estável.
+  - `restore-point-0.0.585` (commit base `b9945fa67f35ee0f0843f073316d3e677d8fd270`) para o ponto vigente estável.
+  - `restore-point-0.0.567` (commit base `539fec5`) para o ponto estável anterior.
   - `restore-point-0.0.353` (ou `restore-point-0.0.352`) para o ponto estável anterior.
   - `restore-point-0.0.291` (commit base `22a8d58`) para o marco histórico legado.
 
@@ -150,8 +176,8 @@ Para desenvolvedores que trabalham com uma cópia exportada/clonada do repositó
 - **Para inspecionar o estado do ponto de restauração vigente sem alterar o branch atual:**
 
   ```bash
-  git checkout restore-point-0.0.567
-  # ou navegando pelo commit registrado 539fec5
+  git checkout restore-point-0.0.585
+  # ou navegando pelo commit registrado b9945fa67f35ee0f0843f073316d3e677d8fd270
   ```
 
 - **Para inspecionar o ponto de restauração legado (0.0.291):**
@@ -164,18 +190,18 @@ Para desenvolvedores que trabalham com uma cópia exportada/clonada do repositó
 - **Para criar uma nova branch a partir do ponto vigente:**
 
   ```bash
-  git checkout -b recuperacao-v567 restore-point-0.0.567
+  git checkout -b recuperacao-v585 restore-point-0.0.585
   ```
 
 - **Para desfazer commits defeituosos preservando o histórico (Revert seguro):**
 
   ```bash
-  git revert HEAD~..restore-point-0.0.567
+  git revert HEAD~..restore-point-0.0.585
   ```
 
 - **Para forçar o branch principal ao estado exato do ponto de restauração (Reset):**
   ```bash
-  git reset --hard restore-point-0.0.567
+  git reset --hard restore-point-0.0.585
   ```
 
 ### 3.3 Comportamento do Preview da Plataforma após o Rollback
