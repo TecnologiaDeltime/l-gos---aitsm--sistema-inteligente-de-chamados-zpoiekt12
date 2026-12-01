@@ -4,7 +4,11 @@ import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/hooks/use-auth'
 import { resolvePostLoginDestination } from '@/lib/post-login-destination'
 import { securityService, TwoFactorSetupResponse } from '@/services/security'
-import { getDisplayLogoUrl, type DesignSettings } from '@/services/design-settings'
+import {
+  getDesignSettings,
+  getDisplayLogoUrl,
+  type DesignSettings,
+} from '@/services/design-settings'
 import { QrCodeDisplay } from '@/components/QrCodeDisplay'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'

@@ -159,21 +159,21 @@ export const DEFAULT_DESIGN_SETTINGS: DesignSettings = {
  * gerando as URLs públicas de cada um.
  */
 function extractContextThemeLogoUrls(record: any): Partial<DesignSettings> {
-  const urls: Partial<DesignSettings> = {}
+  const urls: Record<string, string> = {}
   ;(Object.keys(CONTEXT_THEME_FILE_FIELDS) as LogoContext[]).forEach((ctx) => {
     const lightField = CONTEXT_THEME_FILE_FIELDS[ctx].light
     const darkField = CONTEXT_THEME_FILE_FIELDS[ctx].dark
-    urls[`${ctx}_logo_url` as keyof DesignSettings] = record?.[ctx + '_logo']
+    urls[`${ctx}_logo_url`] = record?.[ctx + '_logo']
       ? pb.files.getURL(record, record[ctx + '_logo'])
       : ''
-    urls[`${ctx}_logo_light_url` as keyof DesignSettings] = record?.[lightField]
+    urls[`${ctx}_logo_light_url`] = record?.[lightField]
       ? pb.files.getURL(record, record[lightField])
       : ''
-    urls[`${ctx}_logo_dark_url` as keyof DesignSettings] = record?.[darkField]
+    urls[`${ctx}_logo_dark_url`] = record?.[darkField]
       ? pb.files.getURL(record, record[darkField])
       : ''
   })
-  return urls
+  return urls as Partial<DesignSettings>
 }
 
 export interface ThemeVariantDefinition {
@@ -207,6 +207,7 @@ export const THEME_VARIANTS: ThemeVariantDefinition[] = [
     sidebarTextHex: OFFICIAL_THEME.sidebarTextHex,
     previewBg: 'linear-gradient(135deg, #17181C 0%, #202227 55%, #292B32 100%)',
     chips: ['#F59E0B', '#FCD34D', '#D97706', '#17181C', '#23252B'],
+>>>>>>>
     hslVariables: OFFICIAL_THEME.hslVariables,
   },
   {
@@ -438,7 +439,8 @@ export function validateLogoFile(file: File): { valid: boolean; error?: string }
   if (!LOGO_ALLOWED_TYPES.includes(type) && !isAllowedExt) {
     return {
       valid: false,
-      error: 'Formato inválido. Por favor envie uma imagem nos formatos aceitos: PNG, JPG ou SVG.',
+      error:
+        'Formato inválido. Por favor envie uma imagem nos formatos aceitos: PNG, JPG, SVG ou WEBP.',
     }
   }
   return { valid: true }

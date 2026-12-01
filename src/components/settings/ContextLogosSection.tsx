@@ -238,7 +238,7 @@ export function ContextLogosSection() {
             variant="outline"
             className="text-[10px] font-mono border-primary/30 text-primary self-start sm:self-auto"
           >
-            Formatos: PNG, JPG, SVG (Máx 2MB)
+            Formatos: PNG, JPG, SVG, WEBP (Máx 2MB)
           </Badge>
         </div>
       </CardHeader>
