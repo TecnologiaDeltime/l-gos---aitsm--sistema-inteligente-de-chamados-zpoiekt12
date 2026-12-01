@@ -1,8 +1,6 @@
-import { ArrowLeft, Play, Square, Pause, Hand } from 'lucide-react'
+import { ArrowLeft, Hand, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Loader2 } from 'lucide-react'
-import { ContextTip } from '@/components/ContextTip'
 import { StatusBadge } from '@/components/StatusBadge'
 import { PriorityBadge } from '@/components/PriorityBadge'
 import type { TicketRecord } from '@/services/tickets'
@@ -12,15 +10,8 @@ interface TicketSheetHeaderProps {
   ticket: TicketRecord
   variant: 'page' | 'panel'
   onBack?: () => void
-  /** Ciclo de trabalho — ações no topo direito (Play/Pause/Stop). */
-  cycleStarted: boolean
-  cyclePaused: boolean
   actionLoading: boolean
-  onStartWorkCycle?: () => void
-  onPauseWorkCycle?: () => void
-  onResumeWorkCycle?: () => void
-  onStopWorkCycle?: () => void
-  /** CAPTURA — botão visível só quando não capturado e não fechado. */
+  /** CAPTURA — botão no canto superior direito, onde ficava o Play do ciclo. */
   canCapture?: boolean
   onCapture?: () => void
   /** Texto "Capturado por {nome} em {data/hora}" após a captura. */
@@ -29,19 +20,14 @@ interface TicketSheetHeaderProps {
 
 /**
  * Cabeçalho da Ficha do Chamado: Voltar (só página) + nº/título + badges +
- * ciclo de trabalho (Play/Pause/Stop) no topo direito.
+ * botão CAPTURAR no canto superior direito (antes aqui ficava o Play do ciclo,
+ * duplicado dos botões de Ciclo de Trabalho da coluna direita — removido).
  */
 export function TicketSheetHeader({
   ticket,
   variant,
   onBack,
-  cycleStarted,
-  cyclePaused,
   actionLoading,
-  onStartWorkCycle,
-  onPauseWorkCycle,
-  onResumeWorkCycle,
-  onStopWorkCycle,
   canCapture,
   onCapture,
   capturedLabel,
@@ -117,63 +103,6 @@ export function TicketSheetHeader({
           Capturar
         </Button>
       )}
-
-      {/* CICLO DE TRABALHO — Play/Pause/Stop no topo direito */}
-      <div className="flex shrink-0 items-center gap-1 rounded-lg border bg-card p-1 shadow-sm">
-        <ContextTip
-          label="Como funciona o ciclo de trabalho"
-          text="O cronômetro do ciclo conta suas HORAS TRABALHADAS no chamado — e NÃO toca no SLA. Play inicia, Pause interrompe só o cronômetro e o quadrado encerra o ciclo e congela o tempo trabalhado. O SLA Resposta é finalizado pelo botão CAPTURAR (ou Pausar SLA é outra coisa: congela o prazo do cliente e é feito no cartão de SLA)."
-          align="end"
-        />
-        {!cycleStarted && onStartWorkCycle && (
-          <Button
-            size="icon"
-            variant="ghost"
-            title="Iniciar ciclo de trabalho"
-            onClick={onStartWorkCycle}
-            disabled={actionLoading}
-            className="h-8 w-8 text-emerald-600 hover:text-emerald-700"
-          >
-            <Play className="h-4 w-4" />
-          </Button>
-        )}
-        {cycleStarted && !cyclePaused && onPauseWorkCycle && (
-          <Button
-            size="icon"
-            variant="ghost"
-            title="Pausar ciclo de trabalho (o SLA continua)"
-            onClick={onPauseWorkCycle}
-            disabled={actionLoading}
-            className="h-8 w-8 text-amber-600 hover:text-amber-700"
-          >
-            <Pause className="h-4 w-4" />
-          </Button>
-        )}
-        {cyclePaused && onResumeWorkCycle && (
-          <Button
-            size="icon"
-            variant="ghost"
-            title="Retomar ciclo de trabalho"
-            onClick={onResumeWorkCycle}
-            disabled={actionLoading}
-            className="h-8 w-8 text-emerald-600 hover:text-emerald-700"
-          >
-            <Play className="h-4 w-4" />
-          </Button>
-        )}
-        {cycleStarted && onStopWorkCycle && (
-          <Button
-            size="icon"
-            variant="ghost"
-            title="Encerrar ciclo de trabalho"
-            onClick={onStopWorkCycle}
-            disabled={actionLoading}
-            className="h-8 w-8 text-red-500 hover:text-red-600"
-          >
-            <Square className="h-4 w-4" />
-          </Button>
-        )}
-      </div>
     </div>
   )
 }

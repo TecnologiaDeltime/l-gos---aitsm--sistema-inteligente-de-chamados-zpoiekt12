@@ -367,13 +367,7 @@ export default function TicketDetail({ variant = 'page', ticketId }: TicketDetai
         ticket={ticket}
         variant={variant}
         onBack={() => navigate('/tickets')}
-        cycleStarted={!!ticket.operator_cycle_start}
-        cyclePaused={cyclePaused}
         actionLoading={actionLoading}
-        onStartWorkCycle={handleStartWorkCycle}
-        onPauseWorkCycle={() => setShowWorkCyclePause(true)}
-        onResumeWorkCycle={handleResumeWorkCycle}
-        onStopWorkCycle={handleStopWorkCycle}
         canCapture={canCapture && !isClosed && !ticket.captured_at}
         onCapture={handleCapture}
         capturedLabel={

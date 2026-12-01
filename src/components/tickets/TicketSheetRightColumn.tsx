@@ -7,6 +7,7 @@ import { TicketSheetCard, TicketSheetField } from '@/components/tickets/TicketSh
 import { TicketHoursAuditCard } from '@/components/tickets/TicketHoursAuditCard'
 import { TicketSlaEvolutionCard } from '@/components/tickets/TicketSlaEvolutionCard'
 import { RequesterTicketHistory } from '@/components/tickets/RequesterTicketHistory'
+import { ContextTip } from '@/components/ContextTip'
 import { TicketCustomFieldsCard } from '@/components/tickets/TicketCustomFieldsCard'
 import type { TicketRecord, WorkCyclePauseRecord } from '@/services/tickets'
 import {
@@ -92,13 +93,16 @@ export function TicketSheetRightColumn({
       {/* Evolução do SLA — barras de progresso de Resposta e Solução (restaurado) */}
       <TicketSlaEvolutionCard ticket={ticket} />
 
-      {/* Ciclo de Trabalho — botões Play/Pause ACIMA do card */}
+      {/* Ciclo de Trabalho — botões Play/Pause ACIMA do card (única ocorrência
+          na ficha: o Play duplicado do cabeçalho foi removido e a dica "?"
+          sobre o ciclo de trabalho veio para cá, junto ao Play permanente) */}
       {canPauseWorkCycle && (
         <div className="flex flex-wrap items-center gap-2">
           {!ticket.operator_cycle_start && (
             <Button
               size="sm"
               className="bg-emerald-600 text-white hover:bg-emerald-700"
+              title="Iniciar ciclo de trabalho"
               onClick={() =>
                 onCycleAction(() => startOperatorWorkCycle(ticketId), 'Ciclo de trabalho iniciado')
               }
@@ -151,6 +155,11 @@ export function TicketSheetRightColumn({
               <Play className="mr-1 h-4 w-4" /> Retomar SLA
             </Button>
           )}
+          <ContextTip
+            label="Dica: como funciona o ciclo de trabalho"
+            text="O cronômetro do ciclo conta suas HORAS TRABALHADAS no chamado — e NÃO toca no SLA. Play inicia, Pause interrompe só o cronômetro e o quadrado encerra o ciclo e congela o tempo trabalhado. O SLA Resposta é finalizado pelo botão CAPTURAR (Pausar SLA é outra coisa: congela o prazo do cliente e é feito no cartão de SLA)."
+            align="end"
+          />
         </div>
       )}
 
