@@ -207,7 +207,6 @@ export const THEME_VARIANTS: ThemeVariantDefinition[] = [
     sidebarTextHex: OFFICIAL_THEME.sidebarTextHex,
     previewBg: 'linear-gradient(135deg, #17181C 0%, #202227 55%, #292B32 100%)',
     chips: ['#F59E0B', '#FCD34D', '#D97706', '#17181C', '#23252B'],
->>>>>>>
     hslVariables: OFFICIAL_THEME.hslVariables,
   },
   {
