@@ -2,6 +2,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Hand, Inbox, CheckCircle2, AlertTriangle, ListChecks } from 'lucide-react'
 import type { CaptureSummary, TvCaptureReportRow } from '@/services/tv-mode'
 import { formatDateTime } from '@/lib/date-format'
+import { formatElapsedHuman } from '@/lib/duration'
 
 interface TvCaptureDashboardProps {
   data: { summary: CaptureSummary; rows: TvCaptureReportRow[] } | null
@@ -131,10 +132,11 @@ export function TvCaptureDashboard({ data, loading, periodLabel }: TvCaptureDash
           ) : (
             <div className="w-full">
               {/* Cabeçalho do relatório */}
-              <div className="grid grid-cols-[90px_1fr_1fr_1.2fr_1fr_1.2fr] gap-3 px-3 pb-2 text-[11px] uppercase tracking-wider text-slate-400 font-bold border-b border-white/10">
+              <div className="grid grid-cols-[90px_1fr_1fr_0.9fr_1.2fr_1fr_1.2fr] gap-3 px-3 pb-2 text-[11px] uppercase tracking-wider text-slate-400 font-bold border-b border-white/10">
                 <span>Ticket</span>
                 <span>Abertura</span>
                 <span>Captura</span>
+                <span>Tempo até captura</span>
                 <span>Operador</span>
                 <span>Status</span>
                 <span>Cliente</span>
@@ -143,7 +145,7 @@ export function TvCaptureDashboard({ data, loading, periodLabel }: TvCaptureDash
                 {rows.map((row) => (
                   <li
                     key={row.id}
-                    className="grid grid-cols-[90px_1fr_1fr_1.2fr_1fr_1.2fr] gap-3 px-3 py-2.5 border-b border-white/5 items-center hover:bg-white/5"
+                    className="grid grid-cols-[90px_1fr_1fr_0.9fr_1.2fr_1fr_1.2fr] gap-3 px-3 py-2.5 border-b border-white/5 items-center hover:bg-white/5"
                   >
                     <span className="font-mono text-sm font-bold text-amber-300 truncate">
                       {row.number}
@@ -163,6 +165,13 @@ export function TvCaptureDashboard({ data, loading, periodLabel }: TvCaptureDash
                       >
                         {row.capturedAt ? formatDateTime(row.capturedAt) : '—'}
                       </span>
+                    </span>
+                    <span className="text-sm font-bold tabular-nums text-amber-300 truncate">
+                      {row.capturedAt
+                        ? formatElapsedHuman(
+                            new Date(row.capturedAt).getTime() - new Date(row.createdAt).getTime(),
+                          )
+                        : '—'}
                     </span>
                     <span className="text-sm text-white truncate">{row.operatorName}</span>
                     <span className="text-sm text-slate-200 truncate">{row.status}</span>

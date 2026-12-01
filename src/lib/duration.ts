@@ -7,6 +7,32 @@ export function formatMinutes(minutes: number | string | undefined | null): stri
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
+/**
+ * Formata um intervalo (em MILISSEGUNDOS) de forma humana e legível à
+ * distância, com unidades abreviadas: "2h 15m", "3d 4h". Descarta as unidades
+ * maiores zeradas; abaixo de 1 minuto mostra "0m". Retorna '—' quando o valor
+ * é inválido ou negativo.
+ */
+export function formatElapsedHuman(milliseconds: number | null | undefined): string {
+  if (
+    milliseconds === null ||
+    milliseconds === undefined ||
+    !Number.isFinite(milliseconds) ||
+    milliseconds < 0
+  ) {
+    return '—'
+  }
+  const totalMinutes = Math.floor(milliseconds / 60000)
+  const d = Math.floor(totalMinutes / 1440)
+  const h = Math.floor((totalMinutes % 1440) / 60)
+  const m = totalMinutes % 60
+  const parts: string[] = []
+  if (d > 0) parts.push(`${d}d`)
+  if (h > 0) parts.push(`${h}h`)
+  if (m > 0 || parts.length === 0) parts.push(`${m}m`)
+  return parts.join(' ')
+}
+
 export function formatHours(hours: number | string | undefined | null): string {
   return formatMinutes((Number(hours) || 0) * 60)
 }
