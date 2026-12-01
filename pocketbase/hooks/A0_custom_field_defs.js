@@ -585,3 +585,62 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
+
+// ---- ler valores gravados por chamado (mesma barreira do PUT: autenticado + chamado existente) ----
+routerAdd(
+  'GET',
+  '/backend/v1/tickets/{id}/custom-fields/values',
+  (e) => {
+    var authRecord = e.auth
+    if (!authRecord) return e.forbiddenError('Autenticação obrigatória')
+
+    var ticketId = e.request.pathValue('id')
+    if (!ticketId) return e.badRequestError('ID do chamado é obrigatório')
+
+    try {
+      $app.findRecordById('tickets', ticketId)
+    } catch (_) {
+      return e.notFoundError('Chamado não encontrado')
+    }
+
+    // Tipo de cada campo (inclui inativos: os valores já gravados continuam visíveis)
+    var defs = $app.findRecordsByFilter('custom_field_defs', '', '', 0, 0)
+    var typeById = {}
+    for (var di = 0; di < defs.length; di++) {
+      typeById[defs[di].id] = defs[di].getString('field_type')
+    }
+
+    var rows = $app.findRecordsByFilter(
+      'custom_field_values',
+      'ticket = "' + ticketId + '"',
+      '',
+      0,
+      0,
+    )
+    var out = {}
+    for (var ri = 0; ri < rows.length; ri++) {
+      var row = rows[ri]
+      var fid = row.getString('field_id')
+      var ftype = typeById[fid]
+      if (!ftype) continue
+      // Mesma convenção do PUT: valor vazio/zero/falso é gravado como limpo → devolve null
+      var v = null
+      if (ftype === 'numero') {
+        var num = row.getNumber('value_number')
+        if (num !== 0) v = num
+      } else if (ftype === 'data') {
+        var dv = row.getString('value_date')
+        if (dv) v = dv.substring(0, 10)
+      } else if (ftype === 'sim_nao') {
+        if (row.getBool('value_bool')) v = true
+      } else {
+        var tv = row.getString('value_text')
+        if (tv) v = tv
+      }
+      out[fid] = v
+    }
+
+    return e.json(200, { values: out })
+  },
+  $apis.requireAuth(),
+)

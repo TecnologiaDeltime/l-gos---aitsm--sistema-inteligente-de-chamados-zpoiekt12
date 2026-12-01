@@ -560,16 +560,12 @@ export async function fetchClientHoursSummary(
  * 5. Metas do Dashboard Gerencial
  */
 export async function fetchExecutiveGoalsData(): Promise<TvMetasData> {
-  const [tickets, contracts, periods, visits, technicalVisits, interactions] = await Promise.all([
+  const [tickets, contracts, periods, technicalVisits, interactions] = await Promise.all([
     pb.collection('tickets').getFullList<TicketRecord>({
       expand: 'company,assigned_to',
     }),
     pb.collection('contracts').getFullList<any>({ filter: 'status = "Ativo"' }),
     pb.collection('contract_periods').getFullList<any>({ filter: 'status = "Ativo"' }),
-    pb
-      .collection('visits')
-      .getFullList<any>()
-      .catch(() => []),
     pb
       .collection('technical_visits')
       .getFullList<any>()
@@ -582,11 +578,9 @@ export async function fetchExecutiveGoalsData(): Promise<TvMetasData> {
       .catch(() => []),
   ])
 
-  const allVisits = [...visits, ...technicalVisits]
-
   const dashboardData: DashboardData = {
     tickets,
-    visits: allVisits as any,
+    visits: technicalVisits as any,
     contracts: contracts as any,
     periods: periods as any,
     users: [],

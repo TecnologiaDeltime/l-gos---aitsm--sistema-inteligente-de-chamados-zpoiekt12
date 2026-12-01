@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T21:30:18.997Z",
+  "generatedAt": "2026-12-01T22:05:49.392Z",
   "collections": [
     {
       "name": "users",
@@ -2580,6 +2580,13 @@
           "required": false,
           "system": false,
           "collectionRef": "tkt_categories"
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["draft", "published"]
         }
       ],
       "indexes": [
