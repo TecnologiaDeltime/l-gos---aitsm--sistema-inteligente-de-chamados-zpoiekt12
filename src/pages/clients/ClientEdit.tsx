@@ -145,8 +145,8 @@ export default function ClientEdit() {
     }
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  // saveAndContinue=true salva e permanece na tela de edição (não volta para a lista).
+  const handleSave = async (saveAndContinue: boolean) => {
     if (!id || !original) return
 
     const errors: FieldErrors = {}
@@ -201,8 +201,15 @@ export default function ClientEdit() {
         }
       }
 
-      toast({ title: 'Cliente atualizado com sucesso!' })
-      navigate('/clients')
+      if (saveAndContinue) {
+        // Permanece na edição: o registro carregado passa a ser a versão salva,
+        // para que novos diffs de auditoria comparar com o estado gravado.
+        setOriginal((await getCompany(id)) as CompanyRecord)
+        toast({ title: 'Dados salvos! Você pode continuar editando.' })
+      } else {
+        toast({ title: 'Cliente atualizado com sucesso!' })
+        navigate('/clients')
+      }
     } catch (err) {
       setFieldErrors(extractFieldErrors(err))
       toast({ title: 'Erro ao atualizar cliente', variant: 'destructive' })
@@ -264,7 +271,10 @@ export default function ClientEdit() {
       </div>
 
       <form
-        onSubmit={handleSubmit}
+        onSubmit={(e) => {
+          e.preventDefault()
+          handleSave(false)
+        }}
         className="rounded-xl border bg-white p-6 dark:bg-slate-900 space-y-5"
       >
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -487,6 +497,17 @@ export default function ClientEdit() {
           >
             Cancelar
           </Button>
+          {canEditClients && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving}
+              onClick={() => handleSave(true)}
+              className="border-blue-600 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950"
+            >
+              <Save className="mr-2 h-4 w-4" /> Salvar e Continuar Editando
+            </Button>
+          )}
           {canEditClients && (
             <Button type="submit" disabled={saving} className="bg-blue-600 hover:bg-blue-700">
               {saving ? (

@@ -109,6 +109,7 @@ export default function ContractEdit() {
         })),
       )
 
+      syncRawNumbers(data)
       // Saldo inicial: usa monthly_hours carregado como total contratado.
       const mh = parseDurationToSeconds(data.monthly_hours)
       setAppliedHours(mh)
@@ -148,6 +149,48 @@ export default function ContractEdit() {
         return next
       })
     }
+  }
+
+  // ── Digitação fluida dos campos numéricos (Limite de Horas Mensais / Valor
+  // Hora Extra): o valor cru digitado vive em estado local e o input é texto
+  // (inputMode decimal). Nada de Number() no onChange — "12." e "0,5" digitam
+  // sem serem reformatados/apagados. A normalização acontece no blur e a
+  // conversão numérica só no salvar (handleSubmit).
+  const [rawNumbers, setRawNumbers] = useState<Record<string, string>>({})
+
+  const setRawNumber = (key: string, raw: string) => {
+    // Aceita dígitos, vírgula e ponto (máx. 1 separador decimal)
+    const clean = raw.replace(/[^\d.,]/g, '')
+    const parts = clean.split(/[.,]/)
+    const normalized =
+      parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : clean.replace(',', '.')
+    setRawNumbers((prev) => ({ ...prev, [key]: normalized.replace('.', ',') }))
+  }
+
+  const commitRawNumber = (key: string) => () => {
+    setRawNumbers((prev) => {
+      const raw = prev[key]
+      if (raw === undefined) return prev
+      const n = parseFloat(raw.replace(',', '.'))
+      const next = raw === '' || !Number.isFinite(n) ? '' : String(n).replace('.', ',')
+      set(key, next === '' ? '' : n)
+      return { ...prev, [key]: next }
+    })
+  }
+
+  // Reflete no estado dos campos numéricos crus quando o contrato carrega
+  // (e ao resetar após salvar).
+  const syncRawNumbers = (data: Record<string, any>) => {
+    setRawNumbers({
+      monthly_hour_limit:
+        data.monthly_hour_limit === null || data.monthly_hour_limit === undefined
+          ? ''
+          : String(data.monthly_hour_limit).replace('.', ','),
+      overtime_hour_value:
+        data.overtime_hour_value === null || data.overtime_hour_value === undefined
+          ? ''
+          : String(data.overtime_hour_value).replace('.', ','),
+    })
   }
 
   // Soma em tempo real (em SEGUNDOS) das horas distribuídas nos acordos
@@ -249,6 +292,9 @@ export default function ContractEdit() {
       ).map((l) => l.key)
       await updateContract(id, payload)
       toast({ title: 'Contrato atualizado com sucesso!' })
+      // Recarrega a partir do registro salvo: mantém a tela de edição coerente
+      // (valores normalizados) caso o usuário cancele a navegação.
+      await loadContract()
       navigate('/contracts')
     } catch (err) {
       setFieldErrors(extractFieldErrors(err))
@@ -433,26 +479,35 @@ export default function ContractEdit() {
               </p>
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Limite de Horas Mensais</Label>
+              <Label htmlFor="monthly-hour-limit" className="text-xs">
+                Limite de Horas Mensais
+              </Label>
               <Input
-                type="number"
+                id="monthly-hour-limit"
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
                 className={inputCls}
-                value={form.monthly_hour_limit ?? ''}
-                onChange={(e) =>
-                  set('monthly_hour_limit', e.target.value === '' ? '' : Number(e.target.value))
-                }
+                placeholder="0,00"
+                value={rawNumbers.monthly_hour_limit}
+                onChange={(e) => setRawNumber('monthly_hour_limit', e.target.value)}
+                onBlur={commitRawNumber('monthly_hour_limit')}
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Valor Hora Extra</Label>
+              <Label htmlFor="overtime-hour-value" className="text-xs">
+                Valor Hora Extra
+              </Label>
               <Input
-                type="number"
-                step="0.01"
+                id="overtime-hour-value"
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
                 className={inputCls}
-                value={form.overtime_hour_value ?? ''}
-                onChange={(e) =>
-                  set('overtime_hour_value', e.target.value === '' ? '' : Number(e.target.value))
-                }
+                placeholder="0,00"
+                value={rawNumbers.overtime_hour_value}
+                onChange={(e) => setRawNumber('overtime_hour_value', e.target.value)}
+                onBlur={commitRawNumber('overtime_hour_value')}
               />
             </div>
             <div className="space-y-1">
