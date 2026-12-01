@@ -13,6 +13,7 @@ import {
   fetchExecutiveGoalsData,
   fetchChangesSummary,
   fetchProblemsSummary,
+  fetchCaptureData,
   getTvPeriodOption,
   type TvModePreferences,
   type TvPeriodId,
@@ -22,6 +23,8 @@ import {
   type TvMetasData,
   type ChangesSummary,
   type ProblemsSummary,
+  type CaptureSummary,
+  type TvCaptureReportRow,
 } from '@/services/tv-mode'
 import type { ClientHoursData } from '@/services/client-hours'
 import { TvQueueTicketsDashboard } from '@/components/tv/TvQueueTicketsDashboard'
@@ -31,7 +34,10 @@ import { TvClientHoursDashboard } from '@/components/tv/TvClientHoursDashboard'
 import { TvExecutiveGoalsDashboard } from '@/components/tv/TvExecutiveGoalsDashboard'
 import { TvChangesDashboard } from '@/components/tv/TvChangesDashboard'
 import { TvProblemsDashboard } from '@/components/tv/TvProblemsDashboard'
+import { TvCaptureDashboard } from '@/components/tv/TvCaptureDashboard'
+import { Lock } from 'lucide-react'
 import { LogosLogoFull } from '@/components/brand/LogosLogo'
+import { useTvPermissions } from '@/hooks/use-tv-permissions'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -90,6 +96,13 @@ export function TvModePage() {
   const [goalsData, setGoalsData] = useState<TvMetasData | null>(null)
   const [changesData, setChangesData] = useState<ChangesSummary | null>(null)
   const [problemsData, setProblemsData] = useState<ProblemsSummary | null>(null)
+  const [captureData, setCaptureData] = useState<{
+    summary: CaptureSummary
+    rows: TvCaptureReportRow[]
+  } | null>(null)
+
+  // Regra de acesso à captura (mesma permissão do botão "Capturar" da ficha)
+  const { canViewCapture } = useTvPermissions()
 
   // Barra de progresso do timer
   const [timerProgress, setTimerProgress] = useState<number>(0)
@@ -124,7 +137,7 @@ export function TvModePage() {
 
       try {
         setLoading(true)
-        const [q, st, onl, ch, g, chg, prob] = await Promise.all([
+        const [q, st, onl, ch, g, chg, prob, cap] = await Promise.all([
           fetchQueueTicketsSummary(effectivePeriod).catch((err) => {
             console.error('Erro queueData:', err)
             return []
@@ -153,6 +166,12 @@ export function TvModePage() {
             console.error('Erro problemsData:', err)
             return null
           }),
+          canViewCapture
+            ? fetchCaptureData(effectivePeriod).catch((err) => {
+                console.error('Erro captureData:', err)
+                return null
+              })
+            : Promise.resolve(null),
         ])
 
         setQueueData(q)
@@ -162,6 +181,7 @@ export function TvModePage() {
         setGoalsData(g)
         setChangesData(chg)
         setProblemsData(prob)
+        setCaptureData(cap)
         setLastRefreshedAt(new Date())
       } catch (err) {
         console.error('Erro ao carregar dados do Modo TV:', err)
@@ -169,7 +189,7 @@ export function TvModePage() {
         setLoading(false)
       }
     },
-    [period],
+    [period, canViewCapture],
   )
 
   // Polling automático a cada 45 segundos (e recarga imediata ao trocar o período)
@@ -376,6 +396,28 @@ export function TvModePage() {
         return (
           <TvProblemsDashboard
             data={problemsData}
+            loading={loading}
+            periodLabel={currentPeriodLabel}
+          />
+        )
+      case 'ticket_capture':
+        if (!canViewCapture) {
+          return (
+            <div className="flex h-full flex-col items-center justify-center gap-3 text-slate-400">
+              <Lock className="h-10 w-10 text-slate-500" />
+              <p className="text-lg font-semibold text-white">
+                Sem permissão para visualizar capturas de chamados
+              </p>
+              <p className="text-sm">
+                Este painel exige o item <span className="font-mono">tickets_capture</span> do
+                módulo <span className="font-mono">tickets</span> no perfil.
+              </p>
+            </div>
+          )
+        }
+        return (
+          <TvCaptureDashboard
+            data={captureData}
             loading={loading}
             periodLabel={currentPeriodLabel}
           />

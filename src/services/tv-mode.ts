@@ -119,6 +119,104 @@ export function buildTvPeriodFilter(id: TvPeriodId, field = 'created'): string |
   return start ? `${field} >= "${start}"` : undefined
 }
 
+/**
+ * CAPTURA DE CHAMADOS — resumo + relatório para o painel do Modo TV.
+ * Base: campos gravados pelo hook de captura (captured_by/captured_at/
+ * captured_by_name + SLA Resposta: sla_response_compliance). O operador exibido
+ * é captured_by_name, com fallback para assigned_to (expandido).
+ */
+export interface CaptureSummary {
+  total: number
+  captured: number
+  notCaptured: number
+  inTime: number
+  outOfTime: number
+  pctInTime: number
+  pctOutOfTime: number
+}
+
+export interface TvCaptureReportRow {
+  id: string
+  number: string
+  createdAt: string
+  capturedAt: string
+  operatorName: string
+  status: string
+  companyName: string
+  /** 'in' = dentro do prazo, 'out' = fora, 'unknown' = sem informação de prazo. */
+  compliance: 'in' | 'out' | 'unknown'
+}
+
+export async function fetchCaptureData(
+  period: TvPeriodId = DEFAULT_TV_PERIOD,
+): Promise<{ summary: CaptureSummary; rows: TvCaptureReportRow[] }> {
+  const tickets = await pb.collection('tickets').getFullList<TicketRecord>({
+    filter: buildTvPeriodFilter(period),
+    fields:
+      'id,number,status,created,captured_at,captured_by_name,assigned_to,company,' +
+      'sla_response_deadline,sla_response_compliance,sla_response_time_seconds',
+    expand: 'company,assigned_to',
+    sort: '-captured_at',
+  })
+
+  let captured = 0
+  let inTime = 0
+  let outOfTime = 0
+
+  const rows: TvCaptureReportRow[] = tickets
+    .filter((t) => !!t.captured_at)
+    .map((t) => {
+      captured += 1
+
+      // Prazo do SLA Resposta: prioriza o compliance gravado pelo hook de
+      // captura; sem ele, compara captured_at × sla_response_deadline.
+      let compliance: 'in' | 'out' | 'unknown' = 'unknown'
+      if (t.sla_response_compliance === 'Em conformidade') {
+        compliance = 'in'
+        inTime += 1
+      } else if (t.sla_response_compliance === 'Fora de conformidade') {
+        compliance = 'out'
+        outOfTime += 1
+      } else if (t.captured_at && t.sla_response_deadline) {
+        compliance =
+          new Date(t.captured_at).getTime() <= new Date(t.sla_response_deadline).getTime()
+            ? 'in'
+            : 'out'
+        if (compliance === 'in') inTime += 1
+        else outOfTime += 1
+      }
+
+      return {
+        id: t.id,
+        number: t.number,
+        createdAt: t.created,
+        capturedAt: t.captured_at || '',
+        operatorName: t.captured_by_name || t.expand?.assigned_to?.name || t.assigned_to || '—',
+        status: t.status || '—',
+        companyName: t.expand?.company?.trade_name || t.expand?.company?.name || '—',
+        compliance,
+      }
+    })
+
+  const total = tickets.length
+  const denominador = inTime + outOfTime || 1
+  const pctInTime = Math.round((inTime / denominador) * 100)
+  const pctOutOfTime = Math.round((outOfTime / denominador) * 100)
+
+  return {
+    summary: {
+      total,
+      captured,
+      notCaptured: total - captured,
+      inTime,
+      outOfTime,
+      pctInTime: captured === 0 ? 0 : pctInTime,
+      pctOutOfTime: captured === 0 ? 0 : pctOutOfTime,
+    },
+    rows,
+  }
+}
+
 export const TV_DASHBOARDS_CATALOG = [
   {
     id: 'queue_tickets',
@@ -155,6 +253,12 @@ export const TV_DASHBOARDS_CATALOG = [
     title: 'Gestão de Problemas',
     description: 'Totais de problemas: Abertos, Em teste de efetividade e Concluídos',
   },
+  {
+    id: 'ticket_capture',
+    title: 'Captura de Chamados',
+    description:
+      'Capturados, sem captura e % dentro/fora do prazo do SLA Resposta, com relatório de capturas',
+  },
 ] as const
 
 export const DEFAULT_TV_PREFERENCES: TvModePreferences = {
@@ -166,6 +270,7 @@ export const DEFAULT_TV_PREFERENCES: TvModePreferences = {
     'online_users',
     'changes_summary',
     'problems_summary',
+    'ticket_capture',
   ],
   rotationIntervalSeconds: 30,
   themeMode: 'dark',
