@@ -25,6 +25,12 @@ Este documento registra oficialmente os **Pontos de Restauração (Restore Point
 
 ---
 
+## 0.95. Nota de Build do Preview — v0.0.596 (01/12/2026)
+
+- A versão **v0.0.596** (commit `fdbaf77` — GET de `custom-fields/values` no hook `A0_custom_field_defs.js`; migração `0567_knowledge_articles_status` com campo `status`; troca de `visits` por `technical_visits` em `src/services/tv-mode.ts`) foi commitada, porém o rebuild do preview falhou duas vezes com exit code 137 (OOM no build de desenvolvimento). Esta nota força novo rebuild do preview para que ele sirva o conteúdo da v0.0.596. Nenhuma alteração funcional de código foi feita.
+
+---
+
 ## 0.9. Nota de Build do Preview — v0.0.591 (01/12/2026)
 
 - A versão **v0.0.591** (commit `9cc9099` — botão "Capturar" reposicionado para o canto superior direito da ficha do chamado; apenas um botão de ciclo de trabalho na coluna direita) foi commitada com sucesso, porém o rebuild do preview falhou com exit code 137 (OOM do sandbox no fim do build de desenvolvimento). Esta nota força o rebuild do preview para que ele sirva o conteúdo da v0.0.591. Nenhuma alteração de código foi feita.
