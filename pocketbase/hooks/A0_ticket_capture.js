@@ -22,6 +22,25 @@ routerAdd(
     var userId = e.auth ? e.auth.id : ''
     if (!userId) return e.unauthorizedError('Autenticação obrigatória')
 
+    // ---------- Helper de prazo (100% inline neste callback) ----------
+    // bhComputeDeadline e TZ_OFFSET_SAO_PAULO_MIN são publicados por
+    // A1_sla_business_hours.js via globalThis. Dentro do callback do JSVM eles
+    // NÃO existem como identificadores "nus" (ReferenceError já visto nos logs
+    // de produção) — o acesso tem de ser via globalThis COM typeof guard e
+    // fallback para calendário contínuo, mesmo padrão de email_ingestion.
+    var captureOffsetMin =
+      typeof globalThis.TZ_OFFSET_SAO_PAULO_MIN !== 'undefined'
+        ? globalThis.TZ_OFFSET_SAO_PAULO_MIN
+        : -180
+    var captureComputeDeadline = function (fromMs, minutes) {
+      try {
+        if (typeof globalThis.bhComputeDeadline === 'function') {
+          return globalThis.bhComputeDeadline(fromMs, minutes, captureOffsetMin)
+        }
+      } catch (_) {}
+      return null
+    }
+
     // ---------- Dupla barreira (server-side) ----------
     var canCapture = e.auth.getString('role') === 'admin'
     if (!canCapture) {
@@ -126,11 +145,7 @@ routerAdd(
         } catch (_) {}
       }
       if (!targetRespMin) targetRespMin = 30
-      var calculatedDeadline = bhComputeDeadline(
-        createdTime,
-        targetRespMin,
-        TZ_OFFSET_SAO_PAULO_MIN,
-      )
+      var calculatedDeadline = captureComputeDeadline(createdTime, targetRespMin)
       if (!calculatedDeadline) {
         calculatedDeadline = new Date(createdTime + targetRespMin * 60000).toISOString()
       }
@@ -186,7 +201,7 @@ routerAdd(
         } catch (_) {}
       }
       if (!targetSolMin) targetSolMin = 240
-      var solDeadline = bhComputeDeadline(createdTime, targetSolMin, TZ_OFFSET_SAO_PAULO_MIN)
+      var solDeadline = captureComputeDeadline(createdTime, targetSolMin)
       if (!solDeadline) {
         solDeadline = new Date(createdTime + targetSolMin * 60000).toISOString()
       }
@@ -205,12 +220,13 @@ routerAdd(
     ticket.set('captured_at', nowIso)
     ticket.set('captured_by_name', operatorName)
 
-    // O chamado passa a estar em atendimento pelo operador que capturou
+    // O chamado passa a estar em atendimento pelo operador que capturou.
+    // tickets NÃO tem campo "operator" — o responsável é assigned_to.
     if (status !== 'Em Atendimento') {
       ticket.set('status', 'Em Atendimento')
     }
-    if (!ticket.getString('operator')) {
-      ticket.set('operator', userId)
+    if (!ticket.getString('assigned_to')) {
+      ticket.set('assigned_to', userId)
     }
 
     $app.save(ticket)

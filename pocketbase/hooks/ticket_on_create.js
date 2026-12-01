@@ -143,15 +143,31 @@ onRecordCreate((e) => {
       }
     } catch (_) {}
 
+    // Helper de prazo 100% inline (JSVM): bhComputeDeadline/TZ_OFFSET são
+    // publicados por A1_sla_business_hours.js via globalThis e NÃO existem como
+    // identificadores "nus" dentro do callback (ReferenceError em produção).
+    var bhCompute = function (fromMs, minutes) {
+      try {
+        if (typeof globalThis.bhComputeDeadline === 'function') {
+          var off =
+            typeof globalThis.TZ_OFFSET_SAO_PAULO_MIN !== 'undefined'
+              ? globalThis.TZ_OFFSET_SAO_PAULO_MIN
+              : -180
+          return globalThis.bhComputeDeadline(fromMs, minutes, off)
+        }
+      } catch (_) {}
+      return null
+    }
+
     if (!e.record.getString('sla_response_deadline') && targetResp > 0) {
-      var respDeadline = bhComputeDeadline(createdMs, targetResp, TZ_OFFSET_SAO_PAULO_MIN)
+      var respDeadline = bhCompute(createdMs, targetResp)
       if (!respDeadline) {
         respDeadline = new Date(createdMs + targetResp * 60000).toISOString()
       }
       e.record.set('sla_response_deadline', respDeadline)
     }
     if (!e.record.getString('sla_solution_deadline') && targetSol > 0) {
-      var solDeadline = bhComputeDeadline(createdMs, targetSol, TZ_OFFSET_SAO_PAULO_MIN)
+      var solDeadline = bhCompute(createdMs, targetSol)
       if (!solDeadline) {
         solDeadline = new Date(createdMs + targetSol * 60000).toISOString()
       }

@@ -6,6 +6,22 @@ routerAdd(
     var userId = e.auth ? e.auth.id : ''
     if (!userId) return e.unauthorizedError('auth required')
 
+    // Helper de prazo 100% inline (JSVM): bhComputeDeadline/TZ_OFFSET são
+    // publicados por A1_sla_business_hours.js via globalThis e NÃO existem como
+    // identificadores "nus" dentro do callback (ReferenceError em produção).
+    var bhCompute = function (fromMs, minutes) {
+      try {
+        if (typeof globalThis.bhComputeDeadline === 'function') {
+          var off =
+            typeof globalThis.TZ_OFFSET_SAO_PAULO_MIN !== 'undefined'
+              ? globalThis.TZ_OFFSET_SAO_PAULO_MIN
+              : -180
+          return globalThis.bhComputeDeadline(fromMs, minutes, off)
+        }
+      } catch (_) {}
+      return null
+    }
+
     var ticket = $app.findRecordById('tickets', id)
 
     var existingStart = ticket.getString('sla_response_start')
@@ -65,11 +81,7 @@ routerAdd(
           targetRespMin = 30
         }
 
-        var calculatedDeadline = bhComputeDeadline(
-          createdTime,
-          targetRespMin,
-          TZ_OFFSET_SAO_PAULO_MIN,
-        )
+        var calculatedDeadline = bhCompute(createdTime, targetRespMin)
         if (!calculatedDeadline) {
           calculatedDeadline = new Date(createdTime + targetRespMin * 60000).toISOString()
         }
@@ -112,7 +124,7 @@ routerAdd(
             targetSolMin = 240
           }
 
-          var solDeadline = bhComputeDeadline(createdTime, targetSolMin, TZ_OFFSET_SAO_PAULO_MIN)
+          var solDeadline = bhCompute(createdTime, targetSolMin)
           if (!solDeadline) {
             solDeadline = new Date(createdTime + targetSolMin * 60000).toISOString()
           }
@@ -174,6 +186,22 @@ routerAdd(
     var id = e.request.pathValue('id')
     var userId = e.auth ? e.auth.id : ''
     if (!userId) return e.unauthorizedError('auth required')
+
+    // Helper de prazo 100% inline (JSVM): bhComputeDeadline/TZ_OFFSET são
+    // publicados por A1_sla_business_hours.js via globalThis e NÃO existem como
+    // identificadores "nus" dentro do callback (ReferenceError em produção).
+    var bhCompute = function (fromMs, minutes) {
+      try {
+        if (typeof globalThis.bhComputeDeadline === 'function') {
+          var off =
+            typeof globalThis.TZ_OFFSET_SAO_PAULO_MIN !== 'undefined'
+              ? globalThis.TZ_OFFSET_SAO_PAULO_MIN
+              : -180
+          return globalThis.bhComputeDeadline(fromMs, minutes, off)
+        }
+      } catch (_) {}
+      return null
+    }
 
     var data = e.requestInfo().body || {}
     var reason = data.reason ? String(data.reason).trim() : ''
@@ -440,6 +468,22 @@ routerAdd(
       })
     }
 
+    // Helper de prazo 100% inline (JSVM): bhComputeDeadline/TZ_OFFSET são
+    // publicados por A1_sla_business_hours.js via globalThis e NÃO existem como
+    // identificadores "nus" dentro do callback (ReferenceError em produção).
+    var bhCompute = function (fromMs, minutes) {
+      try {
+        if (typeof globalThis.bhComputeDeadline === 'function') {
+          var off =
+            typeof globalThis.TZ_OFFSET_SAO_PAULO_MIN !== 'undefined'
+              ? globalThis.TZ_OFFSET_SAO_PAULO_MIN
+              : -180
+          return globalThis.bhComputeDeadline(fromMs, minutes, off)
+        }
+      } catch (_) {}
+      return null
+    }
+
     var now = new Date().toISOString()
     ticket.set('operator_cycle_start', now)
     ticket.set('operator_cycle_user', userId)
@@ -495,11 +539,7 @@ routerAdd(
         targetRespMinPlay = 30
       }
 
-      var calculatedDeadlinePlay = bhComputeDeadline(
-        createdTimePlay,
-        targetRespMinPlay,
-        TZ_OFFSET_SAO_PAULO_MIN,
-      )
+      var calculatedDeadlinePlay = bhCompute(createdTimePlay, targetRespMinPlay)
       if (!calculatedDeadlinePlay) {
         calculatedDeadlinePlay = new Date(createdTimePlay + targetRespMinPlay * 60000).toISOString()
       }
@@ -551,11 +591,7 @@ routerAdd(
       var createdTimeSol = createdStrSol
         ? new Date(createdStrSol).getTime()
         : new Date(now).getTime()
-      var solDeadlinePlay = bhComputeDeadline(
-        createdTimeSol,
-        targetSolMinPlay,
-        TZ_OFFSET_SAO_PAULO_MIN,
-      )
+      var solDeadlinePlay = bhCompute(createdTimeSol, targetSolMinPlay)
       if (!solDeadlinePlay) {
         solDeadlinePlay = new Date(createdTimeSol + targetSolMinPlay * 60000).toISOString()
       }
