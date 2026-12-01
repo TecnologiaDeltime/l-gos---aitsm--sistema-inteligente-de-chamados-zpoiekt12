@@ -1,5 +1,6 @@
 import type { ContractRecord } from '@/services/contracts'
-import { formatMinutes } from '@/lib/duration'
+import { CONTRACT_HOURS_LEVELS, getContractServiceLevelKeys } from '@/services/contracts'
+import { formatMinutes, formatHours } from '@/lib/duration'
 
 function fmt(value: any, fallback = 'N/A'): string {
   if (value === null || value === undefined || value === '') return fallback
@@ -20,6 +21,24 @@ function fmtArray(value: any): string {
 export function exportContractPdf(contract: ContractRecord, userName: string, logoUrl?: string) {
   const company = contract.expand?.company
   const now = new Date().toLocaleString('pt-BR')
+
+  // Distribuição de horas contratadas por acordo/nível de atendimento.
+  // Mesma regra do painel (ContractView): níveis base selecionados no
+  // contrato (ou, em contratos antigos, os não removidos com horas) +
+  // acordos personalizados ativos. Níveis com 0h sem seleção ficam de fora.
+  const removedLevels = contract.removed_levels ?? []
+  const selectedLevelKeys = getContractServiceLevelKeys(contract)
+  const distributionRows = [
+    ...CONTRACT_HOURS_LEVELS.filter((lvl) =>
+      selectedLevelKeys.length > 0
+        ? selectedLevelKeys.includes(lvl.key)
+        : !removedLevels.includes(lvl.key),
+    ).map((lvl) => ({ label: lvl.label, hours: Number(contract[lvl.key]) || 0 })),
+    ...(contract.custom_agreements ?? [])
+      .filter((a) => a.active)
+      .map((a) => ({ label: a.name, hours: Number(a.hours) || 0 })),
+  ]
+  const distributionTotal = distributionRows.reduce((acc, r) => acc + (Number(r.hours) || 0), 0)
   const logoHeader = logoUrl
     ? `<div style="margin-bottom:16px;text-align:left"><img src="${logoUrl}" alt="Logotipo da Empresa" style="max-height:48px;max-width:240px;object-fit:contain" /></div>`
     : `<div style="margin-bottom:16px;display:flex;align-items:center;gap:8px"><span style="font-size:16px;font-weight:800;color:#17181c;background:#fef3c7;border:1px solid #f59e0b;padding:4px 10px;border-radius:6px;font-family:sans-serif">Lógos AITSM</span></div>`
@@ -43,7 +62,19 @@ ${logoHeader}
 <tr><td>Data de Término</td><td>${fmtDate(contract.end_date)}</td></tr>
 <tr><td>Status</td><td>${fmt(contract.status)}</td></tr>
 <tr><td>Tipo</td><td>${fmt(contract.type)}</td></tr></table>
-<h2>2. Horários e SLAs</h2><table>
+${
+  distributionRows.length > 0
+    ? `<h2>2. Distribuição de Horas por Nível de Atendimento</h2>
+<table>
+<tr><td colspan="2" style="font-weight:normal;font-size:11px;color:#6E5B4F;padding-bottom:8px">Franquia de horas contratada distribuída por acordo/nível de atendimento deste contrato${contract.monthly_hours ? ` (total mensal de ${formatHours(Number(contract.monthly_hours) || 0)})` : ''}.</td></tr>
+${distributionRows
+  .map((row) => `<tr><td>${row.label}</td><td>${formatHours(Number(row.hours) || 0)}</td></tr>`)
+  .join('')}
+<tr><td>Total Contratado (soma dos níveis)</td><td>${formatHours(distributionTotal)}</td></tr>
+</table>`
+    : ''
+}
+<h2>3. Horários e SLAs</h2><table>
 <tr><td>Horário de Atendimento</td><td>${fmt(contract.service_hours_start)} - ${fmt(contract.service_hours_end)}</td></tr>
 <tr><td>Dias de Serviço</td><td>${fmt(contract.service_days)}</td></tr>
 <tr><td>SLA Resposta</td><td>${formatMinutes(Number(contract.sla_response_time) || 0)}</td></tr>
@@ -51,14 +82,14 @@ ${logoHeader}
 <tr><td>SLA Atualização</td><td>${formatMinutes(Number(contract.sla_update_time) || 0)}</td></tr>
 <tr><td>SLA Presencial</td><td>${formatMinutes(Number(contract.sla_field_service_time) || 0)}</td></tr>
 <tr><td>Prioridades Disponíveis</td><td>${fmtArray(contract.priorities_available)}</td></tr></table>
-<h2>3. Escopo</h2><table>
+<h2>4. Escopo</h2><table>
 <tr><td>Serviços Incluídos</td><td>${fmt(contract.included_services)}</td></tr>
 <tr><td>Serviços Excluídos</td><td>${fmt(contract.excluded_services)}</td></tr></table>
-<h2>4. Políticas</h2><table>
+<h2>5. Políticas</h2><table>
 <tr><td>Política de Hora Extra</td><td>${fmt(contract.overtime_policy)}</td></tr>
 <tr><td>Política de Viagem</td><td>${fmt(contract.travel_policy)}</td></tr>
 <tr><td>Política de Visita Técnica</td><td>${fmt(contract.technical_visit_policy)}</td></tr></table>
-<h2>5. Observações</h2><table>
+<h2>6. Observações</h2><table>
 <tr><td>Observações</td><td>${fmt(contract.notes)}</td></tr></table>
 <div class="footer">Gerado em ${now} por ${fmt(userName)} • Lógos AITSM</div>
 </body></html>`

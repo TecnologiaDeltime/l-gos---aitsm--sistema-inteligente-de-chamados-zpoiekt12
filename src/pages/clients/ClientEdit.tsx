@@ -12,7 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Loader2, ArrowLeft, Save, AlertCircle } from 'lucide-react'
+import { Loader2, ArrowLeft, Save, AlertCircle, Info } from 'lucide-react'
 import {
   getCompany,
   updateCompany,
@@ -464,6 +464,13 @@ export default function ClientEdit() {
               </span>
             </div>
           </div>
+          {!form.sla_response_minutes && !form.sla_solution_minutes && (
+            <p className="text-xs font-medium text-amber-600 dark:text-amber-400 flex items-start gap-1.5">
+              <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+              Sem SLA padrão preenchido: o SLA de cada chamado será de acordo com a atividade do
+              Catálogo de Atividades.
+            </p>
+          )}
         </div>
 
         <div className="space-y-1">

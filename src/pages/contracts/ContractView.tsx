@@ -120,24 +120,28 @@ export default function ContractView() {
     { l: 'Dias', v: contract.service_days || 'N/A' },
   ]
 
-  // Distribuição de horas por acordo de atendimento
+  // Distribuição de horas por acordo/nível de atendimento (inclui níveis com 0h)
   const removedLevels = contract.removed_levels ?? []
-  const baseLevels = CONTRACT_HOURS_LEVELS.filter((lvl) => !removedLevels.includes(lvl.key)).map(
-    (lvl) => ({
-      label: lvl.label,
-      hours: contract[lvl.key],
-    }),
-  )
   // Níveis de atendimento selecionados no contrato (múltiplos níveis suportados)
   const selectedLevelKeys = getContractServiceLevelKeys(contract)
   const selectedLevelLabels = CONTRACT_HOURS_LEVELS.filter((l) =>
     selectedLevelKeys.includes(l.key),
   ).map((l) => l.label)
   const activeCustomAgreements = (contract.custom_agreements ?? []).filter((a) => a.active)
+  const baseLevels = CONTRACT_HOURS_LEVELS.filter((lvl) =>
+    selectedLevelKeys.length > 0
+      ? selectedLevelKeys.includes(lvl.key)
+      : !removedLevels.includes(lvl.key),
+  ).map((lvl) => ({
+    label: lvl.label,
+    hours: contract[lvl.key],
+    selected: selectedLevelKeys.includes(lvl.key),
+  }))
   const distributionRows = [
-    ...baseLevels.map((b) => ({ label: b.label, hours: b.hours })),
-    ...activeCustomAgreements.map((a) => ({ label: a.name, hours: a.hours })),
-  ].filter((r) => Number(r.hours) > 0)
+    ...baseLevels,
+    ...activeCustomAgreements.map((a) => ({ label: a.name, hours: a.hours, selected: true })),
+  ].filter((r) => Number(r.hours) > 0 || r.selected)
+  const distributionTotal = distributionRows.reduce((acc, r) => acc + (Number(r.hours) || 0), 0)
   const showDistribution = distributionRows.length > 0
 
   // Consumo no período filtrado
@@ -274,7 +278,7 @@ export default function ContractView() {
       {showDistribution && (
         <div className="rounded-xl border bg-white p-6 dark:bg-slate-900">
           <h3 className="text-sm font-semibold mb-4">
-            Distribuição de horas por acordo de atendimento
+            Distribuição de horas por nível de atendimento
           </h3>
           <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
             {distributionRows.map((row, i) => (
@@ -284,6 +288,16 @@ export default function ContractView() {
               </div>
             ))}
           </div>
+          {distributionTotal > 0 && (
+            <div className="mt-4 pt-4 border-t flex items-center justify-between">
+              <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Total Contratado (soma dos níveis)
+              </p>
+              <p className="text-sm font-bold text-amber-600 dark:text-amber-400">
+                {formatHours(distributionTotal)}
+              </p>
+            </div>
+          )}
         </div>
       )}
 
