@@ -12,6 +12,16 @@ export interface KpiCardData {
   sub: string
 }
 
+/** Dados do logotipo para desenhar na capa (nativo em PNG/JPEG; WEBP/SVG
+ * chegam já convertidos para PNG via canvas). */
+export interface CoverLogo {
+  dataUrl: string
+  /** 'PNG' preserva o canal alfa (fundo transparente); 'JPEG' para fotos/JPG. */
+  format: 'PNG' | 'JPEG'
+  /** Proporção real da imagem (largura ÷ altura) para desenhar sem distorção. */
+  aspect: number
+}
+
 type RGB = [number, number, number]
 
 const DARK: RGB = [23, 24, 28] // #17181C
@@ -40,7 +50,12 @@ function font(doc: any, style: 'normal' | 'bold' | 'italic', size: number) {
 /* Capa da marca                                                       */
 /* ------------------------------------------------------------------ */
 
-export function renderBrandCover(doc: any, lines: CoverLine[], contentW: number) {
+export function renderBrandCover(
+  doc: any,
+  lines: CoverLine[],
+  contentW: number,
+  logo?: CoverLogo | null,
+) {
   // Fundo BRANCO integral (sangria até as bordas da página).
   setFill(doc, WHITE)
   doc.rect(0, 0, 210, 297, 'F')
@@ -53,8 +68,25 @@ export function renderBrandCover(doc: any, lines: CoverLine[], contentW: number)
 
   const by = (k: CoverLine['kind']) => lines.filter((l) => l.kind === k)
 
-  // Cabeçalho institucional (topo)
+  // Logotipo do cliente (gestão de logotipos) — CENTRALIZADO no topo,
+  // ACIMA do título. PNG transparente entra com canal alfa (formato 'PNG');
+  // JPG entra como 'JPEG'. Sem logo cadastrado, a capa é idêntica à anterior.
   let y = 52
+  if (logo && logo.dataUrl && isFinite(logo.aspect) && logo.aspect > 0) {
+    const maxHMm = 22
+    const maxWMm = 70
+    let drawH = maxHMm
+    let drawW = drawH * logo.aspect
+    if (drawW > maxWMm) {
+      drawW = maxWMm
+      drawH = drawW / logo.aspect
+    }
+    // jsPDF preserva o canal alfa do PNG automaticamente (fundo transparente).
+    doc.addImage(logo.dataUrl, logo.format, 105 - drawW / 2, y, drawW, drawH, undefined, 'FAST')
+    y = y + drawH + 8
+  }
+
+  // Cabeçalho institucional (topo)
   by('header').forEach((line) => {
     font(doc, 'bold', 10)
     setTextColor(doc, AMBER)

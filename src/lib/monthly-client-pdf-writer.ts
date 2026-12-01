@@ -37,7 +37,10 @@ import {
   KPI_ROW_TOTAL,
   type CoverLine,
   type KpiCardData,
+  type CoverLogo,
 } from '@/lib/monthly-client-pdf-brand'
+import { getDesignSettings } from '@/services/design-settings'
+import pb from '@/lib/pocketbase/client'
 
 const CDN_JSPDF = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js'
 
@@ -731,6 +734,91 @@ function loadScript(src: string): Promise<void> {
   })
 }
 
+/**
+ * Carrega o logotipo cadastrado na gestão de logotipos (design_settings:
+ * report_logo com fallback para logo) e o converte para data URL ANTES da
+ * montagem do PDF — assim a imagem nunca sai em branco por não ter carregado.
+ * PNG/JPEG entram nativos no jsPDF (PNG preserva fundo transparente);
+ * SVG/WEBP são re-encodados para PNG via canvas. Sem logo, devolve null e a
+ * capa é gerada normalmente sem imagem.
+ */
+async function loadCoverLogo(): Promise<CoverLogo | null> {
+  try {
+    const settings = await getDesignSettings()
+    const fileName = settings?.report_logo || settings?.logo
+    if (!settings?.id || !fileName) return null
+
+    let url = settings.report_logo ? settings.report_logo_url : settings.logo_url
+    if (!url) {
+      url = pb.files.getURL({ id: settings.id, collectionName: 'design_settings' } as any, fileName)
+    }
+    if (!url) return null
+
+    // fetch com credenciais (mesma origem do PocketBase) → blob → data URL.
+    let blob: Blob | null = null
+    try {
+      const response = await fetch(url, { credentials: 'include' })
+      if (response.ok) blob = await response.blob()
+    } catch {
+      /* tenta via <img> abaixo */
+    }
+
+    let dataUrl = ''
+    let format: 'PNG' | 'JPEG' = 'PNG'
+
+    if (blob && /^image\/(png|jpe?g)$/i.test(blob.type)) {
+      // Formato nativo do jsPDF: data URL direto, sem re-encode.
+      dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result || ''))
+        reader.onerror = () => reject(new Error('Falha ao ler o logotipo.'))
+        reader.readAsDataURL(blob as Blob)
+      })
+      format = /jpe?g/i.test(blob.type) ? 'JPEG' : 'PNG'
+    } else {
+      // SVG/WEBP (ou fetch bloqueado): decodifica via <img> e re-encoda em PNG
+      // — exige que a imagem esteja DECODIFICADA (await img.decode) antes de
+      // desenhar no canvas, senão sai em branco.
+      dataUrl = await new Promise<string>((resolve, reject) => {
+        const img = new Image()
+        img.crossOrigin = 'anonymous'
+        img.onload = () => resolve(img.src)
+        img.onerror = () => reject(new Error('Falha ao carregar o logotipo.'))
+        img.src = url as string
+      })
+      const img = new Image()
+      img.crossOrigin = 'anonymous'
+      img.src = dataUrl
+      await img.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, img.naturalWidth || 300)
+      canvas.height = Math.max(1, img.naturalHeight || 100)
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return null
+      ctx.drawImage(img, 0, 0)
+      dataUrl = canvas.toDataURL('image/png')
+      format = 'PNG'
+    }
+
+    if (!dataUrl || !dataUrl.startsWith('data:image/')) return null
+
+    // Proporção real da imagem (sem depender do cache do browser).
+    const aspect = await new Promise<number>((resolve) => {
+      const probe = new Image()
+      probe.onload = () =>
+        resolve(probe.naturalHeight > 0 ? probe.naturalWidth / probe.naturalHeight : 0)
+      probe.onerror = () => resolve(0)
+      probe.src = dataUrl
+    })
+    if (!aspect || !isFinite(aspect) || aspect <= 0) return null
+
+    return { dataUrl, format, aspect }
+  } catch (err) {
+    console.warn('Logo do relatório não carregado (PDF segue sem imagem):', err)
+    return null
+  }
+}
+
 function slugify(text: string): string {
   const map: Record<string, string> = {
     à: 'a',
@@ -782,6 +870,11 @@ export async function exportMonthlyClientTextPdf(
 
   onProgress?.('compose')
 
+  // Logotipo da gestão de logotipos (design_settings) carregado e convertido
+  // para data URL ANTES da montagem — se falhar ou não existir, segue sem
+  // imagem e a capa é gerada normalmente (nunca quebra a exportação).
+  const coverLogo = await loadCoverLogo()
+
   // 1. Constrói o DOM textual (mesma fonte de dados da tela e do portal).
   const container = buildMonthlyClientTextDom(reportData, monthKey)
   container.style.position = 'fixed'
@@ -831,7 +924,7 @@ export async function exportMonthlyClientTextPdf(
         const cover = blocks.find((b) => b.type === 'cover') as
           | { type: 'cover'; lines: CoverLine[] }
           | undefined
-        if (cover) renderBrandCover(doc, cover.lines, CONTENT_W)
+        if (cover) renderBrandCover(doc, cover.lines, CONTENT_W, coverLogo)
       } else {
         renderPageItems(doc, page)
       }
