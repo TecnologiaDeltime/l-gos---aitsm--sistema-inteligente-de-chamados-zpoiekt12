@@ -13,25 +13,20 @@ routerAdd(
       return e.json(400, { error: 'Atendimento já iniciado' })
     }
 
+    // DESACOPLAMENTO (Captura): este endpoint NÃO finaliza mais o SLA Resposta.
+    // sla_response_at / sla_response_time_seconds / sla_response_compliance
+    // passam a ser definidos EXCLUSIVAMENTE pelo endpoint de captura
+    // (A0_ticket_capture.js). Aqui o atendimento apenas:
+    // 1. garante os prazos de SLA (resposta e solução) quando ainda não
+    //    existirem — apuração do catálogo, sem marcar cumprimento;
+    // 2. move o chamado para "Em Atendimento";
+    // 3. abre o ciclo de trabalho do operador, se não houver.
     var now = new Date().toISOString()
-    var isFirstResponse = !ticket.getString('sla_response_at')
-    var responseElapsedSec = 0
-    var responseMet = true
-    var slaResponseDeadlineStr = ticket.getString('sla_response_deadline')
-
-    ticket.set('sla_response_start', now)
-    if (isFirstResponse) {
-      ticket.set('sla_response_at', now)
-
+    {
       var createdStr = ticket.getString('created')
       var createdTime = createdStr ? new Date(createdStr).getTime() : new Date(now).getTime()
-      var nowTime = new Date(now).getTime()
-      if (!isNaN(createdTime) && nowTime >= createdTime) {
-        responseElapsedSec = Math.max(0, Math.round((nowTime - createdTime) / 1000))
-      }
-      ticket.set('sla_response_time_seconds', responseElapsedSec)
 
-      if (!slaResponseDeadlineStr) {
+      if (!ticket.getString('sla_response_deadline')) {
         var targetRespMin = 0
         var subCatId = ticket.getString('subcategory')
         var catId = ticket.getString('category')
@@ -79,7 +74,6 @@ routerAdd(
           calculatedDeadline = new Date(createdTime + targetRespMin * 60000).toISOString()
         }
         ticket.set('sla_response_deadline', calculatedDeadline)
-        slaResponseDeadlineStr = calculatedDeadline
 
         // Prazo de solução: também é garantido no Play/Start (fonte: catálogo,
         // precedência sub > atividade; fallback 240 min) — nenhum chamado fica
@@ -126,18 +120,8 @@ routerAdd(
         }
       }
 
-      if (slaResponseDeadlineStr) {
-        var deadlineMs = new Date(slaResponseDeadlineStr).getTime()
-        if (!isNaN(deadlineMs)) {
-          responseMet = nowTime <= deadlineMs
-        }
-      }
-
-      if (!responseMet) {
-        ticket.set('sla_status', 'Violado')
-      } else if (!ticket.getString('sla_status') || ticket.getString('sla_status') === 'Pausado') {
-        ticket.set('sla_status', 'Dentro do Prazo')
-      }
+      // DESACOPLAMENTO (Captura): nenhum sla_status/sla_response_compliance é
+      // definido aqui — o SLA Resposta só é finalizado pela CAPTURA do chamado.
     }
 
     var currentStatus = ticket.getString('status')
@@ -153,29 +137,19 @@ routerAdd(
 
     $app.save(ticket)
 
-    var respH = Math.floor(responseElapsedSec / 3600)
-    var respM = Math.floor((responseElapsedSec % 3600) / 60)
-    var respS = responseElapsedSec % 60
-    var formattedRespTime =
-      (respH > 0 ? respH + 'h ' : '') + (respM > 0 || respH > 0 ? respM + 'min ' : '') + respS + 's'
-
     try {
       var historyCol = $app.findCollectionByNameOrId('ticket_history')
       var hist = new Record(historyCol)
       hist.set('ticket', id)
       hist.set('user', userId)
-      hist.set('action', 'Iniciar Atendimento e SLA Resposta')
+      hist.set('action', 'Iniciar Atendimento')
       hist.set('field', 'sla_response_start')
       hist.set('old_value', '')
       hist.set(
         'new_value',
         'Atendimento iniciado em ' +
           now +
-          '. Tempo de Resposta apurado: ' +
-          formattedRespTime +
-          ' (' +
-          (responseMet ? 'SLA Resposta Cumprido' : 'SLA Resposta Violado') +
-          ')',
+          '. Prazos de SLA garantidos. SLA Resposta permanece aberto até a CAPTURA do chamado (botão Capturar).',
       )
       $app.save(hist)
     } catch (hErr) {
@@ -470,168 +444,122 @@ routerAdd(
     ticket.set('operator_cycle_start', now)
     ticket.set('operator_cycle_user', userId)
 
-    // Ligação do Play ao SLA Resposta:
-    // 1. O play calcula o tempo de resposta entre a chegada do chamado (created) e o momento do Play
-    // 2. Marca o chamado como respondido (sla_response_at) e dá início ao ciclo do operador
-    // 3. Apura o prazo da atividade / SLA Resposta cadastrado na atividade (se ainda não calculado ou para garantir o prazo configurado)
-    // 4. Determina se o SLA Resposta foi cumprido ("Dentro do Prazo") ou violado ("Violado")
-    var isFirstResponse = !ticket.getString('sla_response_at')
-    var responseElapsedSec = 0
-    var responseMet = true
-    var slaResponseDeadlineStr = ticket.getString('sla_response_deadline')
+    // DESACOPLAMENTO (Captura): o Play/Pause NÃO toca mais no SLA Resposta.
+    // sla_response_at / sla_response_time_seconds / sla_response_compliance
+    // passam a ser definidos EXCLUSIVAMENTE pelo endpoint de captura
+    // (A0_ticket_capture.js). O Play apenas:
+    // 1. abre o ciclo de trabalho do operador (horas);
+    // 2. garante os prazos de SLA (resposta e solução) quando ainda não
+    //    existirem — apuração do catálogo, não marcação de cumprimento.
+    // 3. move o chamado para "Em Atendimento".
+    if (!ticket.getString('sla_response_deadline')) {
+      var createdStrPlay = ticket.getString('created')
+      var createdTimePlay = createdStrPlay
+        ? new Date(createdStrPlay).getTime()
+        : new Date(now).getTime()
+      var targetRespMinPlay = 0
+      var subCatIdPlay = ticket.getString('subcategory')
+      var catIdPlay = ticket.getString('category')
+      var companyIdPlay = ticket.getString('company')
+      var contractIdPlay = ticket.getString('contract')
 
-    if (isFirstResponse) {
-      ticket.set('sla_response_start', now)
-      ticket.set('sla_response_at', now)
-
-      var createdStr = ticket.getString('created')
-      var createdTime = createdStr ? new Date(createdStr).getTime() : new Date(now).getTime()
-      var nowTime = new Date(now).getTime()
-      if (!isNaN(createdTime) && nowTime >= createdTime) {
-        responseElapsedSec = Math.max(0, Math.round((nowTime - createdTime) / 1000))
+      if (subCatIdPlay) {
+        try {
+          var subCatRecPlay = $app.findRecordById('tkt_categories', subCatIdPlay)
+          var sRespPlay = subCatRecPlay.getInt('sla_response_minutes') || 0
+          if (sRespPlay > 0) targetRespMinPlay = sRespPlay
+        } catch (_) {}
       }
-      ticket.set('sla_response_time_seconds', responseElapsedSec)
-
-      // Se ainda não houver prazo de resposta configurado (sla_response_deadline), apura a partir da atividade/empresa/contrato
-      if (!slaResponseDeadlineStr) {
-        var targetRespMin = 0
-        var subCatId = ticket.getString('subcategory')
-        var catId = ticket.getString('category')
-        var companyId = ticket.getString('company')
-        var contractId = ticket.getString('contract')
-
-        if (subCatId) {
-          try {
-            var subCatRec = $app.findRecordById('tkt_categories', subCatId)
-            var sResp = subCatRec.getInt('sla_response_minutes') || 0
-            if (sResp > 0) targetRespMin = sResp
-          } catch (_) {}
-        }
-        if (!targetRespMin && catId) {
-          try {
-            var catRec = $app.findRecordById('tkt_categories', catId)
-            var cResp = catRec.getInt('sla_response_minutes') || 0
-            if (cResp > 0) targetRespMin = cResp
-          } catch (_) {}
-        }
-        if (!targetRespMin && companyId) {
-          try {
-            var compRec = $app.findRecordById('companies', companyId)
-            var compResp = compRec.getInt('sla_response_minutes') || 0
-            if (compResp > 0) targetRespMin = compResp
-          } catch (_) {}
-        }
-        if (!targetRespMin && contractId) {
-          try {
-            var cntrRec = $app.findRecordById('contracts', contractId)
-            var cntrResp = cntrRec.getInt('sla_response_time') || 0
-            if (cntrResp > 0) targetRespMin = cntrResp
-          } catch (_) {}
-        }
-        if (!targetRespMin) {
-          targetRespMin = 30
-        }
-
-        var calculatedDeadline = bhComputeDeadline(
-          createdTime,
-          targetRespMin,
-          TZ_OFFSET_SAO_PAULO_MIN,
-        )
-        if (!calculatedDeadline) {
-          calculatedDeadline = new Date(createdTime + targetRespMin * 60000).toISOString()
-        }
-        ticket.set('sla_response_deadline', calculatedDeadline)
-        slaResponseDeadlineStr = calculatedDeadline
+      if (!targetRespMinPlay && catIdPlay) {
+        try {
+          var catRecPlay = $app.findRecordById('tkt_categories', catIdPlay)
+          var cRespPlay = catRecPlay.getInt('sla_response_minutes') || 0
+          if (cRespPlay > 0) targetRespMinPlay = cRespPlay
+        } catch (_) {}
+      }
+      if (!targetRespMinPlay && companyIdPlay) {
+        try {
+          var compRecPlay = $app.findRecordById('companies', companyIdPlay)
+          var compRespPlay = compRecPlay.getInt('sla_response_minutes') || 0
+          if (compRespPlay > 0) targetRespMinPlay = compRespPlay
+        } catch (_) {}
+      }
+      if (!targetRespMinPlay && contractIdPlay) {
+        try {
+          var cntrRecPlay = $app.findRecordById('contracts', contractIdPlay)
+          var cntrRespPlay = cntrRecPlay.getInt('sla_response_time') || 0
+          if (cntrRespPlay > 0) targetRespMinPlay = cntrRespPlay
+        } catch (_) {}
+      }
+      if (!targetRespMinPlay) {
+        targetRespMinPlay = 30
       }
 
-      // Prazo de solução: garantido no Play (fonte: catálogo, precedência
-      // sub > atividade; fallback 240 min), respeitando o expediente.
-      if (!ticket.getString('sla_solution_deadline')) {
-        var targetSolMinPlay = 0
-        var subCatIdPlay = ticket.getString('subcategory')
-        var catIdPlay = ticket.getString('category')
-        var companyIdPlay = ticket.getString('company')
-        var contractIdPlay = ticket.getString('contract')
-
-        if (subCatIdPlay) {
-          try {
-            var subRecSolPlay = $app.findRecordById('tkt_categories', subCatIdPlay)
-            var sSolPlay = subRecSolPlay.getInt('sla_solution_minutes') || 0
-            if (sSolPlay > 0) targetSolMinPlay = sSolPlay
-          } catch (_) {}
-        }
-        if (!targetSolMinPlay && catIdPlay) {
-          try {
-            var catRecSolPlay = $app.findRecordById('tkt_categories', catIdPlay)
-            var cSolPlay = catRecSolPlay.getInt('sla_solution_minutes') || 0
-            if (cSolPlay > 0) targetSolMinPlay = cSolPlay
-          } catch (_) {}
-        }
-        if (!targetSolMinPlay && companyIdPlay) {
-          try {
-            var compRecSolPlay = $app.findRecordById('companies', companyIdPlay)
-            var compSolPlay = compRecSolPlay.getInt('sla_solution_minutes') || 0
-            if (compSolPlay > 0) targetSolMinPlay = compSolPlay
-          } catch (_) {}
-        }
-        if (!targetSolMinPlay && contractIdPlay) {
-          try {
-            var cntrRecSolPlay = $app.findRecordById('contracts', contractIdPlay)
-            var cntrSolPlay = cntrRecSolPlay.getInt('sla_solution_time') || 0
-            if (cntrSolPlay > 0) targetSolMinPlay = cntrSolPlay
-          } catch (_) {}
-        }
-        if (!targetSolMinPlay) {
-          targetSolMinPlay = 240
-        }
-
-        var solDeadlinePlay = bhComputeDeadline(
-          createdTime,
-          targetSolMinPlay,
-          TZ_OFFSET_SAO_PAULO_MIN,
-        )
-        if (!solDeadlinePlay) {
-          solDeadlinePlay = new Date(createdTime + targetSolMinPlay * 60000).toISOString()
-        }
-        ticket.set('sla_solution_deadline', solDeadlinePlay)
+      var calculatedDeadlinePlay = bhComputeDeadline(
+        createdTimePlay,
+        targetRespMinPlay,
+        TZ_OFFSET_SAO_PAULO_MIN,
+      )
+      if (!calculatedDeadlinePlay) {
+        calculatedDeadlinePlay = new Date(createdTimePlay + targetRespMinPlay * 60000).toISOString()
       }
+      ticket.set('sla_response_deadline', calculatedDeadlinePlay)
+    }
 
-      // Cumprimento do SLA Resposta:
-      // Se Play foi dado até o deadline -> cumprido (Dentro do Prazo / Em conformidade); se depois -> violado (Fora de conformidade)
-      if (slaResponseDeadlineStr) {
-        var deadlineMs = new Date(slaResponseDeadlineStr).getTime()
-        if (!isNaN(deadlineMs)) {
-          responseMet = nowTime <= deadlineMs
-        }
+    // Prazo de solução: garantido no Play (fonte: catálogo, precedência
+    // sub > atividade; fallback 240 min), respeitando o expediente.
+    if (!ticket.getString('sla_solution_deadline')) {
+      var targetSolMinPlay = 0
+      var subCatIdSol = ticket.getString('subcategory')
+      var catIdSol = ticket.getString('category')
+      var companyIdSol = ticket.getString('company')
+      var contractIdSol = ticket.getString('contract')
+
+      if (subCatIdSol) {
+        try {
+          var subRecSolPlay = $app.findRecordById('tkt_categories', subCatIdSol)
+          var sSolPlay = subRecSolPlay.getInt('sla_solution_minutes') || 0
+          if (sSolPlay > 0) targetSolMinPlay = sSolPlay
+        } catch (_) {}
+      }
+      if (!targetSolMinPlay && catIdSol) {
+        try {
+          var catRecSolPlay = $app.findRecordById('tkt_categories', catIdSol)
+          var cSolPlay = catRecSolPlay.getInt('sla_solution_minutes') || 0
+          if (cSolPlay > 0) targetSolMinPlay = cSolPlay
+        } catch (_) {}
+      }
+      if (!targetSolMinPlay && companyIdSol) {
+        try {
+          var compRecSolPlay = $app.findRecordById('companies', companyIdSol)
+          var compSolPlay = compRecSolPlay.getInt('sla_solution_minutes') || 0
+          if (compSolPlay > 0) targetSolMinPlay = compSolPlay
+        } catch (_) {}
+      }
+      if (!targetSolMinPlay && contractIdSol) {
+        try {
+          var cntrRecSolPlay = $app.findRecordById('contracts', contractIdSol)
+          var cntrSolPlay = cntrRecSolPlay.getInt('sla_solution_time') || 0
+          if (cntrSolPlay > 0) targetSolMinPlay = cntrSolPlay
+        } catch (_) {}
+      }
+      if (!targetSolMinPlay) {
+        targetSolMinPlay = 240
       }
 
-      var complianceText = responseMet ? 'Em conformidade' : 'Fora de conformidade'
-      ticket.set('sla_response_compliance', complianceText)
-
-      // Se violado, reflete também no sla_status geral caso o ticket não esteja já resolvido
-      if (!responseMet) {
-        ticket.set('sla_status', 'Violado')
-      } else if (!ticket.getString('sla_status') || ticket.getString('sla_status') === 'Pausado') {
-        ticket.set('sla_status', 'Dentro do Prazo')
+      var createdStrSol = ticket.getString('created')
+      var createdTimeSol = createdStrSol
+        ? new Date(createdStrSol).getTime()
+        : new Date(now).getTime()
+      var solDeadlinePlay = bhComputeDeadline(
+        createdTimeSol,
+        targetSolMinPlay,
+        TZ_OFFSET_SAO_PAULO_MIN,
+      )
+      if (!solDeadlinePlay) {
+        solDeadlinePlay = new Date(createdTimeSol + targetSolMinPlay * 60000).toISOString()
       }
-    } else {
-      // Já havia resposta registrada previamente
-      responseElapsedSec = ticket.getInt('sla_response_time_seconds') || 0
-      if (!ticket.getString('sla_response_start')) {
-        ticket.set('sla_response_start', now)
-      }
-      if (slaResponseDeadlineStr) {
-        var dMs = new Date(slaResponseDeadlineStr).getTime()
-        var respAtMs = new Date(ticket.getString('sla_response_at')).getTime()
-        if (!isNaN(dMs) && !isNaN(respAtMs)) {
-          responseMet = respAtMs <= dMs
-        }
-      }
-      var complianceCurrent = ticket.getString('sla_response_compliance')
-      if (!complianceCurrent) {
-        var compCalc = responseMet ? 'Em conformidade' : 'Fora de conformidade'
-        ticket.set('sla_response_compliance', compCalc)
-      }
+      ticket.set('sla_solution_deadline', solDeadlinePlay)
     }
 
     // Se o status for Novo ou Em Triagem ou Atribuído, passa para Em Atendimento
@@ -641,66 +569,21 @@ routerAdd(
 
     $app.save(ticket)
 
-    // Formatação do tempo de resposta para exibição em log
-    var respH = Math.floor(responseElapsedSec / 3600)
-    var respM = Math.floor((responseElapsedSec % 3600) / 60)
-    var respS = responseElapsedSec % 60
-    var formattedRespTime =
-      (respH > 0 ? respH + 'h ' : '') + (respM > 0 || respH > 0 ? respM + 'min ' : '') + respS + 's'
-
-    // Log de auditoria em ticket_history
+    // Log de auditoria em ticket_history (ação própria, sem tocar SLA Resposta)
     try {
       var histCol = $app.findCollectionByNameOrId('ticket_history')
       var hist = new Record(histCol)
       hist.set('ticket', id)
       hist.set('user', userId)
-      var complianceValue = responseMet ? 'Em conformidade' : 'Fora de conformidade'
-      hist.set('action', 'Play - SLA Resposta (' + complianceValue + ')')
-      hist.set('field', 'sla_response_compliance')
-      hist.set(
-        'old_value',
-        isFirstResponse ? 'Aguardando Início' : ticket.getString('sla_response_compliance'),
-      )
+      hist.set('action', 'Play - Ciclo de Trabalho')
+      hist.set('field', 'operator_cycle_start')
+      hist.set('old_value', 'Ciclo parado')
       hist.set(
         'new_value',
-        'SLA Resposta parado via Play. Status: ' +
-          complianceValue +
-          ' (' +
-          (responseMet ? 'dentro do prazo' : 'tempo estourado') +
-          '). Tempo apurado: ' +
-          formattedRespTime,
+        'Ciclo de trabalho iniciado. Contagem de horas do operador em andamento. SLA Resposta NÃO é afetado pelo Play/Pause — finalize-o com a Captura do chamado.',
       )
       $app.save(hist)
     } catch (_) {}
-
-    // Registrar interação caso seja o primeiro Play com resposta registrada
-    if (isFirstResponse) {
-      try {
-        var interCol = $app.findCollectionByNameOrId('ticket_interactions')
-        var interRec = new Record(interCol)
-        interRec.set('ticket', id)
-        interRec.set('author', userId)
-        interRec.set('type', 'Interno')
-        var compLabel = responseMet
-          ? 'Em conformidade (dentro do prazo)'
-          : 'Fora de conformidade (prazo estourado)'
-        interRec.set(
-          'content',
-          '▶ Play acionado pelo operador: SLA Resposta parado. Resultado: ' +
-            compLabel +
-            '. Tempo de resposta apurado: ' +
-            formattedRespTime +
-            '. Ciclo de atendimento em andamento.',
-        )
-        interRec.set('origin', 'Cronômetro')
-        interRec.set('duration_minutes', 0)
-        interRec.set('hour_type', 'Contratada')
-        interRec.set('billing_status', 'Faturável')
-        $app.save(interRec)
-      } catch (iErr) {
-        $app.logger().error('start-work-cycle: response interaction error', 'error', iErr.message)
-      }
-    }
 
     return e.json(200, {
       success: true,
@@ -714,10 +597,7 @@ routerAdd(
       sla_response_deadline: ticket.getString('sla_response_deadline'),
       sla_response_time_seconds: ticket.getInt('sla_response_time_seconds') || 0,
       sla_status: ticket.getString('sla_status'),
-      sla_response_compliance:
-        ticket.getString('sla_response_compliance') ||
-        (responseMet ? 'Em conformidade' : 'Fora de conformidade'),
-      response_met: responseMet,
+      sla_response_compliance: ticket.getString('sla_response_compliance') || '',
     })
   },
   $apis.requireAuth(),
