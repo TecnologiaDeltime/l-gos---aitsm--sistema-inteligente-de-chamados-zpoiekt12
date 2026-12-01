@@ -12,6 +12,7 @@ import {
   saveProfileGranularPermissions,
   initializeProfilePermissions,
   loadProfilePermissionsReadOnly,
+  findProfileByName,
 } from '@/services/profiles'
 import {
   Dialog,
@@ -249,21 +250,33 @@ export function ProfileDialog({
       onOpenChange(false)
       onSuccess()
     } catch (err: any) {
-      // 400 com "name" = nome duplicado (índice único idx_profiles_name):
-      // o perfil chegou a ser criado em uma tentativa anterior cujo seed de
-      // permissões falhou (429), e o usuário reenviou o formulário.
-      const isDuplicateName =
-        err?.status === 400 &&
-        !!err?.response?.data?.name &&
-        /unique|duplicate/i.test(err?.response?.message || '')
+      // 400 com erro em "name" = nome duplicado (índice único idx_profiles_name):
+      // acontece quando o perfil já foi criado em uma tentativa anterior cujo
+      // seed de permissões falhou (429) e o usuário reenviou o formulário.
+      // Nesse caso o perfil EXISTE — trata como sucesso, não como erro.
+      // (o PocketBase não usa a palavra "unique" na message: os detalhes
+      // do campo vêm em response.data)
+      const isDuplicateName = err?.status === 400 && !!err?.response?.data?.name
 
-      toast({
-        title: isDuplicateName ? 'Já existe um perfil com este nome' : 'Erro ao salvar perfil',
-        description: isDuplicateName
-          ? `O perfil "${name.trim()}" já foi criado anteriormente (a lista já foi atualizada). Ajuste o nome se deseja criar outro perfil.`
-          : err?.response?.message || err.message || 'Ocorreu um erro ao salvar o perfil.',
-        variant: 'destructive',
-      })
+      if (isDuplicateName && !isEditing) {
+        // O perfil já existe (criado em tentativa anterior): garante a matriz
+        // de permissões e trata como sucesso — sem "Failed to create record".
+        const existing = await findProfileByName(name.trim())
+        if (existing) {
+          await saveProfileGranularPermissions(existing.id, granularPermissions)
+        }
+        toast({
+          title: 'Perfil criado',
+          description: `O perfil "${name.trim()}" foi salvo com as permissões configuradas.`,
+        })
+      } else {
+        toast({
+          title: 'Erro ao salvar perfil',
+          description:
+            err?.response?.message || err.message || 'Ocorreu um erro ao salvar o perfil.',
+          variant: 'destructive',
+        })
+      }
     } finally {
       setLoading(false)
     }

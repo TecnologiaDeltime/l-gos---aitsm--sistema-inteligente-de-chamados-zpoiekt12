@@ -85,18 +85,6 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const isRateLimitError = (err: any): boolean => err?.status === 429 || err?.response?.status === 429
 
-async function writePermissionWithRetry(op: () => Promise<any>, retries = 5): Promise<any> {
-  try {
-    return await op()
-  } catch (err: any) {
-    if (isRateLimitError(err) && retries > 0) {
-      await sleep(400 * (6 - retries))
-      return writePermissionWithRetry(op, retries - 1)
-    }
-    throw err
-  }
-}
-
 /**
  * Criação idempotente de um registro de permissão: se colidir com o índice
  * único (profile, module_key, item_key) — ex. porque a leitura anterior veio
@@ -106,6 +94,21 @@ async function writePermissionWithRetry(op: () => Promise<any>, retries = 5): Pr
 const isUniqueCollision = (err: any): boolean =>
   err?.status === 400 &&
   /Failed to (create|update) record/i.test(err?.response?.message || err?.message || '')
+
+async function writePermissionWithRetry(
+  op: () => Promise<any>,
+  retries = 5,
+  lastErr?: any,
+): Promise<any> {
+  if (retries <= 0) throw lastErr
+  try {
+    return await op()
+  } catch (err: any) {
+    if (!isRateLimitError(err)) throw err
+    await sleep(400 * (6 - retries))
+    return writePermissionWithRetry(op, retries - 1, err)
+  }
+}
 
 const upsertPermission = async (payload: {
   profile: string
@@ -177,6 +180,18 @@ export const createProfile = async (
   // Seed initial full profile_permissions for newly created profile
   await initializeProfilePermissions(record.id, true)
   return record
+}
+
+export const findProfileByName = async (name: string): Promise<ProfileRecord | null> => {
+  try {
+    return await pb
+      .collection('profiles')
+      .getFirstListItem<ProfileRecord>(`name = "${name.replace(/"/g, '\\"')}"`, {
+        requestKey: null,
+      })
+  } catch {
+    return null
+  }
 }
 
 export const updateProfile = async (
@@ -277,8 +292,13 @@ export const initializeProfilePermissions = async (
     }
   }
 
-  // Falha de duplicidade (corrida entre chamadas simultâneas) não deve quebrar o fluxo
-  await runPermissionWritesBatches(ops).catch(() => {})
+  // Falha de duplicidade (corrida entre chamadas simultâneas) não deve quebrar o fluxo.
+  // Rate limit (429) também é tolerado: upsertPermission é idempotente (colisão
+  // com o índice único atualiza), então um seed incompleto é completado depois
+  // pelo saveProfileGranularPermissions — nunca deve quebrar a criação do perfil.
+  await runPermissionWritesBatches(ops).catch((err) => {
+    if (!isRateLimitError(err)) throw err
+  })
 
   return map
 }
@@ -290,7 +310,13 @@ export const saveProfileGranularPermissions = async (
   profileId: string,
   granularMap: ProfilePermissionMap | Record<string, boolean | GranularPermissionValue>,
 ): Promise<void> => {
-  const existing = await getProfilePermissionsStrict(profileId)
+  // Sob rate limit (429) seguimos com a lista vazia: upsertPermission resolve
+  // colisões com o índice único atualizando o registro existente, e o perfil
+  // JÁ foi criado neste ponto — um erro aqui não deve parecer falha de save.
+  const existing = await getProfilePermissionsStrict(profileId).catch((err) => {
+    if (isRateLimitError(err)) return [] as ProfilePermissionRecord[]
+    throw err
+  })
   const existingByKey: Record<string, ProfilePermissionRecord> = {}
   existing.forEach((r) => {
     existingByKey[`${r.module_key}.${r.item_key}`] = r
