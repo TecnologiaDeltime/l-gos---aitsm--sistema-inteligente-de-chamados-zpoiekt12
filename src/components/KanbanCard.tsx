@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { User, Clock, Building2, Calendar, CalendarCheck } from 'lucide-react'
+import { User, Clock, Building2, Calendar, CalendarCheck, Hand } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { TicketRecord } from '@/services/tickets'
 import { PriorityBadge } from '@/components/PriorityBadge'
@@ -76,6 +76,16 @@ export function KanbanCard({
               className="bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800 text-[10px] px-1 py-0 h-4 font-semibold"
             >
               Interno
+            </Badge>
+          )}
+          {ticket.captured_at && (
+            <Badge
+              variant="outline"
+              className="border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 text-[10px] px-1 py-0 h-4 font-semibold whitespace-nowrap"
+              title={`Capturado por ${ticket.captured_by_name || '—'} em ${formatDateTime(ticket.captured_at)} (SLA Resposta finalizado)`}
+            >
+              <Hand className="mr-0.5 h-2.5 w-2.5" />
+              Capturado
             </Badge>
           )}
         </div>
