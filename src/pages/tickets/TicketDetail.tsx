@@ -10,6 +10,7 @@ import {
   GitBranch,
   Link2,
   ClipboardCheck,
+  Hand,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -31,6 +32,7 @@ import {
   pauseOperatorWorkCycle,
   resumeOperatorWorkCycle,
   getOpenWorkCyclePause,
+  captureTicket,
 } from '@/services/tickets'
 import type {
   WorkCyclePauseRecord,
@@ -57,6 +59,7 @@ import { TicketSheetRightColumn } from '@/components/tickets/TicketSheetRightCol
 import { TicketSheetHeader } from '@/components/tickets/TicketSheetHeader'
 import { parseHHMMToMinutes, formatSeconds } from '@/lib/duration'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
+import { formatDateTime } from '@/lib/date-format'
 
 const CLOSED_STATUSES = ['Resolvido', 'Encerrado', 'Cancelado']
 
@@ -116,6 +119,8 @@ export default function TicketDetail({ variant = 'page', ticketId }: TicketDetai
   // 'tickets_edit' não existe no registry; a chave real é 'tickets_categoria_edit').
   const canEditCustomFields = canAccessItem('tickets', 'tickets_categoria_edit')
   const canSendManualApproval = canAccessItem('tickets', 'tickets_manual_approval_send')
+  // CAPTURA do chamado (finaliza o SLA Resposta) — item do catálogo de permissões.
+  const canCapture = canAccessItem('tickets', 'tickets_capture')
   // Lançamento de acompanhamento (horas de log) — item do catálogo de permissões.
   const canLaunchAccompaniment = canAccessItem('tickets', 'admin_accompaniment_hours_edit')
   // Correção de horas (edição retroativa de lançamentos) — mesma permissão.
@@ -247,6 +252,12 @@ export default function TicketDetail({ variant = 'page', ticketId }: TicketDetai
 
   const handleStartService = () => runAction(() => startService(id!), 'Atendimento iniciado')
 
+  // ---- CAPTURA do chamado (rota do hook A0_ticket_capture) ----
+  // Finaliza o SLA Resposta, registra quem capturou e quando e move para
+  // "Em Atendimento". O backend valida a permissão de novo (dupla barreira).
+  const handleCapture = () =>
+    runAction(() => captureTicket(id!), 'Chamado capturado — SLA Resposta finalizado')
+
   // ---- Envio manual para aprovação (rota /backend/v1/tickets/{id}/send-approval) ----
   const handleSendApproval = async () => {
     if (!id) return
@@ -363,6 +374,13 @@ export default function TicketDetail({ variant = 'page', ticketId }: TicketDetai
         onPauseWorkCycle={() => setShowWorkCyclePause(true)}
         onResumeWorkCycle={handleResumeWorkCycle}
         onStopWorkCycle={handleStopWorkCycle}
+        canCapture={canCapture && !isClosed && !ticket.captured_at}
+        onCapture={handleCapture}
+        capturedLabel={
+          ticket.captured_at
+            ? `Capturado por ${ticket.captured_by_name || '—'} em ${formatDateTime(ticket.captured_at)}`
+            : undefined
+        }
       />
 
       <div className="grid gap-5 items-start lg:grid-cols-3">

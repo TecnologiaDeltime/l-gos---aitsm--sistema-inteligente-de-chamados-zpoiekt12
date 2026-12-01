@@ -201,6 +201,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         path: '/tickets',
       },
       {
+        key: 'tickets_capture',
+        label: 'Capturar Chamado',
+        description:
+          'Permite capturar o chamado na fila de atendimento: finaliza o SLA de Resposta e registra quem capturou e quando — vale inclusive para chamados direcionados pelo Agente de IA',
+        path: '/tickets',
+      },
+      {
         key: 'tickets_work_cycle_pause',
         label: 'Pausa do Ciclo de Trabalho',
         description:

@@ -12,6 +12,7 @@ import {
   ArrowUp,
   ArrowDown,
   ChevronsUpDown,
+  Hand,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -582,6 +583,7 @@ export default function TicketList() {
                       <SortHead label="Prioridade" k="priority" />
                       <SortHead label="Status" k="status" />
                       <TableHead className="w-[140px]">Responsável</TableHead>
+                      <TableHead className="w-[150px]">Captura</TableHead>
                       <TableHead className="w-[100px]">SLA Resp.</TableHead>
                       <TableHead className="w-[140px]">Venc. SLA Sol.</TableHead>
                       <TableHead className="w-[100px]">SLA Sol.</TableHead>
@@ -632,6 +634,24 @@ export default function TicketList() {
                           </TableCell>
                           <TableCell className="whitespace-nowrap text-sm">
                             {t.expand?.assigned_to?.name || 'Não atribuído'}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-xs">
+                            {t.captured_at ? (
+                              <span
+                                className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400"
+                                title={`Capturado por ${t.captured_by_name || '—'} em ${formatDateTime(t.captured_at)}`}
+                              >
+                                <Hand className="h-3 w-3 shrink-0" />
+                                Capturado por {t.captured_by_name || '—'}
+                              </span>
+                            ) : (
+                              <span
+                                className="text-muted-foreground"
+                                title="Nenhum operador capturou este chamado ainda"
+                              >
+                                Não capturado
+                              </span>
+                            )}
                           </TableCell>
                           <TableCell>
                             <SlaStatusBadge

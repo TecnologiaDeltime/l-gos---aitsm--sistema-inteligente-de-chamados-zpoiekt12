@@ -63,7 +63,36 @@ const HELP_TOPICS: HelpTopic[] = [
     links: [{ label: 'Abrir Chamados', to: '/tickets' }],
     paragraphs: [
       'A Fila de Tickets é a sua mesa de trabalho: os cartões de criticidade no topo mostram quantos chamados estão críticos, altos, médios e baixos — clique em um cartão para filtrar a fila. Use "Novo Chamado" para abrir um chamado em nome de um cliente.',
-      'Para atender, abra a ficha do chamado: leia a descrição e o solicitante, inicie o Ciclo de Trabalho (Play) e registre cada contato como Interação. Ao concluir, use os botões de resolução/encerramento da ficha.',
+      'Para atender, abra a ficha do chamado e use o botão Capturar: ele registra que um operador viu o chamado e o colocou na fila de atendimento, e FINALIZA o SLA Resposta (vale inclusive para chamados direcionados pelo Agente de IA). Depois, inicie o Ciclo de Trabalho (Play) e registre cada contato como Interação. Ao concluir, use os botões de resolução/encerramento da ficha.',
+      'Na Fila de Tickets, cada linha indica se o chamado já foi capturado — e por quem ("Capturado por Fulano") ou "Não capturado", tanto na tabela quanto na Tela Dividida.',
+    ],
+  },
+  {
+    id: 'captura',
+    title: 'Capturar chamado (SLA Resposta)',
+    icon: Timer,
+    summary: 'O botão Capturar finaliza o SLA Resposta e marca quem capturou o chamado',
+    keywords: 'capturar captura sla resposta agente ia visto operador fila atendimento',
+    links: [{ label: 'Abrir Fila de Tickets', to: '/tickets' }],
+    paragraphs: [
+      'O botão Capturar, no topo da ficha do chamado, registra que um operador viu o chamado e o assumiu para a sua fila de atendimento. Ao capturar:',
+    ],
+    bullets: [
+      {
+        strong: 'SLA Resposta',
+        text: 'é finalizado na hora, com o tempo decorrido e a conformidade registrados.',
+      },
+      {
+        strong: 'Autoria',
+        text: 'o chamado passa a exibir "Capturado por {nome} em {data/hora}" — e a fila mostra a mesma informação em cada linha.',
+      },
+      {
+        strong: 'Agente IA',
+        text: 'chamados direcionados pelo Agente de IA também exigem captura — a captura é obrigatória mesmo assim para encerrar o SLA Resposta.',
+      },
+    ],
+    afterBullets: [
+      'Capturar não afeta o prazo de Solução nem o Ciclo de Trabalho: o Play/Pause continua sendo exclusivamente o seu cronômetro de horas trabalhadas.',
     ],
   },
   {
@@ -71,9 +100,10 @@ const HELP_TOPICS: HelpTopic[] = [
     title: 'Ciclo de Trabalho (Play / Pause / Encerrar)',
     icon: Timer,
     summary: 'O cronômetro de horas trabalhadas e a diferença entre pausar o ciclo e pausar o SLA',
-    keywords: 'play pause encerrar cronometro horas trabalhadas pausar ciclo pausar sla prazo',
+    keywords:
+      'play pause encerrar cronometro horas trabalhadas pausar ciclo pausar sla prazo capturar',
     paragraphs: [
-      'Os botões Play, Pause e Encerrar controlam o seu cronômetro pessoal no chamado — o Ciclo de Trabalho:',
+      'Os botões Play, Pause e Encerrar controlam o seu cronômetro pessoal no chamado — o Ciclo de Trabalho. Ele trata EXCLUSIVAMENTE das horas trabalhadas e nunca interfere no SLA:',
     ],
     bullets: [
       {
@@ -90,7 +120,7 @@ const HELP_TOPICS: HelpTopic[] = [
       },
     ],
     afterBullets: [
-      'Pausar o SLA é outra coisa: feito no cartão de SLA, congela o prazo do cliente (ex.: esperando retorno do solicitante) e o tempo pausado não conta para a meta. Resumo: Pause do ciclo para o SEU cronômetro; pausa do SLA para o PRAZO do cliente.',
+      'O SLA Resposta NÃO é finalizado pelo Play — quem encerra o SLA Resposta é o botão Capturar (veja o tópico "Capturar chamado"). Pausar o SLA é outra coisa ainda: feito no cartão de SLA, congela o prazo do cliente (ex.: esperando retorno do solicitante) e o tempo pausado não conta para a meta. Resumo: Play/Pause do ciclo para o SEU cronômetro; Capturar para o SLA Resposta; pausa do SLA para o PRAZO do cliente.',
     ],
   },
   {

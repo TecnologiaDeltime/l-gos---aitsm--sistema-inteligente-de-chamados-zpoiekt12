@@ -52,6 +52,10 @@ export interface TicketRecord {
   internal_sector?: string
   /** Fluxo de aprovação: chamado travado aguardando decisão do aprovador. */
   approval_hold?: boolean
+  /** Captura do chamado (botão "Capturar"): quem capturou e quando — finaliza o SLA Resposta. */
+  captured_by?: string
+  captured_by_name?: string
+  captured_at?: string
   created: string
   updated: string
   /** Pesquisa de satisfação do cliente (nota 1 a 5, comentário e data de resposta). */
@@ -243,6 +247,29 @@ export const pauseOperatorWorkCycle = (id: string, reason: string, description =
     body: JSON.stringify({ reason, description }),
     headers: { 'Content-Type': 'application/json' },
   })
+
+/**
+ * CAPTURA do chamado (rota do hook A0_ticket_capture): finaliza o SLA Resposta,
+ * registra quem capturou e quando, move para "Em Atendimento" e grava a
+ * rastreabilidade em histórico/interações. Vale inclusive para chamados
+ * direcionados pelo Agente de IA. Não afeta o prazo de Solução.
+ */
+export const captureTicket = (id: string) =>
+  pb.send<{
+    success: boolean
+    already_captured?: boolean
+    captured_by: string
+    captured_by_name: string
+    captured_at: string
+    sla_response_at?: string
+    sla_response_time_seconds?: number
+    sla_response_compliance?: 'Em conformidade' | 'Fora de conformidade'
+    sla_status?: string
+    status?: string
+    response_met?: boolean
+    message?: string
+    error?: string
+  }>(`/backend/v1/tickets/${id}/capture`, { method: 'POST' })
 
 export const resumeOperatorWorkCycle = (id: string) =>
   pb.send<{

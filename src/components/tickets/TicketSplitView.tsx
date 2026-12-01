@@ -16,6 +16,7 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { StatusBadge } from '@/components/StatusBadge'
 import { PriorityBadge } from '@/components/PriorityBadge'
 import { SlaStatusBadge } from '@/components/SlaStatusBadge'
+import { Hand } from 'lucide-react'
 import { TicketRecord } from '@/services/tickets'
 import {
   computeSlaResponseStatus,
@@ -113,9 +114,26 @@ function SplitRow({
           <span className="whitespace-nowrap">{formatDateTime(ticket.created)}</span>
         </div>
 
-        {/* Linha 4: status + SLA solução */}
+        {/* Linha 4: status + captura + SLA solução */}
         <div className="mt-1.5 flex items-center justify-between gap-2 border-t pt-1.5 dark:border-slate-800">
           <StatusBadge status={ticket.status} />
+          {ticket.captured_at ? (
+            <span
+              className="inline-flex min-w-0 items-center gap-1 truncate text-[10px] text-emerald-700 dark:text-emerald-400"
+              title={`Capturado por ${ticket.captured_by_name || '—'} em ${formatDateTime(ticket.captured_at)}`}
+            >
+              <Hand className="h-3 w-3 shrink-0" />
+              <span className="truncate">{ticket.captured_by_name || 'Capturado'}</span>
+            </span>
+          ) : (
+            <span
+              className="inline-flex items-center gap-1 text-[10px] text-amber-700 dark:text-amber-400"
+              title="Nenhum operador capturou este chamado ainda"
+            >
+              <Hand className="h-3 w-3 shrink-0 opacity-50" />
+              Não capturado
+            </span>
+          )}
           <div
             className={cn(
               'flex items-center gap-1 truncate text-[11px]',

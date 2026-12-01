@@ -1,6 +1,7 @@
-import { ArrowLeft, Play, Square, Pause } from 'lucide-react'
+import { ArrowLeft, Play, Square, Pause, Hand } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { Loader2 } from 'lucide-react'
 import { ContextTip } from '@/components/ContextTip'
 import { StatusBadge } from '@/components/StatusBadge'
 import { PriorityBadge } from '@/components/PriorityBadge'
@@ -19,6 +20,11 @@ interface TicketSheetHeaderProps {
   onPauseWorkCycle?: () => void
   onResumeWorkCycle?: () => void
   onStopWorkCycle?: () => void
+  /** CAPTURA — botão visível só quando não capturado e não fechado. */
+  canCapture?: boolean
+  onCapture?: () => void
+  /** Texto "Capturado por {nome} em {data/hora}" após a captura. */
+  capturedLabel?: string
 }
 
 /**
@@ -36,6 +42,9 @@ export function TicketSheetHeader({
   onPauseWorkCycle,
   onResumeWorkCycle,
   onStopWorkCycle,
+  canCapture,
+  onCapture,
+  capturedLabel,
 }: TicketSheetHeaderProps) {
   const isPanel = variant === 'panel'
 
@@ -71,14 +80,49 @@ export function TicketSheetHeader({
           {ticket.expand?.queue?.name && (
             <Badge variant="outline">{ticket.expand.queue.name}</Badge>
           )}
+          {capturedLabel ? (
+            <Badge
+              variant="outline"
+              className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+              title="O chamado foi capturado por um operador (SLA Resposta finalizado)"
+            >
+              <Hand className="mr-1 h-3 w-3" />
+              {capturedLabel}
+            </Badge>
+          ) : (
+            <Badge
+              variant="outline"
+              className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+            >
+              Não capturado
+            </Badge>
+          )}
         </div>
       </div>
+
+      {/* CAPTURA — finaliza o SLA Resposta e marca quem capturou */}
+      {canCapture && onCapture && (
+        <Button
+          size="sm"
+          className="h-11 lg:h-8 shrink-0"
+          onClick={onCapture}
+          disabled={actionLoading}
+          title="Capturar o chamado: finaliza o SLA Resposta e o coloca na sua fila de atendimento (vale também para chamados do Agente IA)"
+        >
+          {actionLoading ? (
+            <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+          ) : (
+            <Hand className="mr-1 h-4 w-4" />
+          )}
+          Capturar
+        </Button>
+      )}
 
       {/* CICLO DE TRABALHO — Play/Pause/Stop no topo direito */}
       <div className="flex shrink-0 items-center gap-1 rounded-lg border bg-card p-1 shadow-sm">
         <ContextTip
           label="Como funciona o ciclo de trabalho"
-          text="O cronômetro do ciclo conta suas HORAS TRABALHADAS no chamado. Play inicia, Pause interrompe só o cronômetro (o SLA continua correndo) e o quadrado encerra o ciclo e congela o tempo trabalhado. Pausar o SLA é outra coisa: congela o prazo do cliente e é feito no cartão de SLA."
+          text="O cronômetro do ciclo conta suas HORAS TRABALHADAS no chamado — e NÃO toca no SLA. Play inicia, Pause interrompe só o cronômetro e o quadrado encerra o ciclo e congela o tempo trabalhado. O SLA Resposta é finalizado pelo botão CAPTURAR (ou Pausar SLA é outra coisa: congela o prazo do cliente e é feito no cartão de SLA)."
           align="end"
         />
         {!cycleStarted && onStartWorkCycle && (
