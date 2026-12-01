@@ -2,6 +2,8 @@ import pb from '@/lib/pocketbase/client'
 
 export type SystemThemeVariant = 'amber_alert' | 'amber_light'
 
+export type LogoContext = 'menu' | 'topbar' | 'login'
+
 export interface DesignSettings {
   id?: string
   sidebar_bg_color: string
@@ -12,8 +14,33 @@ export interface DesignSettings {
   report_logo?: string
   logo_url?: string
   report_logo_url?: string
+  // Logotipos por contexto (menu, topbar, login) × tema (claro, escuro)
+  menu_logo?: string
+  menu_logo_light?: string
+  menu_logo_dark?: string
+  topbar_logo?: string
+  topbar_logo_light?: string
+  topbar_logo_dark?: string
+  login_logo?: string
+  login_logo_light?: string
+  login_logo_dark?: string
+  menu_logo_url?: string
+  menu_logo_light_url?: string
+  menu_logo_dark_url?: string
+  topbar_logo_url?: string
+  topbar_logo_light_url?: string
+  topbar_logo_dark_url?: string
+  login_logo_url?: string
+  login_logo_light_url?: string
+  login_logo_dark_url?: string
   created?: string
   updated?: string
+}
+
+const CONTEXT_THEME_FILE_FIELDS: Record<LogoContext, { light: string; dark: string }> = {
+  menu: { light: 'menu_logo_light', dark: 'menu_logo_dark' },
+  topbar: { light: 'topbar_logo_light', dark: 'topbar_logo_dark' },
+  login: { light: 'login_logo_light', dark: 'login_logo_dark' },
 }
 
 export const OFFICIAL_THEME = {
@@ -107,6 +134,46 @@ export const DEFAULT_DESIGN_SETTINGS: DesignSettings = {
   report_logo: '',
   logo_url: '',
   report_logo_url: '',
+  menu_logo: '',
+  menu_logo_light: '',
+  menu_logo_dark: '',
+  topbar_logo: '',
+  topbar_logo_light: '',
+  topbar_logo_dark: '',
+  login_logo: '',
+  login_logo_light: '',
+  login_logo_dark: '',
+  menu_logo_url: '',
+  menu_logo_light_url: '',
+  menu_logo_dark_url: '',
+  topbar_logo_url: '',
+  topbar_logo_light_url: '',
+  topbar_logo_dark_url: '',
+  login_logo_url: '',
+  login_logo_light_url: '',
+  login_logo_dark_url: '',
+}
+
+/**
+ * Extrai da record bruta do PocketBase os arquivos de logo por contexto e tema,
+ * gerando as URLs públicas de cada um.
+ */
+function extractContextThemeLogoUrls(record: any): Partial<DesignSettings> {
+  const urls: Partial<DesignSettings> = {}
+  ;(Object.keys(CONTEXT_THEME_FILE_FIELDS) as LogoContext[]).forEach((ctx) => {
+    const lightField = CONTEXT_THEME_FILE_FIELDS[ctx].light
+    const darkField = CONTEXT_THEME_FILE_FIELDS[ctx].dark
+    urls[`${ctx}_logo_url` as keyof DesignSettings] = record?.[ctx + '_logo']
+      ? pb.files.getURL(record, record[ctx + '_logo'])
+      : ''
+    urls[`${ctx}_logo_light_url` as keyof DesignSettings] = record?.[lightField]
+      ? pb.files.getURL(record, record[lightField])
+      : ''
+    urls[`${ctx}_logo_dark_url` as keyof DesignSettings] = record?.[darkField]
+      ? pb.files.getURL(record, record[darkField])
+      : ''
+  })
+  return urls
 }
 
 export interface ThemeVariantDefinition {
@@ -242,6 +309,16 @@ export async function getDesignSettings(): Promise<DesignSettings> {
         report_logo: first.report_logo || '',
         logo_url: logoUrl,
         report_logo_url: reportLogoUrl,
+        menu_logo: first.menu_logo || '',
+        menu_logo_light: first.menu_logo_light || '',
+        menu_logo_dark: first.menu_logo_dark || '',
+        topbar_logo: first.topbar_logo || '',
+        topbar_logo_light: first.topbar_logo_light || '',
+        topbar_logo_dark: first.topbar_logo_dark || '',
+        login_logo: first.login_logo || '',
+        login_logo_light: first.login_logo_light || '',
+        login_logo_dark: first.login_logo_dark || '',
+        ...extractContextThemeLogoUrls(first),
         created: first.created,
         updated: first.updated,
       }
@@ -317,6 +394,16 @@ export async function saveDesignSettings(
     report_logo: savedRecord.report_logo || '',
     logo_url: logoUrl,
     report_logo_url: reportLogoUrl,
+    menu_logo: savedRecord.menu_logo || '',
+    menu_logo_light: savedRecord.menu_logo_light || '',
+    menu_logo_dark: savedRecord.menu_logo_dark || '',
+    topbar_logo: savedRecord.topbar_logo || '',
+    topbar_logo_light: savedRecord.topbar_logo_light || '',
+    topbar_logo_dark: savedRecord.topbar_logo_dark || '',
+    login_logo: savedRecord.login_logo || '',
+    login_logo_light: savedRecord.login_logo_light || '',
+    login_logo_dark: savedRecord.login_logo_dark || '',
+    ...extractContextThemeLogoUrls(savedRecord),
     created: savedRecord.created,
     updated: savedRecord.updated,
   }
@@ -413,6 +500,16 @@ export async function uploadLogo(
     report_logo: savedRecord.report_logo || '',
     logo_url: logoUrl,
     report_logo_url: reportLogoUrl,
+    menu_logo: savedRecord.menu_logo || '',
+    menu_logo_light: savedRecord.menu_logo_light || '',
+    menu_logo_dark: savedRecord.menu_logo_dark || '',
+    topbar_logo: savedRecord.topbar_logo || '',
+    topbar_logo_light: savedRecord.topbar_logo_light || '',
+    topbar_logo_dark: savedRecord.topbar_logo_dark || '',
+    login_logo: savedRecord.login_logo || '',
+    login_logo_light: savedRecord.login_logo_light || '',
+    login_logo_dark: savedRecord.login_logo_dark || '',
+    ...extractContextThemeLogoUrls(savedRecord),
     created: savedRecord.created,
     updated: savedRecord.updated,
   }
@@ -450,11 +547,114 @@ export async function removeLogo(type: 'logo' | 'report_logo'): Promise<DesignSe
     report_logo: savedRecord.report_logo || '',
     logo_url: logoUrl,
     report_logo_url: reportLogoUrl,
+    menu_logo: savedRecord.menu_logo || '',
+    menu_logo_light: savedRecord.menu_logo_light || '',
+    menu_logo_dark: savedRecord.menu_logo_dark || '',
+    topbar_logo: savedRecord.topbar_logo || '',
+    topbar_logo_light: savedRecord.topbar_logo_light || '',
+    topbar_logo_dark: savedRecord.topbar_logo_dark || '',
+    login_logo: savedRecord.login_logo || '',
+    login_logo_light: savedRecord.login_logo_light || '',
+    login_logo_dark: savedRecord.login_logo_dark || '',
+    ...extractContextThemeLogoUrls(savedRecord),
     created: savedRecord.created,
     updated: savedRecord.updated,
   }
   setCachedDesignSettings(result)
   return result
+}
+
+/**
+ * Envia um logotipo de um contexto específico (menu, topbar ou login) para o tema informado
+ */
+export async function uploadContextLogo(
+  file: File,
+  context: LogoContext,
+  themeVariant: 'light' | 'dark',
+): Promise<DesignSettings> {
+  const validation = validateLogoFile(file)
+  if (!validation.valid) {
+    throw new Error(validation.error)
+  }
+
+  const fieldName = CONTEXT_THEME_FILE_FIELDS[context][themeVariant]
+  const current = await getDesignSettings()
+  const formData = new FormData()
+  formData.append(fieldName, file)
+
+  let savedRecord: any
+  if (current.id) {
+    savedRecord = await pb.collection('design_settings').update(current.id, formData)
+  } else {
+    try {
+      const existing = await pb.collection('design_settings').getFirstListItem('scope = "global"')
+      savedRecord = await pb.collection('design_settings').update(existing.id, formData)
+    } catch (_) {
+      formData.append('scope', 'global')
+      savedRecord = await pb.collection('design_settings').create(formData)
+    }
+  }
+
+  const result: DesignSettings = {
+    ...(current as DesignSettings),
+    [context + '_logo']: savedRecord[context + '_logo'] || '',
+    [fieldName]: savedRecord[fieldName] || '',
+    ...(extractContextThemeLogoUrls(savedRecord) as Partial<DesignSettings>),
+  }
+  setCachedDesignSettings(result)
+  return result
+}
+
+/**
+ * Remove o logotipo de um contexto específico (menu, topbar ou login) e tema
+ */
+export async function removeContextLogo(
+  context: LogoContext,
+  themeVariant: 'light' | 'dark',
+): Promise<DesignSettings> {
+  const fieldName = CONTEXT_THEME_FILE_FIELDS[context][themeVariant]
+  const current = await getDesignSettings()
+  if (!current.id) {
+    const updated: DesignSettings = {
+      ...current,
+      [fieldName]: '',
+    }
+    setCachedDesignSettings(updated)
+    return updated
+  }
+
+  const savedRecord = await pb.collection('design_settings').update(current.id, {
+    [fieldName]: null,
+  })
+
+  const result: DesignSettings = {
+    ...(current as DesignSettings),
+    [context + '_logo']: savedRecord[context + '_logo'] || '',
+    [fieldName]: savedRecord[fieldName] || '',
+    ...(extractContextThemeLogoUrls(savedRecord) as Partial<DesignSettings>),
+  }
+  setCachedDesignSettings(result)
+  return result
+}
+
+/**
+ * Define qual URL de logotipo exibir para um contexto conforme o tema ativo.
+ * Fallbacks: logo do outro tema → logo padrão (logo_url) → string vazia
+ * (o chamador exibe a marca/nome como hoje).
+ */
+export function getDisplayLogoUrl(
+  settings: DesignSettings | null | undefined,
+  context: LogoContext,
+  theme: 'light' | 'dark',
+): string {
+  if (!settings) return ''
+  const primary =
+    theme === 'light' ? settings[`${context}_logo_light_url`] : settings[`${context}_logo_dark_url`]
+  if (primary) return primary
+  const fallback =
+    theme === 'light' ? settings[`${context}_logo_dark_url`] : settings[`${context}_logo_light_url`]
+  if (fallback) return fallback
+  return settings.logo_url || ''
 }
 
 /**

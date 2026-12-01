@@ -28,6 +28,7 @@ import {
   Moon,
   Sun,
 } from 'lucide-react'
+import { ContextLogosSection } from '@/components/settings/ContextLogosSection'
 
 interface DesignSettingsTabProps {
   isAdminOrGestor: boolean
@@ -264,7 +265,8 @@ export function DesignSettingsTab({ isAdminOrGestor }: DesignSettingsTabProps) {
                 </div>
 
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Aparece na barra lateral, no cabeçalho superior e na tela de login. Ao remover, o
+                  Logotipo principal do sistema, usado como fallback nos contextos (menu, barra
+                  superior e login) que não tenham logotipo próprio para o tema ativo. Ao remover, o
                   sistema exibe o nome institucional em texto neutro.
                 </p>
 
@@ -487,6 +489,9 @@ export function DesignSettingsTab({ isAdminOrGestor }: DesignSettingsTabProps) {
           </div>
         </CardContent>
       </Card>
+
+      {/* SEÇÃO 1.1: LOGOTIPOS POR CONTEXTO (MENU, BARRA SUPERIOR, LOGIN) × MODO (CLARO/ESCURO) */}
+      <ContextLogosSection />
 
       {/* SEÇÃO 2: SELEÇÃO DE TEMA DO SISTEMA (MODO ESCURO / MODO CLARO) */}
       <Card className="itsm-card">

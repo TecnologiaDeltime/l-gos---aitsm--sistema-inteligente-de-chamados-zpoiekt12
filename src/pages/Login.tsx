@@ -4,7 +4,7 @@ import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/hooks/use-auth'
 import { resolvePostLoginDestination } from '@/lib/post-login-destination'
 import { securityService, TwoFactorSetupResponse } from '@/services/security'
-import { getDesignSettings } from '@/services/design-settings'
+import { getDisplayLogoUrl, type DesignSettings } from '@/services/design-settings'
 import { QrCodeDisplay } from '@/components/QrCodeDisplay'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -30,6 +30,7 @@ import {
   LifeBuoy,
 } from 'lucide-react'
 import { LogosLogoPanel, SYSTEM_NAME } from '@/components/brand/LogosLogo'
+import { useTheme } from '@/hooks/use-theme'
 
 type LoginStep = 'credentials' | 'totp' | 'totp_setup'
 
@@ -46,6 +47,7 @@ export default function Login() {
   const [copiedCodes, setCopiedCodes] = useState(false)
   const [setupCode, setSetupCode] = useState('')
   const [logoUrl, setLogoUrl] = useState<string>('')
+  const [fetchedSettings, setFetchedSettings] = useState<DesignSettings | null>(null)
 
   // Armazenamento temporário das credenciais validadas para completar a sessão após 2FA
   const [tempAuth, setTempAuth] = useState<{ token: string; record: any } | null>(null)
@@ -58,6 +60,14 @@ export default function Login() {
   const location = useLocation()
   const { login, isAuthenticated, user } = useAuth()
   const { toast } = useToast()
+  const { theme, designSettings } = useTheme()
+  // Preferir as configurações recém-buscadas (podem ser mais recentes que o cache do ThemeProvider)
+  const settingsForLogo = fetchedSettings || designSettings
+  const displayLogoUrl = getDisplayLogoUrl(
+    settingsForLogo,
+    'login',
+    theme === 'light' ? 'light' : 'dark',
+  )
 
   // Determina o destino efetivo levando em conta redirecionamentos prévios (state.from)
   // Se o usuário tentou acessar '/', ou não veio de rota específica, aplica a regra de destino por perfil.
@@ -88,6 +98,7 @@ export default function Login() {
 
     getDesignSettings()
       .then((settings) => {
+        setFetchedSettings(settings)
         if (settings?.logo_url) {
           setLogoUrl(settings.logo_url)
         }
@@ -262,9 +273,9 @@ export default function Login() {
         {/* CABEÇALHO COM LOGOTIPO DINÂMICO OU ÍCONE NEUTRO */}
         <CardHeader className="space-y-1.5 text-center pt-2">
           <div className="flex justify-center mb-2">
-            {logoUrl ? (
+            {displayLogoUrl || logoUrl ? (
               <img
-                src={logoUrl}
+                src={displayLogoUrl || logoUrl}
                 alt={SYSTEM_NAME}
                 className="max-h-16 w-auto object-contain mx-auto drop-shadow-sm"
               />

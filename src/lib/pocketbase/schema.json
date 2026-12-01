@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T17:15:48.546Z",
+  "generatedAt": "2026-12-01T17:27:01.544Z",
   "collections": [
     {
       "name": "users",
@@ -10730,6 +10730,42 @@
         },
         {
           "name": "report_logo",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "menu_logo_light",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "menu_logo_dark",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "topbar_logo_light",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "topbar_logo_dark",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "login_logo_light",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "login_logo_dark",
           "type": "file",
           "required": false,
           "system": false

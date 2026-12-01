@@ -71,7 +71,7 @@ import {
 import { useAuth } from '@/hooks/use-auth'
 import { getUserAvatarUrl } from '@/lib/avatar'
 import { useTheme } from '@/hooks/use-theme'
-import { normalizeThemeVariant } from '@/services/design-settings'
+import { normalizeThemeVariant, getDisplayLogoUrl } from '@/services/design-settings'
 import { usePermissions } from '@/hooks/use-permissions'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useAlertMute } from '@/hooks/use-alert-mute'
@@ -909,6 +909,9 @@ export default function Layout() {
     designSettings?.sidebar_text_color || (isLightMode ? '#FFFFFF' : '#FCD34D')
   const activeItemColor = '#D97706'
 
+  // Logo do menu principal conforme o tema ativo (com fallback ao logo principal)
+  const menuLogoUrl = getDisplayLogoUrl(designSettings, 'menu', isLightMode ? 'light' : 'dark')
+
   // Auxiliar para saber se uma barra está no modo recolhido (apenas no desktop)
   const isCollapsed = sidebarCollapsed && !isMobile
 
@@ -1221,10 +1224,10 @@ export default function Layout() {
             <div className="flex items-center justify-center py-1">
               <LogosMonogram className="h-7 w-7 shrink-0 transition-transform group-hover:scale-110" />
             </div>
-          ) : designSettings?.logo_url ? (
+          ) : menuLogoUrl ? (
             <div className="relative flex items-center max-h-11">
               <img
-                src={designSettings.logo_url}
+                src={menuLogoUrl}
                 alt="Logotipo"
                 className="h-9 w-auto max-w-[170px] object-contain drop-shadow-[0_0_8px_hsl(var(--primary)/0.25)] transition-transform duration-300 group-hover:scale-105"
               />
@@ -1536,13 +1539,20 @@ export default function Layout() {
               </Tooltip>
             )}
             <div className="flex items-center gap-2.5">
-              {designSettings?.logo_url ? (
-                <img
-                  src={designSettings.logo_url}
-                  alt="Logotipo"
-                  className="h-7 w-auto max-w-[120px] object-contain hidden md:block mr-1 opacity-90 hover:opacity-100 transition-opacity"
-                />
-              ) : null}
+              {(() => {
+                const topbarLogoUrl = getDisplayLogoUrl(
+                  designSettings,
+                  'topbar',
+                  theme === 'light' ? 'light' : 'dark',
+                )
+                return topbarLogoUrl ? (
+                  <img
+                    src={topbarLogoUrl}
+                    alt="Logotipo"
+                    className="h-7 w-auto max-w-[120px] object-contain hidden md:block mr-1 opacity-90 hover:opacity-100 transition-opacity"
+                  />
+                ) : null
+              })()}
               <span className="hidden sm:inline-block h-2 w-2 rounded-full bg-primary shadow-[0_0_8px_hsl(var(--primary)/0.8)]" />
               <h1 className="text-base sm:text-lg font-semibold tracking-tight text-foreground">
                 {[
