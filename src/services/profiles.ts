@@ -11,6 +11,32 @@ import {
 import { moduleAccessFullKey } from '@/lib/permissions-registry'
 
 /**
+ * Leitura ESTRITA de profile_permissions para o fluxo de salvamento:
+ * diferentemente de getProfilePermissions (que engole erro e devolve []),
+ * aqui um erro (ex.: 429 do rate limit) é retentado e, persistindo, PROPAGADO —
+ * a rotina de save nunca deve acreditar que a matriz está vazia e recriar
+ * registros que já existem (colisão com o índice único).
+ */
+export const getProfilePermissionsStrict = async (
+  profileId: string,
+): Promise<ProfilePermissionRecord[]> => {
+  let lastErr: any = null
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      return await pb.collection('profile_permissions').getFullList<ProfilePermissionRecord>({
+        filter: `profile = "${profileId}"`,
+        requestKey: null,
+      })
+    } catch (err: any) {
+      lastErr = err
+      if (!isRateLimitError(err)) break
+      await sleep(400 * (attempt + 1))
+    }
+  }
+  throw lastErr
+}
+
+/**
  * Carrega o mapa granular de permissões de um perfil SEM escrever nada:
  * usado ao copiar um perfil (origem nunca é modificada). Chaves ausentes
  * são preenchidas em memória com os padrões.
@@ -20,7 +46,7 @@ export const loadProfilePermissionsReadOnly = async (
   defaultGranted = true,
   defaultLevel: PermissionLevel = 'edit',
 ): Promise<ProfilePermissionMap> => {
-  const existing = await getProfilePermissions(profileId)
+  const existing = await getProfilePermissionsStrict(profileId)
   const map: ProfilePermissionMap = {}
 
   existing.forEach((r) => {
@@ -72,6 +98,44 @@ async function writePermissionWithRetry(op: () => Promise<any>, retries = 5): Pr
 }
 
 /**
+ * Criação idempotente de um registro de permissão: se colidir com o índice
+ * único (profile, module_key, item_key) — ex. porque a leitura anterior veio
+ * vazia por erro de rede/rate limit e o registro já existia — atualiza o
+ * registro existente em vez de falhar com "Failed to create record".
+ */
+const isUniqueCollision = (err: any): boolean =>
+  err?.status === 400 &&
+  /Failed to (create|update) record/i.test(err?.response?.message || err?.message || '')
+
+const upsertPermission = async (payload: {
+  profile: string
+  module_key: string
+  item_key: string
+  granted: boolean
+  level: PermissionLevel
+}): Promise<any> => {
+  try {
+    return await pb.collection('profile_permissions').create(payload)
+  } catch (err: any) {
+    if (!isUniqueCollision(err)) throw err
+    try {
+      const found = await pb
+        .collection('profile_permissions')
+        .getFirstListItem(
+          `profile = "${payload.profile}" && module_key = "${payload.module_key}" && item_key = "${payload.item_key}"`,
+          { requestKey: null },
+        )
+      return await pb.collection('profile_permissions').update(found.id, {
+        granted: payload.granted,
+        level: payload.level,
+      })
+    } catch (_) {
+      throw err
+    }
+  }
+}
+
+/**
  * Executa writes de permissões em lotes pequenos e sequenciais para não
  * estourar o rate limit do backend (evita o erro genérico de "Save").
  */
@@ -109,7 +173,7 @@ export const getProfile = async (id: string): Promise<ProfileRecord> => {
 export const createProfile = async (
   data: Omit<ProfileRecord, 'id' | 'created' | 'updated'>,
 ): Promise<ProfileRecord> => {
-  const record = await pb.collection('profiles').create<ProfileRecord>(data)
+  const record = await pb.collection('profiles').create<ProfileRecord>(data, { requestKey: null })
   // Seed initial full profile_permissions for newly created profile
   await initializeProfilePermissions(record.id, true)
   return record
@@ -165,7 +229,7 @@ export const initializeProfilePermissions = async (
   defaultGranted = true,
   defaultLevel: PermissionLevel = 'edit',
 ): Promise<ProfilePermissionMap> => {
-  const existing = await getProfilePermissions(profileId)
+  const existing = await getProfilePermissionsStrict(profileId).catch(() => [])
   const map: ProfilePermissionMap = {}
   const existingKeys = new Set<string>()
 
@@ -201,7 +265,7 @@ export const initializeProfilePermissions = async (
           level: itemLevel,
         }
         ops.push(() =>
-          pb.collection('profile_permissions').create({
+          upsertPermission({
             profile: profileId,
             module_key: mod.key,
             item_key: item.key,
@@ -226,7 +290,7 @@ export const saveProfileGranularPermissions = async (
   profileId: string,
   granularMap: ProfilePermissionMap | Record<string, boolean | GranularPermissionValue>,
 ): Promise<void> => {
-  const existing = await getProfilePermissions(profileId)
+  const existing = await getProfilePermissionsStrict(profileId)
   const existingByKey: Record<string, ProfilePermissionRecord> = {}
   existing.forEach((r) => {
     existingByKey[`${r.module_key}.${r.item_key}`] = r
@@ -260,7 +324,7 @@ export const saveProfileGranularPermissions = async (
       }
     } else {
       ops.push(() =>
-        pb.collection('profile_permissions').create({
+        upsertPermission({
           profile: profileId,
           module_key: mod.key,
           item_key: '__module',
@@ -297,7 +361,7 @@ export const saveProfileGranularPermissions = async (
         }
       } else {
         ops.push(() =>
-          pb.collection('profile_permissions').create({
+          upsertPermission({
             profile: profileId,
             module_key: mod.key,
             item_key: item.key,
