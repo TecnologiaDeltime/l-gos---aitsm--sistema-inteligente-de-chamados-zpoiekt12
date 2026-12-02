@@ -26,8 +26,6 @@ routerAdd(
 
     var body = c.requestInfo().body || {}
     var email = (body.email || '').toLowerCase().trim()
-    var password = body.password || ''
-    var passwordConfirm = body.passwordConfirm || ''
     var name = (body.name || '').trim()
 
     if (!name) {
@@ -36,8 +34,15 @@ routerAdd(
     if (!email) {
       return c.json(400, { error: 'O e-mail do operador é obrigatório.' })
     }
-    if (!password) {
-      return c.json(400, { error: 'A senha provisória é obrigatória.' })
+
+    // v0.0.605 — a senha de primeiro acesso NÃO vem mais do frontend:
+    // se a chamada não trouxer senha (fluxo normal), o BACKEND gera uma
+    // aleatória e o e-mail com login/senha/link é enviado inline abaixo.
+    var password = String(body.password || '')
+    var passwordConfirm = String(body.passwordConfirm || '')
+    if (password === '') {
+      password = $security.randomString(12)
+      passwordConfirm = password
     }
     if (password.length < 8) {
       return c.json(400, {
@@ -101,81 +106,92 @@ routerAdd(
       })
     }
 
-    // Preparar envio de e-mail de primeiro acesso
+    // Preparar envio de e-mail de primeiro acesso — 100% INLINE (padrão
+    // client_portal_access.js / A2_collaborator_portal.js): MailerMessage +
+    // newMailClient, sem helpers globais (requisito do runtime Goja).
     var emailSent = false
     var emailError = null
 
     try {
-      if (typeof globalThis.sendSystemEmail === 'function') {
-        var appUrl = ''
-        try {
-          var origin = c.request.header.get('origin') || c.request.header.get('referer') || ''
-          if (origin) {
-            var parts = origin.split('/')
-            if (parts.length >= 3) {
-              appUrl = parts[0] + '//' + parts[2]
-            }
+      var senderAddress = 'noreply@mail.goskip.dev'
+      try {
+        var st = $app.settings()
+        if (st && st.meta && st.meta.senderAddress) {
+          senderAddress = st.meta.senderAddress
+        }
+      } catch (_) {}
+
+      var appUrl = 'https://logos-itsm.deltime.com.br'
+      try {
+        var origin = c.request.header.get('origin') || c.request.header.get('referer') || ''
+        if (origin) {
+          var parts = origin.split('/')
+          if (parts.length >= 3) {
+            appUrl = parts[0] + '//' + parts[2]
           }
-        } catch (_) {}
+        }
+      } catch (_) {}
 
-        var loginUrl = appUrl ? appUrl + '/login' : 'o sistema'
+      var loginUrl = appUrl + '/login'
 
-        var subject = 'Acesso ao Sistema ITSM - Credenciais de Primeiro Acesso'
-        var htmlBody =
-          '<div style="font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; color: #1e293b; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">' +
-          '<div style="border-bottom: 2px solid #3b82f6; padding-bottom: 16px; margin-bottom: 24px;">' +
-          '<h2 style="color: #0f172a; margin: 0; font-size: 20px;">Bem-vindo ao Lógos AITSM</h2>' +
-          '<p style="color: #64748b; margin: 4px 0 0; font-size: 14px;">Suas credenciais de primeiro acesso foram criadas</p>' +
-          '</div>' +
-          '<p style="font-size: 15px; line-height: 1.5;">Olá <strong>' +
-          name +
-          '</strong>,</p>' +
-          '<p style="font-size: 14px; line-height: 1.5;">Um perfil de operador foi cadastrado para você na plataforma ITSM. Utilize os dados abaixo para o seu primeiro login:</p>' +
-          '<div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 16px; margin: 20px 0;">' +
-          '<p style="margin: 0 0 8px 0; font-size: 14px;"><strong>E-mail:</strong> <code style="background: #e2e8f0; padding: 2px 6px; border-radius: 4px;">' +
-          email +
-          '</code></p>' +
-          '<p style="margin: 0; font-size: 14px;"><strong>Senha Provisória:</strong> <code style="background: #e2e8f0; padding: 2px 6px; border-radius: 4px; font-weight: bold; color: #0284c7;">' +
-          password +
-          '</code></p>' +
-          '</div>' +
-          '<div style="background-color: #eff6ff; border-left: 4px solid #3b82f6; padding: 12px 16px; margin: 20px 0;">' +
-          '<p style="margin: 0; font-size: 13px; color: #1e40af;"><strong>Atenção:</strong> Por motivos de segurança, você deverá cadastrar uma nova senha pessoal obrigatoriamente logo no primeiro acesso ao sistema.</p>' +
-          '</div>' +
-          (appUrl
-            ? '<p style="text-align: center; margin: 30px 0;"><a href="' +
-              loginUrl +
-              '" style="background-color: #2563eb; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 14px; display: inline-block;">Acessar o Sistema</a></p>'
-            : '') +
-          '<hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;" />' +
-          '<p style="font-size: 12px; color: #94a3b8; margin: 0;">Este é um e-mail automático enviado pelo Lógos AITSM. Por favor, não responda a esta mensagem.</p>' +
-          '</div>'
+      var subject = 'Lógos AITSM — Credenciais de Primeiro Acesso'
+      var htmlBody =
+        '<div style="font-family: Segoe UI, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; color: #1e293b; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">' +
+        '<div style="border-bottom: 2px solid #3b82f6; padding-bottom: 16px; margin-bottom: 24px;">' +
+        '<h2 style="color: #0f172a; margin: 0; font-size: 20px;">Bem-vindo ao Lógos AITSM</h2>' +
+        '<p style="color: #64748b; margin: 4px 0 0; font-size: 14px;">Suas credenciais de primeiro acesso foram criadas</p>' +
+        '</div>' +
+        '<p style="font-size: 15px; line-height: 1.5;">Olá <strong>' +
+        name +
+        '</strong>,</p>' +
+        '<p style="font-size: 14px; line-height: 1.5;">Um perfil de operador foi cadastrado para você na plataforma. Utilize os dados abaixo para o seu primeiro login:</p>' +
+        '<div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 16px; margin: 20px 0;">' +
+        '<p style="margin: 0 0 8px 0; font-size: 14px;"><strong>Link de acesso:</strong> <a href="' +
+        loginUrl +
+        '">' +
+        loginUrl +
+        '</a></p>' +
+        '<p style="margin: 0 0 8px 0; font-size: 14px;"><strong>Login (e-mail):</strong> <code style="background: #e2e8f0; padding: 2px 6px; border-radius: 4px;">' +
+        email +
+        '</code></p>' +
+        '<p style="margin: 0; font-size: 14px;"><strong>Senha de primeiro acesso:</strong> <code style="background: #e2e8f0; padding: 2px 6px; border-radius: 4px; font-weight: bold; color: #0284c7;">' +
+        password +
+        '</code></p>' +
+        '</div>' +
+        '<div style="background: #eff6ff; border-left: 4px solid #3b82f6; padding: 12px 16px; margin: 20px 0;">' +
+        '<p style="margin: 0; font-size: 13px; color: #1e40af;"><strong>Atenção:</strong> Por motivos de segurança, você deverá cadastrar uma nova senha pessoal obrigatoriamente logo no primeiro acesso ao sistema.</p>' +
+        '</div>' +
+        '<hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;" />' +
+        '<p style="font-size: 12px; color: #94a3b8; margin: 0;">Este é um e-mail automático enviado pelo Lógos AITSM. Por favor, não responda a esta mensagem.</p>' +
+        '</div>'
 
-        var textBody =
-          'Olá ' +
-          name +
-          ',\n\n' +
-          'Um perfil de operador foi cadastrado para você no sistema ITSM.\n\n' +
-          'Suas credenciais de primeiro acesso:\n' +
-          'E-mail: ' +
-          email +
-          '\n' +
-          'Senha provisória: ' +
-          password +
-          '\n\n' +
-          'Atenção: Por motivos de segurança, você deverá definir uma nova senha no seu primeiro acesso.\n' +
-          (appUrl ? '\nLink de acesso: ' + loginUrl + '\n' : '')
+      var textBody =
+        'Olá ' +
+        name +
+        ',\n\n' +
+        'Um perfil de operador foi cadastrado para você no sistema.\n\n' +
+        'Suas credenciais de primeiro acesso:\n' +
+        'Link de acesso: ' +
+        loginUrl +
+        '\n' +
+        'Login (e-mail): ' +
+        email +
+        '\n' +
+        'Senha de primeiro acesso: ' +
+        password +
+        '\n\n' +
+        'Atenção: Por motivos de segurança, você deverá definir uma nova senha no seu primeiro acesso.\n\n' +
+        '— Lógos AITSM (e-mail automático, não responda)'
 
-        globalThis.sendSystemEmail({
-          to: email,
-          subject: subject,
-          html: htmlBody,
-          text: textBody,
-        })
-        emailSent = true
-      } else {
-        emailError = 'Serviço de envio de e-mails indisponível no servidor.'
-      }
+      var mailMessage = new MailerMessage({
+        from: { address: senderAddress, name: 'Lógos AITSM' },
+        to: [{ address: email }],
+        subject: subject,
+        html: htmlBody,
+        text: textBody,
+      })
+      $app.newMailClient().send(mailMessage)
+      emailSent = true
     } catch (err) {
       $app
         .logger()
@@ -198,7 +214,7 @@ routerAdd(
         ? 'Operador criado com sucesso e e-mail de primeiro acesso enviado!'
         : 'Operador criado com sucesso, mas o e-mail de primeiro acesso não pôde ser enviado (' +
           (emailError || 'erro SMTP') +
-          '). Forneça a senha manualmente.',
+          '). Utilize a opção de redefinir senha na tela de Operadores para gerar e reenviar as credenciais.',
     })
   },
   $apis.requireAuth(),
@@ -677,6 +693,163 @@ routerAdd(
         error: 'Falha ao atualizar a senha: ' + (err.message || 'Erro desconhecido'),
       })
     }
+  },
+  $apis.requireAuth(),
+)
+
+// Rota de REDEFINIÇÃO de senha pelo admin (Apenas Admin)
+// POST /backend/v1/operators/{id}/reset-password
+// v0.0.605 — a senha nova é gerada SEMPRE no backend (a chamada não envia
+// senha e a resposta NUNCA a devolve); o e-mail com a nova senha + link do
+// portal é enviado 100% INLINE. Falha de envio NÃO aborta a redefinição.
+routerAdd(
+  'POST',
+  '/backend/v1/operators/{id}/reset-password',
+  function (c) {
+    var authUser = c.auth
+    if (!authUser) {
+      return c.json(401, { error: 'Não autenticado.' })
+    }
+
+    var role = authUser.getString('role')
+    if (role !== 'admin') {
+      return c.json(403, {
+        error: 'Apenas administradores podem redefinir senhas de operadores.',
+      })
+    }
+
+    var id = c.request.pathValue('id')
+    if (!id) {
+      return c.json(400, { error: 'ID do operador não fornecido.' })
+    }
+
+    var target
+    try {
+      target = $app.findRecordById('_pb_users_auth_', id)
+    } catch (err) {
+      return c.json(404, { error: 'Operador não encontrado.' })
+    }
+
+    var toEmail = String(target.getString('email') || '')
+      .trim()
+      .toLowerCase()
+    var opName = String(target.getString('name') || 'Operador')
+
+    // Gera a nova senha no backend e marca a troca obrigatória no 1º acesso.
+    var newPassword = $security.randomString(12)
+    target.set('password', newPassword)
+    target.set('passwordConfirm', newPassword)
+    target.set('must_change_password', true)
+
+    try {
+      $app.save(target)
+    } catch (saveErr) {
+      $app
+        .logger()
+        .error('operator_reset: falha ao salvar nova senha', 'id', id, 'err', saveErr.message)
+      return c.json(500, {
+        error: 'Falha ao redefinir a senha: ' + (saveErr.message || 'Erro desconhecido'),
+      })
+    }
+
+    // E-mail com a nova senha + link — inline, falha não aborta.
+    var emailSent = false
+    var emailError = null
+    if (toEmail.indexOf('@') > 0) {
+      try {
+        var senderAddress2 = 'noreply@mail.goskip.dev'
+        try {
+          var st2 = $app.settings()
+          if (st2 && st2.meta && st2.meta.senderAddress) {
+            senderAddress2 = st2.meta.senderAddress
+          }
+        } catch (_) {}
+
+        var resetAppUrl = 'https://logos-itsm.deltime.com.br'
+        try {
+          var origin2 = c.request.header.get('origin') || c.request.header.get('referer') || ''
+          if (origin2) {
+            var parts2 = origin2.split('/')
+            if (parts2.length >= 3) {
+              resetAppUrl = parts2[0] + '//' + parts2[2]
+            }
+          }
+        } catch (_) {}
+
+        var resetLoginUrl = resetAppUrl + '/login'
+        var resetSubject = 'Lógos AITSM — Redefinição de senha de acesso'
+        var resetHtml =
+          '<div style="font-family: Segoe UI, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; color: #1e293b; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">' +
+          '<h2 style="color: #0f172a; margin: 0 0 4px; font-size: 20px;">Senha redefinida</h2>' +
+          '<p style="color: #64748b; margin: 0 0 20px; font-size: 14px;">A senha de acesso ao Lógos AITSM foi redefinida.</p>' +
+          '<p style="font-size: 14px;">Olá <strong>' +
+          opName +
+          '</strong>,</p>' +
+          '<div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 16px; margin: 16px 0;">' +
+          '<p style="margin: 0 0 8px; font-size: 14px;"><strong>Link de acesso:</strong> <a href="' +
+          resetLoginUrl +
+          '">' +
+          resetLoginUrl +
+          '</a></p>' +
+          '<p style="margin: 0 0 8px; font-size: 14px;"><strong>Login (e-mail):</strong> ' +
+          toEmail +
+          '</p>' +
+          '<p style="margin: 0; font-size: 14px;"><strong>Nova senha:</strong> <code style="background: #e2e8f0; padding: 2px 6px; border-radius: 4px; font-weight: bold; color: #0284c7;">' +
+          newPassword +
+          '</code></p>' +
+          '</div>' +
+          '<div style="background: #eff6ff; border-left: 4px solid #3b82f6; padding: 12px 16px; margin: 16px 0;">' +
+          '<p style="margin: 0; font-size: 13px; color: #1e40af;">Por segurança, troque esta senha no seu próximo acesso.</p>' +
+          '</div>' +
+          '<p style="font-size: 12px; color: #94a3b8; margin: 20px 0 0;">Este é um e-mail automático do Lógos AITSM. Não responda.</p>' +
+          '</div>'
+        var resetText =
+          'Olá ' +
+          opName +
+          ',\n\n' +
+          'A senha de acesso ao Lógos AITSM foi redefinida:\n\n' +
+          'Link de acesso: ' +
+          resetLoginUrl +
+          '\n' +
+          'Login (e-mail): ' +
+          toEmail +
+          '\n' +
+          'Nova senha: ' +
+          newPassword +
+          '\n\n' +
+          'Por segurança, troque esta senha no seu próximo acesso.\n\n' +
+          '— Lógos AITSM (e-mail automático, não responda)'
+
+        var resetMessage = new MailerMessage({
+          from: { address: senderAddress2, name: 'Lógos AITSM' },
+          to: [{ address: toEmail }],
+          subject: resetSubject,
+          html: resetHtml,
+          text: resetText,
+        })
+        $app.newMailClient().send(resetMessage)
+        emailSent = true
+      } catch (mailErr) {
+        $app
+          .logger()
+          .warn('operator_reset: falha ao enviar email', 'to', toEmail, 'err', mailErr.message)
+        emailError = mailErr.message || 'Falha ao conectar ao servidor SMTP.'
+      }
+    } else {
+      emailError = 'Operador sem e-mail cadastrado.'
+    }
+
+    return c.json(200, {
+      success: true,
+      email_sent: emailSent,
+      email_error: emailError,
+      message: emailSent
+        ? 'Senha redefinida com sucesso. O e-mail com a nova senha e o link de acesso foi enviado ao operador.'
+        : 'Senha redefinida com sucesso, mas o e-mail não pôde ser enviado (' +
+          (emailError || 'erro SMTP') +
+          ').',
+      // NUNCA devolver a senha: ela só trafega por e-mail.
+    })
   },
   $apis.requireAuth(),
 )

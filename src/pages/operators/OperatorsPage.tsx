@@ -127,7 +127,10 @@ export default function OperatorsPage() {
   // Reset password
   const [resettingTarget, setResettingTarget] = useState<OperatorItem | null>(null)
   const [resetDialogOpen, setResetDialogOpen] = useState(false)
-  const [generatedPassword, setGeneratedPassword] = useState<string | null>(null)
+  const [resetResult, setResetResult] = useState<{
+    email_sent: boolean
+    email_error?: string | null
+  } | null>(null)
   const [isResetting, setIsResetting] = useState(false)
 
   // Desbloqueio e Reset de 2FA
@@ -311,7 +314,7 @@ export default function OperatorsPage() {
       } else {
         toast({
           title: 'Operador cadastrado com aviso',
-          description: `O operador "${data.first_name}" foi criado, mas o e-mail de primeiro acesso não pôde ser enviado (${res.email_error || 'falha no servidor de e-mail'}). Informe a senha provisória ao operador.`,
+          description: `O operador "${data.first_name}" foi criado, mas o e-mail com as credenciais de primeiro acesso não pôde ser enviado (${res.email_error || 'falha no servidor de e-mail'}). Utilize a opção "Resetar Senha" para reenviá-lo.`,
           variant: 'default',
         })
       }
@@ -465,16 +468,18 @@ export default function OperatorsPage() {
   const handleResetPassword = async (op: OperatorItem) => {
     try {
       setIsResetting(true)
-      const tempPass = await resetOperatorPassword(op.id)
+      const res = await resetOperatorPassword(op.id)
       setResettingTarget(op)
-      setGeneratedPassword(tempPass)
+      setResetResult({ email_sent: !!res.email_sent, email_error: res.email_error || null })
       setResetDialogOpen(true)
+      await loadData()
     } catch (err: any) {
       toast({
         title: 'Erro ao resetar senha',
         description: getErrorMessage(err),
         variant: 'destructive',
       })
+      // nota: a nova senha NUNCA retorna da chamada — o backend gera e envia por e-mail.
     } finally {
       setIsResetting(false)
     }
@@ -1134,7 +1139,8 @@ export default function OperatorsPage() {
         onOpenChange={setResetDialogOpen}
         operatorName={resettingTarget?.name || resettingTarget?.email || ''}
         operatorEmail={resettingTarget?.email || ''}
-        generatedPassword={generatedPassword}
+        emailSent={resetResult?.email_sent ?? false}
+        emailError={resetResult?.email_error || null}
       />
 
       {/* Delete Confirmation Alert com Regra 1 */}

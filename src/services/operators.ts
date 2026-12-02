@@ -79,9 +79,9 @@ export const createOperator = async (data: CreateOperatorData): Promise<CreateOp
   const fullName = [firstName, lastName].filter(Boolean).join(' ').trim()
   const email = (data.email || '').trim().toLowerCase()
 
-  const initialPassword =
-    data.password && data.password.length >= 8 ? data.password : 'Skip@Pass123'
-  const passwordConfirm = data.passwordConfirm || initialPassword
+  // v0.0.605 — a senha de primeiro acesso NÃO é mais definida no frontend:
+  // é gerada aleatoriamente no backend, que envia o e-mail com login, senha
+  // e link do portal. Aqui NUNCA enviamos senha fixa (fallback removido).
 
   const validRoles = [
     'admin',
@@ -97,8 +97,6 @@ export const createOperator = async (data: CreateOperatorData): Promise<CreateOp
   const rawPayload: Record<string, any> = {
     ...data,
     email,
-    password: initialPassword,
-    passwordConfirm: passwordConfirm,
     first_name: firstName,
     last_name: lastName,
     name: fullName || firstName || email,
@@ -225,20 +223,21 @@ export const deleteOperator = async (id: string): Promise<boolean> => {
   }
 }
 
-export const resetOperatorPassword = async (id: string): Promise<string> => {
-  // Generate secure temporary password
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$'
-  let tempPassword = 'P@'
-  for (let i = 0; i < 8; i++) {
-    tempPassword += chars.charAt(Math.floor(Math.random() * chars.length))
-  }
-  tempPassword += '8x'
+export interface ResetOperatorPasswordResponse {
+  success: boolean
+  email_sent: boolean
+  email_error?: string | null
+  message: string
+}
 
-  await pb.collection('users').update(id, {
-    password: tempPassword,
-    passwordConfirm: tempPassword,
-    must_change_password: true,
-  })
-
-  return tempPassword
+export const resetOperatorPassword = async (id: string): Promise<ResetOperatorPasswordResponse> => {
+  // v0.0.605 — a nova senha é gerada SEMPRE no backend, que envia o e-mail
+  // com login, senha nova e link do portal. A resposta NUNCA devolve a senha.
+  return await pb.send<ResetOperatorPasswordResponse>(
+    `/backend/v1/operators/${encodeURIComponent(id)}/reset-password`,
+    {
+      method: 'POST',
+      body: {},
+    },
+  )
 }

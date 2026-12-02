@@ -19,16 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import {
-  UserCheck,
-  Loader2,
-  AlertCircle,
-  KeyRound,
-  Shield,
-  Phone,
-  Mail,
-  Building,
-} from 'lucide-react'
+import { UserCheck, Loader2, AlertCircle, Shield, Phone, Mail, Building } from 'lucide-react'
 import {
   OperatorItem,
   CreateOperatorData,
@@ -62,8 +53,6 @@ export function OperatorDialog({
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [passwordConfirm, setPasswordConfirm] = useState('')
   const [team, setTeam] = useState('')
   const [customTeam, setCustomTeam] = useState('')
   const [type, setType] = useState<OperatorType>('Interno')
@@ -98,8 +87,6 @@ export function OperatorDialog({
       setFirstName(operator.first_name || parts[0] || '')
       setLastName(operator.last_name || parts.slice(1).join(' ') || '')
       setEmail(operator.email || '')
-      setPassword('')
-      setPasswordConfirm('')
 
       if (operator.team && teams.includes(operator.team)) {
         setTeam(operator.team)
@@ -122,8 +109,6 @@ export function OperatorDialog({
       setFirstName('')
       setLastName('')
       setEmail('')
-      setPassword('Skip@Pass')
-      setPasswordConfirm('Skip@Pass')
       setTeam(teams[0] || 'Suporte N1')
       setCustomTeam('')
       setType('Interno')
@@ -195,16 +180,6 @@ export function OperatorDialog({
       return
     }
 
-    if (!isEditing && (!password || password.length < 8)) {
-      setError('A senha deve conter no mínimo 8 caracteres.')
-      return
-    }
-
-    if (!isEditing && password !== passwordConfirm) {
-      setError('As senhas digitadas não coincidem.')
-      return
-    }
-
     const finalTeam = team === 'custom' ? customTeam.trim() : team
 
     // Map profile to legacy role for PB hooks compatibility
@@ -241,11 +216,8 @@ export function OperatorDialog({
         payload.profile_id = profileId.trim()
       }
 
-      if (!isEditing) {
-        payload.password = password
-        payload.passwordConfirm = passwordConfirm
-      }
-
+      // Sem senha no payload: o backend gera a senha aleatória e envia o
+      // e-mail de primeiro acesso com login, senha e link do portal.
       await onSave(payload)
       onOpenChange(false)
     } catch (err: any) {
@@ -342,55 +314,17 @@ export function OperatorDialog({
                 />
               </div>
 
-              {/* Senha no cadastro */}
+              {/* Credenciais de primeiro acesso */}
               {!isEditing && (
-                <div className="p-3 rounded-xl bg-muted/40 border border-border space-y-3">
-                  <div className="flex items-start gap-2 text-xs text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 p-2.5 rounded-lg border border-blue-200 dark:border-blue-900">
-                    <Mail className="h-4 w-4 shrink-0 mt-0.5 text-blue-600 dark:text-blue-400" />
-                    <div>
-                      <p className="font-semibold">Envio automático por e-mail</p>
-                      <p className="text-[11px] text-muted-foreground mt-0.5">
-                        Esta senha provisória será enviada por e-mail para o operador. No primeiro
-                        login, o sistema exigirá obrigatoriamente a criação de uma nova senha
-                        pessoal.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <Label
-                        htmlFor="pass"
-                        className="text-xs font-semibold flex items-center gap-1.5"
-                      >
-                        <KeyRound className="h-3.5 w-3.5 text-muted-foreground" />
-                        Senha Provisória <span className="text-red-500">*</span>
-                      </Label>
-                      <Input
-                        id="pass"
-                        type="password"
-                        required
-                        placeholder="Mínimo 8 caracteres"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        disabled={saving}
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <Label htmlFor="pass-confirm" className="text-xs font-semibold">
-                        Confirmar Senha <span className="text-red-500">*</span>
-                      </Label>
-                      <Input
-                        id="pass-confirm"
-                        type="password"
-                        required
-                        placeholder="Repita a senha"
-                        value={passwordConfirm}
-                        onChange={(e) => setPasswordConfirm(e.target.value)}
-                        disabled={saving}
-                      />
-                    </div>
+                <div className="flex items-start gap-2 text-xs text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 p-3 rounded-lg border border-blue-200 dark:border-blue-900">
+                  <Mail className="h-4 w-4 shrink-0 mt-0.5 text-blue-600 dark:text-blue-400" />
+                  <div>
+                    <p className="font-semibold">Credenciais enviadas por e-mail</p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      A senha de primeiro acesso será gerada automaticamente pelo sistema e enviada
+                      por e-mail para o operador, junto com o link do portal. Nada é exibido em
+                      tela. No primeiro login, ele deverá cadastrar uma nova senha pessoal.
+                    </p>
                   </div>
                 </div>
               )}
