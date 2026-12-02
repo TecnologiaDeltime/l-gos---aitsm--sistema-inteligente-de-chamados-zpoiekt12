@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T22:02:38.766Z",
+  "generatedAt": "2026-12-02T22:36:45.067Z",
   "collections": [
     {
       "name": "users",
@@ -2412,7 +2412,7 @@
         {
           "name": "user",
           "type": "relation",
-          "required": true,
+          "required": false,
           "system": false,
           "collectionRef": "users"
         },
@@ -2477,6 +2477,43 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "origin",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["operador", "automacao", "agente", "sistema"]
+        },
+        {
+          "name": "action_type",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "entity_collection",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "entity_label",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "actor_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "actor_role",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": ["CREATE INDEX idx_audit_user ON audit_logs (user)"]
@@ -14512,6 +14549,82 @@
         "CREATE INDEX idx_cc_votes_voter ON change_committee_votes (voter)",
         "CREATE UNIQUE INDEX idx_cc_votes_pair_uniq ON change_committee_votes (change, voter)"
       ]
+    },
+    {
+      "name": "audit_settings",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.role = \"admin\"",
+        "view": "@request.auth.role = \"admin\"",
+        "create": "@request.auth.role = \"admin\"",
+        "update": "@request.auth.role = \"admin\"",
+        "delete": "@request.auth.role = \"admin\""
+      },
+      "fields": [
+        {
+          "name": "key",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "enabled",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "log_operador",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "log_automacao",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "log_agente",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "log_sistema",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tracked_collections",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "retention_days",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": ["CREATE UNIQUE INDEX idx_audit_settings_key ON audit_settings (key)"]
     }
   ]
 }
