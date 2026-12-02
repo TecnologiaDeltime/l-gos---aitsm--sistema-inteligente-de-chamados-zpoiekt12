@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { useToast } from '@/hooks/use-toast'
-import { Loader2 } from 'lucide-react'
+import { Loader2, Mail } from 'lucide-react'
 import {
   createPortalCollaborator,
   updatePortalCollaborator,
@@ -25,7 +25,6 @@ import {
 const schema = z.object({
   name: z.string().min(2, 'Informe o nome'),
   email: z.string().email('E-mail inválido'),
-  password: z.string().min(6, 'Mínimo de 6 caracteres').optional().or(z.literal('')),
   active: z.boolean(),
 })
 type FormData = z.infer<typeof schema>
@@ -58,7 +57,7 @@ export function CollaboratorPortalDialog({
     formState: { errors },
   } = useForm<FormData>({
     resolver: zodResolver(schema),
-    defaultValues: { name: '', email: '', password: '', active: true },
+    defaultValues: { name: '', email: '', active: true },
   })
 
   useEffect(() => {
@@ -66,7 +65,6 @@ export function CollaboratorPortalDialog({
       reset({
         name: collaborator?.name ?? '',
         email: collaborator?.email ?? '',
-        password: '',
         active: collaborator ? collaborator.active : true,
       })
     }
@@ -75,37 +73,25 @@ export function CollaboratorPortalDialog({
   const active = watch('active')
 
   const onSubmit = async (data: FormData) => {
-    if (!isEdit && !data.password) {
-      toast({
-        title: 'Senha obrigatória',
-        description: 'Defina uma senha inicial para o acesso do colaborador.',
-        variant: 'destructive',
-      })
-      return
-    }
     setSaving(true)
     try {
-      const payload: {
-        name: string
-        email: string
-        active: boolean
-        password?: string
-      } = {
+      const payload = {
         name: data.name,
         email: data.email,
         active: data.active,
       }
-      if (data.password) payload.password = data.password
       if (isEdit && collaborator) {
         await updatePortalCollaborator(collaborator.id, payload)
       } else {
+        // Sem senha no frontend: o backend gera a senha aleatória e envia o
+        // e-mail de primeiro acesso com login, senha e link do portal.
         await createPortalCollaborator({ ...payload, company: companyId })
       }
       toast({
         title: isEdit ? 'Colaborador atualizado' : 'Colaborador criado',
         description: isEdit
           ? 'As alterações foram salvas.'
-          : 'O acesso ao Portal do Colaborador foi criado.',
+          : `Credenciais de primeiro acesso enviadas por e-mail para ${data.email}.`,
       })
       await onSaved?.()
       onOpenChange(false)
@@ -127,8 +113,8 @@ export function CollaboratorPortalDialog({
           <DialogTitle>{isEdit ? 'Editar acesso' : 'Novo acesso ao portal'}</DialogTitle>
           <DialogDescription>
             {isEdit
-              ? 'Atualize os dados do colaborador. Deixe a senha em branco para mantê-la.'
-              : 'Crie a credencial que o colaborador usará para entrar no portal.'}
+              ? 'Atualize os dados do colaborador.'
+              : 'A senha de primeiro acesso será gerada automaticamente e enviada por e-mail.'}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
@@ -142,22 +128,19 @@ export function CollaboratorPortalDialog({
             <Input
               id="collab-email"
               type="email"
+              autoComplete="email"
               placeholder="colaborador@empresa.com"
               {...register('email')}
             />
             {errors.email && <p className="text-sm text-red-500">{errors.email.message}</p>}
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="collab-password">
-              Senha {isEdit && <span className="text-muted-foreground">(opcional)</span>}
-            </Label>
-            <Input
-              id="collab-password"
-              type="password"
-              placeholder={isEdit ? 'Deixe em branco para manter' : 'Senha inicial'}
-              {...register('password')}
-            />
-            {errors.password && <p className="text-sm text-red-500">{errors.password.message}</p>}
+          <div className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-800 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300">
+            <Mail className="mt-0.5 h-4 w-4 shrink-0" />
+            <p>
+              {isEdit
+                ? 'Ao salvar uma nova senha (opção "Redefinir senha" na lista), ela é gerada automaticamente e enviada por e-mail — nada é exibido em tela.'
+                : 'O sistema gerará uma senha aleatória e enviará as credenciais de primeiro acesso por e-mail, com o link do Portal do Colaborador.'}
+            </p>
           </div>
           <div className="flex items-center justify-between rounded-lg border p-3">
             <div>
