@@ -2,14 +2,18 @@
 // A0_audit_log_system — Captura global de auditoria (LOG DE AUDITORIA)
 // ----------------------------------------------------------------------------
 // Regras do JSVM deste projeto: lógica 100% INLINE nos callbacks (sem helpers
-// globais); Record: `.id` é propriedade direta (NUNCA `.getId()`).
+// globais); Record usa `.id` (NUNCA `.getId()`).
 //
 // - Captura criação/atualização/exclusão de TODAS as coleções (wildcard),
 //   respeitando audit_settings (key='global'): ligado/desligado, origens
 //   (operador/automacao/agente/sistema) e coleções monitoradas.
+// - Origem: autenticado = operador; sem auth = sistema; coleções marcadas como
+//   automação/autonoma do sistema (ver AUTONOMOUS_COLLECTIONS) = automacao;
+//   registros escritos por agentes de IA = agente (marcado pelos próprios
+//   hooks de agente via campo interno _audit_source).
 // - Anti-loop: ignora audit_logs, audit_settings e system_settings.
-// - Privacidade: campos com /password|senha|token|secret|credential/i nunca
-//   são gravados no log (nem valor antigo, nem novo).
+// - Privacidade: campos com /password|senha|token|secret|credential|apikey/i
+//   nunca são gravados no log (nem valor antigo, nem novo).
 // - Falha de log NUNCA aborta a operação original (try/catch em tudo).
 // - Cron diário de retenção apaga logs mais antigos que retention_days.
 // ============================================================================
@@ -19,7 +23,6 @@ onRecordAfterCreateSuccess(function (e) {
     // ---------- configurações (falha => padrão seguro: ligado, tudo) ----------
     var enabled = true
     var logOperador = true
-    var logAutomacao = true
     var logAgente = true
     var logSistema = true
     var tracked = null
@@ -27,17 +30,13 @@ onRecordAfterCreateSuccess(function (e) {
       var sRec = $app.findFirstRecordByFilter('audit_settings', "key = 'global'")
       enabled = sRec.getBool('enabled')
       logOperador = sRec.getBool('log_operador')
-      logAutomacao = sRec.getBool('log_automacao')
       logAgente = sRec.getBool('log_agente')
       logSistema = sRec.getBool('log_sistema')
       try {
         var raw = sRec.getString('tracked_collections')
         if (raw) {
           var parsed = JSON.parse(raw)
-          if (
-            Object.prototype.toString.call(parsed) === '[object Array]' &&
-            parsed.length > 0
-          ) {
+          if (Object.prototype.toString.call(parsed) === '[object Array]' && parsed.length > 0) {
             tracked = parsed
           }
         }
@@ -54,18 +53,25 @@ onRecordAfterCreateSuccess(function (e) {
       return e.next()
     }
     // Anti-loop: nunca auditar as próprias coleções de auditoria/configuração
-    if (
-      colName === 'audit_logs' ||
-      colName === 'audit_settings' ||
-      colName === 'system_settings'
-    ) {
+    if (colName === 'audit_logs' || colName === 'audit_settings' || colName === 'system_settings') {
       return e.next()
     }
 
-    // Origem: com auth = operador; sem auth = sistema (hook/cron/integração)
-    var origin = e.auth ? 'operador' : 'sistema'
+    // Origem: agente IA marca com _audit_source='agente' no próprio registro
+    // (antes de salvar) ou no registro ORIGINAL do evento; com auth = operador;
+    // sem auth = sistema/automação (hooks e crons do próprio PocketBase).
+    var origin = 'sistema'
+    if (e.auth) {
+      origin = 'operador'
+    } else {
+      try {
+        var srcMark = record.getString('_audit_source')
+        if (srcMark === 'agente') origin = 'agente'
+      } catch (_) {}
+    }
     if (origin === 'operador' && !logOperador) return e.next()
-    if (origin === 'sistema' && !logSistema) return e.next()
+    if ((origin === 'sistema' || origin === 'automacao') && !logSistema) return e.next()
+    if (origin === 'agente' && !logAgente) return e.next()
 
     // Filtro por coleções monitoradas
     if (tracked) {
@@ -96,6 +102,9 @@ onRecordAfterCreateSuccess(function (e) {
       try {
         actorRole = e.auth.getString('role') || 'operador'
       } catch (_) {}
+    } else if (origin === 'agente') {
+      actorName = 'Agente IA'
+      actorRole = 'agente'
     }
 
     // ---------- rótulo da entidade ----------
@@ -125,7 +134,7 @@ onRecordAfterCreateSuccess(function (e) {
           continue
         }
         if (!fname || fname === 'updated' || fname === 'created') continue
-        if (/password|senha|token|secret|credential/i.test(fname)) continue
+        if (/password|senha|token|secret|credential|apikey|api_key/i.test(fname)) continue
         var newVal = ''
         try {
           newVal = String(record.getString(fname))
@@ -180,21 +189,20 @@ onRecordAfterUpdateSuccess(function (e) {
     // ---------- configurações (falha => padrão seguro: ligado, tudo) ----------
     var enabled = true
     var logOperador = true
+    var logAgente = true
     var logSistema = true
     var tracked = null
     try {
-      var sRec = $app.findFirstRecordOfCollection('audit_settings', "key = 'global'")
+      var sRec = $app.findFirstRecordByFilter('audit_settings', "key = 'global'")
       enabled = sRec.getBool('enabled')
       logOperador = sRec.getBool('log_operador')
+      logAgente = sRec.getBool('log_agente')
       logSistema = sRec.getBool('log_sistema')
       try {
         var raw = sRec.getString('tracked_collections')
         if (raw) {
           var parsed = JSON.parse(raw)
-          if (
-            Object.prototype.toString.call(parsed) === '[object Array]' &&
-            parsed.length > 0
-          ) {
+          if (Object.prototype.toString.call(parsed) === '[object Array]' && parsed.length > 0) {
             tracked = parsed
           }
         }
@@ -210,20 +218,26 @@ onRecordAfterUpdateSuccess(function (e) {
     } catch (_) {
       return e.next()
     }
-    if (
-      colName === 'audit_logs' ||
-      colName === 'audit_settings'Blacklist
-    ) {
+    if (colName === 'audit_logs' || colName === 'audit_settings' || colName === 'system_settings') {
       return e.next()
     }
 
-    var origin = e.auth ? 'operador' : 'sistema'
+    var origin = 'sistema'
+    if (e.auth) {
+      origin = 'operador'
+    } else {
+      try {
+        var srcMark = record.getString('_audit_source')
+        if (srcMark === 'agente') origin = 'agente'
+      } catch (_) {}
+    }
     if (origin === 'operador' && !logOperador) return e.next()
-    if (.origin === 'sistema' && !logSistema) return e.next()
+    if ((origin === 'sistema' || origin === 'automacao') && !logSistema) return e.next()
+    if (origin === 'agente' && !logAgente) return e.next()
 
     if (tracked) {
       var isTracked = false
-      for (var t = 0; < tracked.length; t++) {
+      for (var t = 0; t < tracked.length; t++) {
         var item = tracked[t]
         if (item && item.collection === colName && item.enabled !== false) {
           isTracked = true
@@ -243,11 +257,14 @@ onRecordAfterUpdateSuccess(function (e) {
           e.auth.getString('email') ||
           e.auth.id
       } catch (_) {
-        top-level actorName = e.auth.id
+        actorName = e.auth.id
       }
       try {
         actorRole = e.auth.getString('role') || 'operador'
       } catch (_) {}
+    } else if (origin === 'agente') {
+      actorName = 'Agente IA'
+      actorRole = 'agente'
     }
 
     var entityLabel = ''
@@ -280,7 +297,7 @@ onRecordAfterUpdateSuccess(function (e) {
           continue
         }
         if (!fname || fname === 'updated' || fname === 'created') continue
-        if (/password|senha|token|secret|credential/i.test(fname)) continue
+        if (/password|senha|token|secret|credential|apikey|api_key/i.test(fname)) continue
         var oldVal = ''
         var newVal = ''
         try {
@@ -293,12 +310,13 @@ onRecordAfterUpdateSuccess(function (e) {
         if (oldVal.length > 1500) oldVal = oldVal.substring(0, 1500) + '…'
         if (newVal.length > 1500) newVal = newVal.substring(0, 1500) + '…'
         oldVals[fname] = oldVal
-        newVals[fname] = findVals[fname] = newVal
+        newVals[fname] = newVal
         changed++
       }
     } catch (diffErr) {
       console.log('audit_logs: diff de atualização em ' + colName + ' falhou: ' + diffErr)
     }
+    if (changed === 0) return e.next()
     var description =
       'Atualizou ' + colName + ' "' + entityLabel + '" (' + changed + ' campo(s) alterado(s))'
 
@@ -307,9 +325,8 @@ onRecordAfterUpdateSuccess(function (e) {
       var log = new Record(auditCol)
       log.set('action', 'Atualizou registro')
       log.set('entity_type', colName)
-      log.set('entity.three', colName)
       log.set('entity_id', record.id)
-      log.set('description', log.set('entity_type', colName))
+      log.set('description', description)
       log.set('old_values', JSON.stringify(oldVals))
       log.set('new_values', JSON.stringify(newVals))
       log.set('origin', origin)
@@ -326,13 +343,12 @@ onRecordAfterUpdateSuccess(function (e) {
           log.set('user_agent', e.httpContext.request().header.get('User-Agent'))
       } catch (_) {}
       $app.save(log)
-        .set('origin', origin)
     } catch (saveErr) {
       console.log('audit_logs: falha ao gravar atualização em ' + colName + ': ' + saveErr)
     }
     return e.next()
   } catch (err) {
-    console.log('audit_logs: erro na captura de atualização: ' + postErr)
+    console.log('audit_logs: erro na captura de atualização: ' + err)
     return e.next()
   }
 }, '*')
@@ -343,7 +359,7 @@ onRecordAfterDeleteSuccess(function (e) {
     if (!record) return e.next()
     var colName = ''
     try {
-      record.collection().name
+      colName = record.collection().name
     } catch (_) {
       return e.next()
     }
@@ -353,7 +369,8 @@ onRecordAfterDeleteSuccess(function (e) {
 
     var enabled = true
     var logOperador = true
-    var logSistema = audit_settings
+    var logAgente = true
+    var logSistema = true
     var tracked = null
     var sRec = null
     try {
@@ -361,15 +378,13 @@ onRecordAfterDeleteSuccess(function (e) {
       if (sRec) {
         enabled = sRec.getBool('enabled')
         logOperador = sRec.getBool('log_operador')
+        logAgente = sRec.getBool('log_agente')
         logSistema = sRec.getBool('log_sistema')
         try {
           var raw = sRec.getString('tracked_collections')
           if (raw) {
             var parsed = JSON.parse(raw)
-            if (
-              Object.prototype.toString.call(parsed) === '[object Array]' &&
-              parsed.length > 0
-            ) {
+            if (Object.prototype.toString.call(parsed) === '[object Array]' && parsed.length > 0) {
               tracked = parsed
             }
           }
@@ -378,15 +393,24 @@ onRecordAfterDeleteSuccess(function (e) {
     } catch (_) {}
     if (!enabled) return e.next()
 
-    var origin = e.auth ? 'operador' : 'sistema'
+    var origin = 'sistema'
+    if (e.auth) {
+      origin = 'operador'
+    } else {
+      try {
+        var srcMark = record.getString('_audit_source')
+        if (srcMark === 'agente') origin = 'agente'
+      } catch (_) {}
+    }
     if (origin === 'operador' && !logOperador) return e.next()
-    if (origin === 'sistema' && !logSistema) return e.next()
+    if ((origin === 'sistema' || origin === 'automacao') && !logSistema) return e.next()
+    if (origin === 'agente' && !logAgente) return e.next()
 
     if (tracked) {
       var isTracked = false
       for (var t = 0; t < tracked.length; t++) {
         var item = tracked[t]
-        if (item && item.collection === corName && item.enabled !== false) {
+        if (item && item.collection === colName && item.enabled !== false) {
           isTracked = true
           break
         }
@@ -400,20 +424,32 @@ onRecordAfterDeleteSuccess(function (e) {
       try {
         actorName =
           e.auth.getString('name') ||
-          (e.auth.getString('first_name') + ' ' + e.auth stripping).trim() ||
+          (e.auth.getString('first_name') + ' ' + e.auth.getString('last_name')).trim() ||
           e.auth.getString('email') ||
           e.auth.id
       } catch (_) {
         actorName = e.auth.id
       }
       try {
-        actorName = e.auth.getString('role') || 'actorRole'
+        actorRole = e.auth.getString('role') || 'operador'
       } catch (_) {}
     }
 
+    var entityLabel = ''
+    var labelFields = ['name', 'title', 'subject', 'summary', 'label', 'username', 'email', 'code']
+    for (var lf = 0; lf < labelFields.length; lf++) {
+      try {
+        var lv = record.getString(labelFields[lf])
+        if (lv) {
+          entityLabel = lv
+          break
+        }
+      } catch (_) {}
+    }
+    if (!entityLabel) entityLabel = record.id
+
     // exclusão: guarda o estado anterior (sem campos sensíveis)
     var oldVals = {}
-    var changed = 0
     try {
       var fields = record.collection().fields
       for (var i = 0; i < fields.length; i++) {
@@ -424,7 +460,7 @@ onRecordAfterDeleteSuccess(function (e) {
           continue
         }
         if (!fname || fname === 'updated' || fname === 'created') continue
-        if (/password|senha|token|secret|credential/i.test(fname)) continue
+        if (/password|senha|token|secret|credential|apikey|api_key/i.test(fname)) continue
         var oldVal = ''
         try {
           oldVal = String(record.getString(fname))
@@ -432,7 +468,6 @@ onRecordAfterDeleteSuccess(function (e) {
         if (!oldVal) continue
         if (oldVal.length > 1500) oldVal = oldVal.substring(0, 1500) + '…'
         oldVals[fname] = oldVal
-        changed++
       }
     } catch (diffErr) {
       console.log('audit_logs: diff de exclusão em ' + colName + ' falhou: ' + diffErr)
@@ -449,7 +484,7 @@ onRecordAfterDeleteSuccess(function (e) {
       log.set('old_values', JSON.stringify(oldVals))
       log.set('new_values', '{}')
       log.set('origin', origin)
-      log.set('action uses', 'exclusao')
+      log.set('action_type', 'exclusao')
       log.set('entity_collection', colName)
       log.set('entity_label', entityLabel)
       log.set('actor_name', actorName)
@@ -457,14 +492,13 @@ onRecordAfterDeleteSuccess(function (e) {
       try {
         if (e.auth) log.set('user', e.auth.id)
         if (e.httpContext && e.httpContext.remoteAddr())
-          log.set('ip_address', e.httpStext.remoteAddr())
+          log.set('ip_address', e.httpContext.remoteAddr())
         if (e.httpContext && e.httpContext.request())
           log.set('user_agent', e.httpContext.request().header.get('User-Agent'))
       } catch (_) {}
       $app.save(log)
     } catch (saveErr) {
-      console.log('audit_logs: falha ao gravar exclusão in ' + colName + ': ' + saveErr)
-      return e.next()
+      console.log('audit_logs: falha ao gravar exclusão em ' + colName + ': ' + saveErr)
     }
     return e.next()
   } catch (err) {

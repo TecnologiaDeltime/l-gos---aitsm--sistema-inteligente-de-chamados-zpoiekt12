@@ -1065,6 +1065,14 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
           'Personalizar assunto, corpo e variáveis dinâmicas por tipo de alerta com preview ao vivo e layouts Lógos AITSM',
         path: '/settings?tab=email_alerts#templates',
       },
+      {
+        key: 'settings_audit_log',
+        label: 'Log de Auditoria',
+        description:
+          'Visualizar o log de tudo que acontece no sistema (operador, automação, agente ou sistema) e configurar o que é registrado e a retenção',
+        path: '/settings?tab=audit_log',
+        defaultGranted: false,
+      },
     ],
   },
 ]

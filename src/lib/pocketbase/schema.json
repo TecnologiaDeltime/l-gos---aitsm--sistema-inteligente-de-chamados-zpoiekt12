@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T22:36:45.067Z",
+  "generatedAt": "2026-12-02T23:13:48.181Z",
   "collections": [
     {
       "name": "users",
@@ -2404,7 +2404,7 @@
       "apiRules": {
         "list": "@request.auth.id != \"\" && (@request.auth.role = \"admin\" || @request.auth.role = \"auditor\")",
         "view": "@request.auth.id != \"\" && (@request.auth.role = \"admin\" || @request.auth.role = \"auditor\")",
-        "create": "@request.auth.id != \"\"",
+        "create": null,
         "update": null,
         "delete": null
       },
@@ -2516,7 +2516,14 @@
           "system": false
         }
       ],
-      "indexes": ["CREATE INDEX idx_audit_user ON audit_logs (user)"]
+      "indexes": [
+        "CREATE INDEX idx_audit_user ON audit_logs (user)",
+        "CREATE INDEX IF NOT EXISTS idx_audit_logs_origin ON audit_logs (origin)",
+        "CREATE INDEX IF NOT EXISTS idx_audit_logs_action_type ON audit_logs (action_type)",
+        "CREATE INDEX IF NOT EXISTS idx_audit_logs_entity_collection ON audit_logs (entity_collection)",
+        "CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs (created)",
+        "CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_name ON audit_logs (actor_name)"
+      ]
     },
     {
       "name": "knowledge_articles",

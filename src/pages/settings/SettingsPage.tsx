@@ -57,7 +57,9 @@ import {
   Activity,
   Sparkles,
   Send,
+  History,
 } from 'lucide-react'
+import AuditLogTab from '@/components/settings/AuditLogTab'
 import {
   getVoiceAlertsEnabled,
   setVoiceAlertsEnabled,
@@ -132,7 +134,9 @@ export default function SettingsPage() {
                                 ? 'operator_company'
                                 : searchParams.get('tab') === 'custom_fields'
                                   ? 'custom_fields'
-                                  : 'general'
+                                  : searchParams.get('tab') === 'audit_log'
+                                    ? 'audit_log'
+                                    : 'general'
   const [mainTab, setMainTab] = useState<
     | 'general'
     | 'portal'
@@ -151,6 +155,7 @@ export default function SettingsPage() {
     | 'project-deadlines'
     | 'operator_company'
     | 'custom_fields'
+    | 'audit_log'
   >(initialTab as any)
 
   const handleTabChange = (
@@ -171,7 +176,8 @@ export default function SettingsPage() {
       | 'prtg'
       | 'project-deadlines'
       | 'operator_company'
-      | 'custom_fields',
+      | 'custom_fields'
+      | 'audit_log',
   ) => {
     setMainTab(tab)
     setSearchParams(
@@ -207,7 +213,9 @@ export default function SettingsPage() {
                                     ? { tab: 'operator_company' }
                                     : tab === 'custom_fields'
                                       ? { tab: 'custom_fields' }
-                                      : {},
+                                      : tab === 'audit_log'
+                                        ? { tab: 'audit_log' }
+                                        : {},
     )
   }
 
@@ -246,6 +254,8 @@ export default function SettingsPage() {
       setMainTab('operator_company')
     } else if (tabFromUrl === 'custom_fields' && mainTab !== 'custom_fields') {
       setMainTab('custom_fields')
+    } else if (tabFromUrl === 'audit_log' && mainTab !== 'audit_log') {
+      setMainTab('audit_log')
     }
   }, [searchParams])
 
@@ -856,6 +866,23 @@ export default function SettingsPage() {
             </Button>
           )}
 
+          {permissions.canAccessItem('settings', 'settings_audit_log') && (
+            <Button
+              type="button"
+              size="sm"
+              variant={mainTab === 'audit_log' ? 'default' : 'ghost'}
+              onClick={() => handleTabChange('audit_log')}
+              className={`h-8 text-xs font-semibold rounded-lg transition-all ${
+                mainTab === 'audit_log'
+                  ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/30'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <History className="h-3.5 w-3.5 mr-1.5 text-indigo-400" />
+              Log de Auditoria
+            </Button>
+          )}
+
           {permissions.canManageProfiles && (
             <Button
               type="button"
@@ -880,6 +907,11 @@ export default function SettingsPage() {
         <div className="space-y-6">
           <ProfilesPage embeddedTab />
         </div>
+      )}
+
+      {/* SEÇÃO LOG DE AUDITORIA (somente com permissão settings_audit_log) */}
+      {mainTab === 'audit_log' && permissions.canAccessItem('settings', 'settings_audit_log') && (
+        <AuditLogTab />
       )}
 
       {/* SEÇÃO PORTAL DO CLIENTE */}
