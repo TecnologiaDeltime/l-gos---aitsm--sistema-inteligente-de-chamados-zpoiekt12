@@ -199,9 +199,6 @@ export default function PortalLogin() {
                 disabled={isLoading}
                 autoComplete="current-password"
               />
-              <p className="text-[11px] text-muted-foreground pt-0.5">
-                Senha inicial padrão para novos cadastros: <code>Cliente@123</code>.
-              </p>
             </div>
           </CardContent>
 
