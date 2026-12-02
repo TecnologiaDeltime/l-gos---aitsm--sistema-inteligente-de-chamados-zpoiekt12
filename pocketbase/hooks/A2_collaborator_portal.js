@@ -527,3 +527,207 @@ routerAdd('POST', '/backend/v1/collaborator/surveys', (e) => {
 
   return e.json(201, { success: true, id: rec.id })
 })
+
+// ----------------------------------------------------------------------------
+// v0.0.604 — Credenciais de primeiro acesso do Portal do Colaborador:
+// a senha aleatória é gerada no BACKEND e o e-mail com o link do portal é
+// enviado 100% INLINE (padrão client_portal_access.js). Falha de envio NÃO
+// aborta a criação/alteração do acesso. Tudo inline: nenhum helper global
+// (requisito do runtime Goja deste motor).
+// ----------------------------------------------------------------------------
+
+// Antes de criar: se nenhuma senha foi informada, gera uma aleatória forte.
+onRecordCreate((e) => {
+  var rec = e.record
+  var pwd = String(rec.getString('password') || '')
+  if (pwd === '') {
+    rec.set('password', $security.randomString(12))
+  }
+  e.next()
+}, 'portal_collaborators')
+
+// Antes de atualizar: senha enviada vazia (= reset pedido pelo admin) vira
+// senha aleatória gerada no backend. Edições comuns não tocam na senha.
+onRecordUpdate((e) => {
+  var rec = e.record
+  var pwd = String(rec.getString('password') || '')
+  if (pwd === '') {
+    rec.set('password', $security.randomString(12))
+  }
+  e.next()
+}, 'portal_collaborators')
+
+// Após criar: envia o e-mail de primeiro acesso com link + login + senha.
+onRecordAfterCreateSuccess((e) => {
+  var rec = e.record
+  var toEmail = String(rec.getString('email') || '')
+    .trim()
+    .toLowerCase()
+  var pwd = String(rec.getString('password') || '')
+  if (toEmail.indexOf('@') > 0 && pwd !== '') {
+    try {
+      var senderAddress = 'noreply@mail.goskip.dev'
+      try {
+        var s = $app.settings()
+        if (s && s.meta && s.meta.senderAddress) {
+          senderAddress = s.meta.senderAddress
+        }
+      } catch (_) {}
+
+      var portalUrl = 'https://logos-itsm.deltime.com.br/portal/colaborador'
+      var safeName = String(rec.getString('name') || 'Colaborador')
+      var subject = 'Lógos AITSM — Acesso ao Portal do Colaborador'
+      var html =
+        '<div style="font-family: Segoe UI, Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #1e293b; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">' +
+        '<h2 style="color: #0f172a; margin: 0 0 4px; font-size: 20px;">Bem-vindo ao Lógos AITSM</h2>' +
+        '<p style="color: #64748b; margin: 0 0 20px; font-size: 14px;">Suas credenciais de primeiro acesso ao Portal do Colaborador foram criadas.</p>' +
+        '<p style="font-size: 14px;">Olá <strong>' +
+        safeName +
+        '</strong>,</p>' +
+        '<div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 16px; margin: 16px 0;">' +
+        '<p style="margin: 0 0 8px; font-size: 14px;"><strong>Link do portal:</strong> <a href="' +
+        portalUrl +
+        '">' +
+        portalUrl +
+        '</a></p>' +
+        '<p style="margin: 0 0 8px; font-size: 14px;"><strong>Login (e-mail):</strong> ' +
+        toEmail +
+        '</p>' +
+        '<p style="margin: 0; font-size: 14px;"><strong>Senha de primeiro acesso:</strong> <code style="background: #e2e8f0; padding: 2px 6px; border-radius: 4px; font-weight: bold; color: #0284c7;">' +
+        pwd +
+        '</code></p>' +
+        '</div>' +
+        '<div style="background: #eff6ff; border-left: 4px solid #3b82f6; padding: 12px 16px; margin: 16px 0;">' +
+        '<p style="margin: 0; font-size: 13px; color: #1e40af;">Por segurança, troque esta senha no seu primeiro acesso.</p>' +
+        '</div>' +
+        '<p style="font-size: 12px; color: #94a3b8; margin: 20px 0 0;">Este é um e-mail automático do Lógos AITSM. Não responda.</p>' +
+        '</div>'
+      var textBody =
+        'Olá ' +
+        safeName +
+        ',\n\n' +
+        'Suas credenciais de primeiro acesso ao Portal do Colaborador:\n\n' +
+        'Link do portal: ' +
+        portalUrl +
+        '\n' +
+        'Login (e-mail): ' +
+        toEmail +
+        '\n' +
+        'Senha de primeiro acesso: ' +
+        pwd +
+        '\n\n' +
+        'Por segurança, troque esta senha no seu primeiro acesso.\n\n' +
+        '— Lógos AITSM (e-mail automático, não responda)'
+
+      var message = new MailerMessage({
+        from: { address: senderAddress, name: 'Lógos AITSM' },
+        to: [{ address: toEmail }],
+        subject: subject,
+        html: html,
+        text: textBody,
+      })
+      $app.newMailClient().send(message)
+    } catch (mailErr) {
+      $app
+        .logger()
+        .warn(
+          'A2_collaborator_portal: falha ao enviar e-mail de primeiro acesso',
+          'to',
+          toEmail,
+          'err',
+          mailErr.message,
+        )
+    }
+  }
+  return e.next()
+}, 'portal_collaborators')
+
+// Após atualizar: se a senha mudou (reset pedido pelo admin), envia a nova
+// senha por e-mail com o link do portal.
+onRecordAfterUpdateSuccess((e) => {
+  var rec = e.record
+  var toEmail = String(rec.getString('email') || '')
+    .trim()
+    .toLowerCase()
+  var pwd = String(rec.getString('password') || '')
+  var oldPwd = ''
+  try {
+    oldPwd = String(rec.original().getString('password') || '')
+  } catch (_) {}
+  if (toEmail.indexOf('@') > 0 && pwd !== '' && pwd !== oldPwd) {
+    try {
+      var senderAddress2 = 'noreply@mail.goskip.dev'
+      try {
+        var s2 = $app.settings()
+        if (s2 && s2.meta && s2.meta.senderAddress) {
+          senderAddress2 = s2.meta.senderAddress
+        }
+      } catch (_) {}
+
+      var portalUrl2 = 'https://logos-itsm.deltime.com.br/portal/colaborador'
+      var safeName2 = String(rec.getString('name') || 'Colaborador')
+      var subject2 = 'Lógos AITSM — Redefinição de senha do Portal do Colaborador'
+      var html2 =
+        '<div style="font-family: Segoe UI, Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #1e293b; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">' +
+        '<h2 style="color: #0f172a; margin: 0 0 4px; font-size: 20px;">Senha redefinida</h2>' +
+        '<p style="color: #64748b; margin: 0 0 20px; font-size: 14px;">A senha de acesso ao Portal do Colaborador foi redefinida.</p>' +
+        '<p style="font-size: 14px;">Olá <strong>' +
+        safeName2 +
+        '</strong>,</p>' +
+        '<div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 16px; margin: 16px 0;">' +
+        '<p style="margin: 0 0 8px; font-size: 14px;"><strong>Link do portal:</strong> <a href="' +
+        portalUrl2 +
+        '">' +
+        portalUrl2 +
+        '</a></p>' +
+        '<p style="margin: 0 0 8px; font-size: 14px;"><strong>Login (e-mail):</strong> ' +
+        toEmail +
+        '</p>' +
+        '<p style="margin: 0; font-size: 14px;"><strong>Nova senha:</strong> <code style="background: #e2e8f0; padding: 2px 6px; border-radius: 4px; font-weight: bold; color: #0284c7;">' +
+        pwd +
+        '</code></p>' +
+        '</div>' +
+        '<div style="background: #eff6ff; border-left: 4px solid #3b82f6; padding: 12px 16px; margin: 16px 0;">' +
+        '<p style="margin: 0; font-size: 13px; color: #1e40af;">Por segurança, troque esta senha no próximo acesso.</p>' +
+        '</div>' +
+        '<p style="font-size: 12px; color: #94a3b8; margin: 20px 0 0;">Este é um e-mail automático do Lógos AITSM. Não responda.</p>' +
+        '</div>'
+      var textBody2 =
+        'Olá ' +
+        safeName2 +
+        ',\n\n' +
+        'A senha de acesso ao Portal do Colaborador foi redefinida:\n\n' +
+        'Link do portal: ' +
+        portalUrl2 +
+        '\n' +
+        'Login (e-mail): ' +
+        toEmail +
+        '\n' +
+        'Nova senha: ' +
+        pwd +
+        '\n\n' +
+        'Por segurança, troque esta senha no próximo acesso.\n\n' +
+        '— Lógos AITSM (e-mail automático, não responda)'
+
+      var message2 = new MailerMessage({
+        from: { address: senderAddress2, name: 'Lógos AITSM' },
+        to: [{ address: toEmail }],
+        subject: subject2,
+        html: html2,
+        text: textBody2,
+      })
+      $app.newMailClient().send(message2)
+    } catch (mailErr2) {
+      $app
+        .logger()
+        .warn(
+          'A2_collaborator_portal: falha ao enviar e-mail de redefinição',
+          'to',
+          toEmail,
+          'err',
+          mailErr2.message,
+        )
+    }
+  }
+  return e.next()
+}, 'portal_collaborators')
