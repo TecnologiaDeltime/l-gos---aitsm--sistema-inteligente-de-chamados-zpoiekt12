@@ -50,7 +50,7 @@ onRecordAfterCreateSuccess((e) => {
         var usersCol = $app.findCollectionByNameOrId('users')
         var newUser = new Record(usersCol)
         newUser.set('email', companyEmail)
-        newUser.setPassword('Cliente@123')
+        newUser.setPassword($security.randomString(12))
         newUser.set('name', companyName + ' (Gestor)')
         newUser.set('role', 'cliente_gestor')
         newUser.set('company', companyId)
@@ -210,7 +210,7 @@ routerAdd('POST', '/backend/v1/portal/generate-user', (c) => {
   var email = (data.email || '').trim().toLowerCase()
   var name = (data.name || '').trim()
   var userRole = data.role === 'cliente_gestor' ? 'cliente_gestor' : 'cliente_solicitante'
-  var initialPassword = data.password || 'Cliente@123'
+  var initialPassword = $security.randomString(12)
 
   if (!companyId) {
     return c.json(400, { error: 'companyId é obrigatório' })
@@ -262,7 +262,7 @@ routerAdd('POST', '/backend/v1/portal/generate-user', (c) => {
 
     return c.json(200, {
       success: true,
-      message: 'Acesso criado com sucesso! Senha inicial: ' + initialPassword,
+      message: 'Acesso criado com sucesso! A senha de primeiro acesso foi enviada por e-mail.',
       user: { id: newUser.id, email: email, role: userRole },
     })
   } catch (err) {
