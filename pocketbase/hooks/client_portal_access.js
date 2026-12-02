@@ -382,6 +382,17 @@ routerAdd('POST', '/backend/v1/portal/reset-password', (c) => {
 
   try {
     var usr = $app.findRecordById('users', userId)
+
+    // v0.0.610 — endurecimento: o reenvio de credenciais do Portal do Ponto
+    // Focal só vale para papéis do portal (a aba exibe apenas esses). Nunca
+    // permitir redefinir senha de admin/gestor/operador por esta rota.
+    var targetRole = usr.getString('role') || ''
+    if (targetRole !== 'cliente_gestor' && targetRole !== 'cliente_solicitante') {
+      return c.json(403, {
+        error: 'Esta rota só redefine senhas de usuários do Portal do Cliente.',
+      })
+    }
+
     usr.setPassword(newPassword)
     $app.save(usr)
 
