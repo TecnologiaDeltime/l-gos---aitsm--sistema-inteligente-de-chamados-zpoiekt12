@@ -86,6 +86,26 @@ export const resetPortalCollaboratorPassword = async (
   }
 }
 
+// Reenvio de credenciais (v0.0.608): envia a senha como string vazia — o hook
+// de backend (A2_collaborator_portal) detecta senha vazia, gera uma nova senha
+// aleatória e envia o e-mail com login + senha + link do portal. A senha nunca
+// trafega do frontend nem volta na resposta.
+export const resendPortalCollaboratorCredentials = async (id: string, userId?: string) => {
+  const rec = await pb.collection('portal_collaborators').update<PortalCollaboratorRecord>(id, {
+    password: '',
+  })
+  if (userId) {
+    await createCompanyAuditLog({
+      user: userId,
+      action: 'resent collaborator portal credentials',
+      entity_type: 'portal_collaborators',
+      entity_id: id,
+      description: 'Credenciais do Portal do Colaborador reenviadas por e-mail (nova senha gerada)',
+    })
+  }
+  return rec
+}
+
 // ---------------------------------------------------------------------------
 // Bloco de permissões: catálogo clients / item clients_collaborator_portal
 // ---------------------------------------------------------------------------

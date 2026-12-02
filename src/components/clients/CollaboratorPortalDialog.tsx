@@ -15,10 +15,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { useToast } from '@/hooks/use-toast'
-import { Loader2, Mail } from 'lucide-react'
+import { useAuth } from '@/hooks/use-auth'
+import { Loader2, Mail, Send } from 'lucide-react'
 import {
   createPortalCollaborator,
   updatePortalCollaborator,
+  resendPortalCollaboratorCredentials,
   type PortalCollaboratorRecord,
 } from '@/services/portal-collaborators-admin'
 
@@ -45,7 +47,9 @@ export function CollaboratorPortalDialog({
   onSaved,
 }: Props) {
   const { toast } = useToast()
+  const { user } = useAuth()
   const [saving, setSaving] = useState(false)
+  const [resending, setResending] = useState(false)
   const isEdit = Boolean(collaborator)
 
   const {
@@ -106,6 +110,36 @@ export function CollaboratorPortalDialog({
     }
   }
 
+  const handleResendCredentials = async () => {
+    if (!collaborator) return
+    if (
+      !confirm(
+        `Reenviar credenciais de acesso para ${collaborator.name || collaborator.email}?\n\nSerá gerada uma NOVA senha aleatória e enviada por e-mail — a senha anterior deixará de funcionar.`,
+      )
+    ) {
+      return
+    }
+    setResending(true)
+    try {
+      // O backend (A2_collaborator_portal) gera a nova senha e envia o e-mail
+      // no próprio salvamento; a resposta não informa status de envio.
+      await resendPortalCollaboratorCredentials(collaborator.id, user?.id)
+      toast({
+        title: 'Credenciais reenviadas',
+        description: `Novo e-mail com login e senha enviado para ${collaborator.email}.`,
+      })
+      await onSaved?.()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao reenviar credenciais',
+        description: err?.response?.message || err?.message || 'Falha ao reenviar credenciais.',
+        variant: 'destructive',
+      })
+    } finally {
+      setResending(false)
+    }
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
@@ -156,6 +190,22 @@ export function CollaboratorPortalDialog({
             />
           </div>
           <DialogFooter>
+            {isEdit && (
+              <Button
+                type="button"
+                variant="outline"
+                className="mr-auto text-sky-700 border-sky-300 hover:bg-sky-50 dark:text-sky-300 dark:border-sky-800 dark:hover:bg-sky-950/40"
+                disabled={resending || saving}
+                onClick={handleResendCredentials}
+              >
+                {resending ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <Send className="mr-2 h-4 w-4" />
+                )}
+                Reenviar credenciais
+              </Button>
+            )}
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancelar
             </Button>

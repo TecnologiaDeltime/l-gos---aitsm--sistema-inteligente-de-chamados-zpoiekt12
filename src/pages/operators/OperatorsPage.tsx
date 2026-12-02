@@ -20,6 +20,7 @@ import {
   Lock as LockIcon,
   Smartphone,
   MapPin,
+  Send,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -132,6 +133,9 @@ export default function OperatorsPage() {
     email_error?: string | null
   } | null>(null)
   const [isResetting, setIsResetting] = useState(false)
+
+  // Reenvio de credenciais de primeiro acesso (nova senha + e-mail)
+  const [resendingId, setResendingId] = useState<string | null>(null)
 
   // Desbloqueio e Reset de 2FA
   const [unlockingId, setUnlockingId] = useState<string | null>(null)
@@ -482,6 +486,45 @@ export default function OperatorsPage() {
       // nota: a nova senha NUNCA retorna da chamada — o backend gera e envia por e-mail.
     } finally {
       setIsResetting(false)
+    }
+  }
+
+  const handleResendCredentials = async (op: OperatorItem) => {
+    if (
+      !confirm(
+        `Reenviar credenciais de primeiro acesso para ${op.name || op.email}?\n\nSerá gerada uma NOVA senha aleatória e enviada por e-mail — a senha anterior deixará de funcionar.`,
+      )
+    ) {
+      return
+    }
+    try {
+      setResendingId(op.id)
+      // Mesma rota do reset: o backend gera a nova senha e envia o e-mail
+      // com login + senha + link do portal. A senha nunca volta na resposta.
+      const res = await resetOperatorPassword(op.id)
+      if (res.email_sent) {
+        toast({
+          title: 'Credenciais reenviadas',
+          description: `Novo e-mail com login e senha enviado para ${op.email}.`,
+        })
+      } else {
+        toast({
+          title: 'Senha redefinida, mas e-mail não enviado',
+          description: `A nova senha foi gerada, porém o e-mail não pôde ser enviado (${
+            res.email_error || 'falha no servidor de e-mail'
+          }).`,
+          variant: 'destructive',
+        })
+      }
+      await loadData()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao reenviar credenciais',
+        description: getErrorMessage(err),
+        variant: 'destructive',
+      })
+    } finally {
+      setResendingId(null)
     }
   }
 
@@ -870,7 +913,7 @@ export default function OperatorsPage() {
                               </Button>
                             )}
 
-                          {canManage && (
+                         {canManage && (
                             <Button
                               variant="ghost"
                               size="sm"
@@ -880,6 +923,19 @@ export default function OperatorsPage() {
                               onClick={() => handleResetPassword(op)}
                             >
                               <KeyRound className="h-4 w-4" />
+                            </Button>
+                          )}
+
+                          {canManage && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-8 w-8 p-0 text-sky-600 hover:text-sky-700 hover:bg-sky-50 dark:hover:bg-sky-950/50"
+                              title="Reenviar credenciais por e-mail (gera nova senha)"
+                              disabled={resendingId === op.id}
+                              onClick={() => handleResendCredentials(op)}
+                            >
+                              <Send className="h-4 w-4" />
                             </Button>
                           )}
 
@@ -1057,6 +1113,19 @@ export default function OperatorsPage() {
                       >
                         <KeyRound className="h-3.5 w-3.5 mr-1" />
                         Resetar Senha
+                      </Button>
+                    )}
+
+                    {canManage && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="text-xs h-8 text-sky-700 border-sky-300 hover:bg-sky-50"
+                        disabled={resendingId === op.id}
+                        onClick={() => handleResendCredentials(op)}
+                      >
+                        <Send className="h-3.5 w-3.5 mr-1" />
+                        Reenviar credenciais
                       </Button>
                     )}
 
