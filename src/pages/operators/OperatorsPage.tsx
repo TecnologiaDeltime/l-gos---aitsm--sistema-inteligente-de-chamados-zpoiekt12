@@ -913,7 +913,7 @@ export default function OperatorsPage() {
                               </Button>
                             )}
 
-                         {canManage && (
+                          {canManage && (
                             <Button
                               variant="ghost"
                               size="sm"

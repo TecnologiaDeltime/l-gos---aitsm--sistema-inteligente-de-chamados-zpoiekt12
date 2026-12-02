@@ -372,7 +372,9 @@ routerAdd('POST', '/backend/v1/portal/reset-password', (c) => {
   var info = c.requestInfo()
   var data = info.body || {}
   var userId = data.userId
-  var newPassword = (data.newPassword || '').trim() || $security.randomString(12)
+  // v0.0.609 — a senha nova é gerada SEMPRE no backend (reenvio de
+  // credenciais): o body NUNCA define a senha e a resposta NUNCA a devolve.
+  var newPassword = $security.randomString(12)
 
   if (!userId) {
     return c.json(400, { error: 'userId é obrigatório' })

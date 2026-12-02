@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react'
 import {
   Shield,
-  KeyRound,
   UserPlus,
   RefreshCw,
   Search,
@@ -11,6 +10,8 @@ import {
   AlertCircle,
   ExternalLink,
   Copy,
+  Send,
+  Loader2,
 } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -35,7 +36,7 @@ import { useToast } from '@/hooks/use-toast'
 import {
   getClientPortalAccessManagement,
   generatePortalUser,
-  resetPortalUserPassword,
+  resendPortalUserCredentials,
   ClientPortalAccessItem,
 } from '@/services/client-portal'
 
@@ -53,14 +54,9 @@ export default function ClientPortalSettingsTab() {
   const [userRole, setUserRole] = useState<'cliente_gestor' | 'cliente_solicitante'>(
     'cliente_gestor',
   )
-  const [initialPassword, setInitialPassword] = useState('Cliente@123')
   const [submitting, setSubmitting] = useState(false)
-
-  // Modal para resetar senha
-  const [resetModalOpen, setResetModalOpen] = useState(false)
-  const [resetUserId, setResetUserId] = useState('')
-  const [resetUserName, setResetUserName] = useState('')
-  const [newPassword, setNewPassword] = useState('Cliente@123')
+  // Reenvio de credenciais (gera senha nova no backend e envia por e-mail)
+  const [resendingId, setResendingId] = useState<string | null>(null)
 
   const loadData = async () => {
     try {
@@ -101,7 +97,6 @@ export default function ClientPortalSettingsTab() {
       setUserEmail(client.company.email || '')
     }
     setUserRole('cliente_gestor')
-    setInitialPassword('Cliente@123')
     setCreateModalOpen(true)
   }
 
@@ -110,16 +105,21 @@ export default function ClientPortalSettingsTab() {
     if (!selectedClient) return
     try {
       setSubmitting(true)
+      // v0.0.609 — a senha NÃO é definida no frontend: o backend gera a senha
+      // aleatória e envia o e-mail de primeiro acesso (login + senha + link).
       const res = await generatePortalUser({
         companyId: selectedClient.company.id,
         name: userName,
         email: userEmail,
         role: userRole,
-        password: initialPassword,
       })
       toast({
-        title: 'Acesso provisionado com sucesso!',
+        title:
+          res.email_sent === false
+            ? 'Acesso provisionado, mas e-mail não enviado'
+            : 'Acesso provisionado com sucesso!',
         description: res.message,
+        variant: res.email_sent === false ? 'destructive' : 'default',
       })
       setCreateModalOpen(false)
       loadData()
@@ -134,25 +134,29 @@ export default function ClientPortalSettingsTab() {
     }
   }
 
-  const handleResetPassword = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!resetUserId) return
+  // v0.0.609 — reenvio de credenciais do ponto focal: SEM senha no frontend.
+  // O backend gera a nova senha, atualiza o registro e envia o e-mail inline.
+  const handleResendCredentials = async (usr: { id: string; name: string }) => {
     try {
-      setSubmitting(true)
-      const res = await resetPortalUserPassword(resetUserId, newPassword)
+      setResendingId(usr.id)
+      const res = await resendPortalUserCredentials(usr.id)
       toast({
-        title: 'Senha redefinida com sucesso!',
-        description: res.message,
+        title:
+          res.email_sent === false
+            ? 'Credenciais reenviadas, mas e-mail não enviado'
+            : 'Credenciais enviadas por e-mail',
+        description: res.message || `Novas credenciais enviadas para o e-mail de ${usr.name}.`,
+        variant: res.email_sent === false ? 'destructive' : 'default',
       })
-      setResetModalOpen(false)
+      loadData()
     } catch (err: any) {
       toast({
-        title: 'Erro ao redefinir senha',
-        description: err?.message || 'Falha ao redefinir senha.',
+        title: 'Erro ao reenviar credenciais',
+        description: err?.message || 'Falha ao reenviar credenciais.',
         variant: 'destructive',
       })
     } finally {
-      setSubmitting(false)
+      setResendingId(null)
     }
   }
 
@@ -205,9 +209,10 @@ export default function ClientPortalSettingsTab() {
               <p className="font-semibold text-sm">Regra de Provisionamento Imediato</p>
               <p>
                 Todo cliente cadastrado em <strong>Empresas/Clientes</strong> recebe imediatamente
-                um usuário gestor do portal com a senha padrão <code>Cliente@123</code>. Aqui você
-                visualiza todos os acessos gerados, cria usuários adicionais para solicitantes ou
-                pontos focais, e redefine senhas de forma segura.
+                um usuário gestor do portal. Aqui você visualiza todos os acessos gerados, cria
+                usuários adicionais para solicitantes ou pontos focais e reenvia credenciais — a
+                senha é gerada automaticamente pelo sistema e enviada por e-mail, nunca exibida em
+                tela.
               </p>
             </div>
           </div>
@@ -347,16 +352,17 @@ export default function ClientPortalSettingsTab() {
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  className="h-7 text-[11px] px-2 gap-1 text-amber-600 hover:text-amber-700"
-                                  onClick={() => {
-                                    setResetUserId(usr.id)
-                                    setResetUserName(usr.name)
-                                    setNewPassword('Cliente@123')
-                                    setResetModalOpen(true)
-                                  }}
+                                  className="h-7 text-[11px] px-2 gap-1 text-sky-600 hover:text-sky-700"
+                                  title="Reenviar credenciais por e-mail (gera nova senha)"
+                                  disabled={resendingId === usr.id}
+                                  onClick={() => handleResendCredentials(usr)}
                                 >
-                                  <KeyRound className="h-3 w-3" />
-                                  Resetar Senha
+                                  {resendingId === usr.id ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Send className="h-3 w-3" />
+                                  )}
+                                  Reenviar credenciais
                                 </Button>
                               </div>
                             </div>
@@ -441,17 +447,9 @@ export default function ClientPortalSettingsTab() {
               </Select>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold">Senha Inicial de Acesso</label>
-              <Input
-                required
-                value={initialPassword}
-                onChange={(e) => setInitialPassword(e.target.value)}
-                placeholder="Cliente@123"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Padrão recomendado: <code>Cliente@123</code>.
-              </p>
+            <div className="rounded-lg bg-sky-500/10 border border-sky-500/30 p-3 text-xs text-sky-900 dark:text-sky-200">
+              Uma senha aleatória será gerada pelo sistema e enviada por e-mail junto com o link de
+              acesso ao portal. A senha não é exibida em tela.
             </div>
 
             <DialogFooter>
@@ -464,41 +462,6 @@ export default function ClientPortalSettingsTab() {
                 className="bg-amber-600 hover:bg-amber-700 text-white"
               >
                 {submitting ? 'Salvando...' : 'Liberar Acesso Imediato'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Modal Resetar Senha */}
-      <Dialog open={resetModalOpen} onOpenChange={setResetModalOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Redefinir Senha do Portal</DialogTitle>
-            <DialogDescription>
-              Defina a nova senha de acesso para o usuário <strong>{resetUserName}</strong>.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleResetPassword} className="space-y-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold">Nova Senha</label>
-              <Input
-                required
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Cliente@123"
-              />
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setResetModalOpen(false)}>
-                Cancelar
-              </Button>
-              <Button
-                type="submit"
-                disabled={submitting}
-                className="bg-amber-600 hover:bg-amber-700 text-white"
-              >
-                {submitting ? 'Salvando...' : 'Salvar Nova Senha'}
               </Button>
             </DialogFooter>
           </form>

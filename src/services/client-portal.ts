@@ -537,27 +537,40 @@ export async function getClientPortalAccessManagement(): Promise<ClientPortalAcc
   return resp.clients || []
 }
 
+// v0.0.609 — a senha NUNCA é definida no frontend: o backend gera a senha
+// aleatória e envia o e-mail de primeiro acesso (login + senha + link do
+// portal). A resposta traz email_sent/email_error, nunca a senha.
 export async function generatePortalUser(data: {
   companyId: string
   email?: string
   name?: string
   role?: 'cliente_gestor' | 'cliente_solicitante'
-  password?: string
 }) {
-  return pb.send<{ success: boolean; message: string; user?: any }>(
-    '/backend/v1/portal/generate-user',
-    {
-      method: 'POST',
-      body: JSON.stringify(data),
-      headers: { 'Content-Type': 'application/json' },
-    },
-  )
+  return pb.send<{
+    success: boolean
+    message: string
+    user?: any
+    email_sent: boolean
+    email_error?: string | null
+  }>('/backend/v1/portal/generate-user', {
+    method: 'POST',
+    body: JSON.stringify(data),
+    headers: { 'Content-Type': 'application/json' },
+  })
 }
 
-export async function resetPortalUserPassword(userId: string, newPassword?: string) {
-  return pb.send<{ success: boolean; message: string }>('/backend/v1/portal/reset-password', {
+// Reenvio de credenciais do Portal do Ponto Focal: chamada SEM senha — o
+// backend (client_portal_access.js) gera uma nova senha aleatória, atualiza o
+// registro e envia o e-mail com login + senha nova + link do portal.
+export async function resendPortalUserCredentials(userId: string) {
+  return pb.send<{
+    success: boolean
+    message: string
+    email_sent: boolean
+    email_error?: string | null
+  }>('/backend/v1/portal/reset-password', {
     method: 'POST',
-    body: JSON.stringify({ userId, newPassword: newPassword || 'Cliente@123' }),
+    body: JSON.stringify({ userId }),
     headers: { 'Content-Type': 'application/json' },
   })
 }
