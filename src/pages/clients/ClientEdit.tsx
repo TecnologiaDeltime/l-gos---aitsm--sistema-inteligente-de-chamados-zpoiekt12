@@ -30,6 +30,7 @@ import { FocalPointReadOnlySection } from '@/components/clients/FocalPointReadOn
 import { CollaboratorPortalSection } from '@/components/clients/CollaboratorPortalSection'
 import { EmailDomainSection } from '@/components/clients/EmailDomainSection'
 import { ClientConsumptionSection } from '@/components/clients/ClientConsumptionSection'
+import { PortalAccessUrlsSection } from '@/components/clients/PortalAccessUrlsSection'
 
 const EMPTY_FORM = {
   code: '',
@@ -529,6 +530,7 @@ export default function ClientEdit() {
       <FocalPointReadOnlySection clientId={id} />
       <CollaboratorPortalSection clientId={id} />
       <EmailDomainSection clientId={id} />
+      <PortalAccessUrlsSection />
       <ClientConsumptionSection
         companyId={id}
         companyName={original?.trade_name}
