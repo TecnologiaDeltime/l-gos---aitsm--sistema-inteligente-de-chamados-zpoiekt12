@@ -2,7 +2,7 @@ import pb from '@/lib/pocketbase/client'
 
 export type SystemThemeVariant = 'amber_alert' | 'amber_light'
 
-export type LogoContext = 'menu' | 'topbar' | 'login'
+export type LogoContext = 'menu' | 'topbar' | 'login' | 'portal_colab' | 'portal_focal'
 
 export interface DesignSettings {
   id?: string
@@ -33,6 +33,15 @@ export interface DesignSettings {
   login_logo_url?: string
   login_logo_light_url?: string
   login_logo_dark_url?: string
+  // Logotipos por portal (colaborador, ponto focal) × tema (claro, escuro)
+  portal_colab_logo_light?: string
+  portal_colab_logo_dark?: string
+  portal_focal_logo_light?: string
+  portal_focal_logo_dark?: string
+  portal_colab_logo_light_url?: string
+  portal_colab_logo_dark_url?: string
+  portal_focal_logo_light_url?: string
+  portal_focal_logo_dark_url?: string
   created?: string
   updated?: string
 }
@@ -41,6 +50,8 @@ const CONTEXT_THEME_FILE_FIELDS: Record<LogoContext, { light: string; dark: stri
   menu: { light: 'menu_logo_light', dark: 'menu_logo_dark' },
   topbar: { light: 'topbar_logo_light', dark: 'topbar_logo_dark' },
   login: { light: 'login_logo_light', dark: 'login_logo_dark' },
+  portal_colab: { light: 'portal_colab_logo_light', dark: 'portal_colab_logo_dark' },
+  portal_focal: { light: 'portal_focal_logo_light', dark: 'portal_focal_logo_dark' },
 }
 
 export const OFFICIAL_THEME = {
@@ -152,6 +163,14 @@ export const DEFAULT_DESIGN_SETTINGS: DesignSettings = {
   login_logo_url: '',
   login_logo_light_url: '',
   login_logo_dark_url: '',
+  portal_colab_logo_light: '',
+  portal_colab_logo_dark: '',
+  portal_focal_logo_light: '',
+  portal_focal_logo_dark: '',
+  portal_colab_logo_light_url: '',
+  portal_colab_logo_dark_url: '',
+  portal_focal_logo_light_url: '',
+  portal_focal_logo_dark_url: '',
 }
 
 /**

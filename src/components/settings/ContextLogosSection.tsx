@@ -12,7 +12,18 @@ import {
   validateLogoFile,
   type LogoContext,
 } from '@/services/design-settings'
-import { Loader2, Upload, Trash2, PanelLeft, PanelTop, LogIn, Moon, Sun } from 'lucide-react'
+import {
+  Loader2,
+  Upload,
+  Trash2,
+  PanelLeft,
+  PanelTop,
+  LogIn,
+  Moon,
+  Sun,
+  Users,
+  Building2,
+} from 'lucide-react'
 
 const CONTEXTS: Array<{
   id: LogoContext
@@ -37,6 +48,18 @@ const CONTEXTS: Array<{
     label: 'Login do sistema',
     description: 'Logo exibido na tela de entrada de operadores.',
     Icon: LogIn,
+  },
+  {
+    id: 'portal_colab',
+    label: 'Portal do Colaborador',
+    description: 'Logo exibido na tela de login do Portal do Colaborador (/portal/colaborador).',
+    Icon: Users,
+  },
+  {
+    id: 'portal_focal',
+    label: 'Portal do Ponto Focal',
+    description: 'Logo exibido na tela de login do Portal do Ponto Focal (/cliente).',
+    Icon: Building2,
   },
 ]
 
@@ -244,7 +267,7 @@ export function ContextLogosSection() {
       </CardHeader>
 
       <CardContent className="p-6">
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 xl:grid-cols-5 gap-6">
           {CONTEXTS.map(({ id, label, description, Icon }) => (
             <div
               key={id}

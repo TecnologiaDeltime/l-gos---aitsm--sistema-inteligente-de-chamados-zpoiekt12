@@ -15,7 +15,9 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Loader2, ShieldAlert, ArrowRight, UserRound, KeyRound } from 'lucide-react'
 import { useCollaboratorAuth } from '@/services/collaborator-portal'
 import { readImpersonation } from '@/services/collaborator-impersonation'
+import { getDisplayLogoUrl } from '@/services/design-settings'
 import { LogosLogoPanel } from '@/components/brand/LogosLogo'
+import { useTheme } from '@/hooks/use-theme'
 
 export default function CollaboratorLogin() {
   const [email, setEmail] = useState('')
@@ -24,6 +26,10 @@ export default function CollaboratorLogin() {
   const [error, setError] = useState<string | null>(null)
   const { login } = useCollaboratorAuth()
   const navigate = useNavigate()
+  const { theme, designSettings } = useTheme()
+
+  // Logo do portal do colaborador conforme o tema ativo (fallback: outro tema → logo principal)
+  const portalLogoUrl = getDisplayLogoUrl(designSettings, 'portal_colab', theme)
 
   // Sessão de suporte (impersonação do admin) ativa: segue direto para o painel.
   useEffect(() => {
@@ -71,7 +77,15 @@ export default function CollaboratorLogin() {
 
         <CardHeader className="space-y-1.5 text-center pt-5">
           <div className="flex justify-center mb-2">
-            <LogosLogoPanel className="max-h-12" />
+            {portalLogoUrl ? (
+              <img
+                src={portalLogoUrl}
+                alt="Logotipo do Portal do Colaborador"
+                className="max-h-12 w-auto object-contain mx-auto"
+              />
+            ) : (
+              <LogosLogoPanel className="max-h-12" />
+            )}
           </div>
           <CardTitle className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Acesso do Colaborador

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T13:25:30.550Z",
+  "generatedAt": "2026-12-02T13:47:38.963Z",
   "collections": [
     {
       "name": "users",
@@ -10792,6 +10792,30 @@
         },
         {
           "name": "login_logo_dark",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "portal_colab_logo_light",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "portal_colab_logo_dark",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "portal_focal_logo_light",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "portal_focal_logo_dark",
           "type": "file",
           "required": false,
           "system": false
