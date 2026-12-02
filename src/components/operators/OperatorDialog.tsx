@@ -32,6 +32,8 @@ import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { usePermissions } from '@/hooks/use-permissions'
 import { getSupervisorTeamLinksBySupervisor } from '@/services/supervisor-team-links'
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+
 interface OperatorDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -64,6 +66,7 @@ export function OperatorDialog({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [supervisedTeams, setSupervisedTeams] = useState<string[]>([])
+  const [emailError, setEmailError] = useState<string | null>(null)
 
   const isEditing = !!operator
 
@@ -120,6 +123,7 @@ export function OperatorDialog({
       setActive(true)
       setPosition('Analista de Suporte')
     }
+    setEmailError(null)
     setError(null)
   }, [open, operator, profiles, teams])
 
@@ -167,6 +171,31 @@ export function OperatorDialog({
     }
   }, [open, operator])
 
+  const handleEmailChange = (value: string) => {
+    setEmail(value)
+    // Revalida em tempo real somente depois que um erro já foi mostrado,
+    // para o aviso sumir assim que o e-mail ficar válido.
+    setEmailError((prev) => {
+      if (!prev) return null
+      const trimmed = value.trim()
+      if (!trimmed) return 'O e-mail de acesso é obrigatório.'
+      return EMAIL_REGEX.test(trimmed)
+        ? null
+        : 'Informe um e-mail válido (ex.: operador@empresa.com.br).'
+    })
+  }
+
+  const handleEmailBlur = () => {
+    const trimmed = email.trim()
+    if (!trimmed) {
+      setEmailError('O e-mail de acesso é obrigatório.')
+      return
+    }
+    if (!EMAIL_REGEX.test(trimmed)) {
+      setEmailError('Informe um e-mail válido (ex.: operador@empresa.com.br).')
+    }
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
@@ -175,8 +204,15 @@ export function OperatorDialog({
       return
     }
 
-    if (!email.trim() || !email.includes('@')) {
-      setError('Insira um e-mail válido para login.')
+    const trimmedEmail = email.trim()
+    if (!trimmedEmail) {
+      setEmailError('O e-mail de acesso é obrigatório.')
+      setError('O e-mail de acesso é obrigatório.')
+      return
+    }
+    if (!EMAIL_REGEX.test(trimmedEmail)) {
+      setEmailError('Informe um e-mail válido (ex.: operador@empresa.com.br).')
+      setError('Informe um e-mail válido.')
       return
     }
 
@@ -306,12 +342,23 @@ export function OperatorDialog({
                 <Input
                   id="email"
                   type="email"
+                  inputMode="email"
+                  autoComplete="off"
                   required
                   placeholder="operador@empresa.com.br"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => handleEmailChange(e.target.value)}
+                  onBlur={handleEmailBlur}
+                  aria-invalid={!!emailError}
+                  aria-describedby={emailError ? 'email-error' : undefined}
+                  className={emailError ? 'border-red-500 focus-visible:ring-red-500' : undefined}
                   disabled={saving}
                 />
+                {emailError && (
+                  <p id="email-error" className="text-xs text-red-600 dark:text-red-400">
+                    {emailError}
+                  </p>
+                )}
               </div>
 
               {/* Credenciais de primeiro acesso */}

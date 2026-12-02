@@ -34,6 +34,10 @@ routerAdd(
     if (!email) {
       return c.json(400, { error: 'O e-mail do operador é obrigatório.' })
     }
+    // v0.0.607 — defesa em camadas: formato de e-mail válido (mesma regex do frontend)
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      return c.json(400, { error: 'Informe um e-mail válido.' })
+    }
 
     // v0.0.605 — a senha de primeiro acesso NÃO vem mais do frontend:
     // se a chamada não trouxer senha (fluxo normal), o BACKEND gera uma
