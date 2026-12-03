@@ -126,9 +126,11 @@ function AgentDetailDialog({
     }
   }
 
-  const loadFirst = async () => {
-    await load(1)
-  }
+  // Carrega a primeira página da linha do tempo ao abrir o diálogo.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    load(1)
+  }, [])
 
   const totalPages = Math.max(1, Math.ceil(total / perPage))
 
@@ -350,7 +352,7 @@ export function AgentsDashboardSection() {
               />
             </label>
           )}
-          <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={reload}>
+          <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => load(false)}>
             <RefreshCw className="h-3.5 w-3.5 mr-1" /> Atualizar
           </Button>
         </div>
@@ -359,7 +361,7 @@ export function AgentsDashboardSection() {
       {error && (
         <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-sm flex items-center justify-between">
           <span>Não foi possível carregar as ações de agentes: {error}</span>
-          <Button variant="outline" size="sm" onClick={reload}>
+          <Button variant="outline" size="sm" onClick={() => load(false)}>
             Tentar novamente
           </Button>
         </div>
