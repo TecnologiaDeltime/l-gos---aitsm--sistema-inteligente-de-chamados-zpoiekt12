@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03T13:17:17.870Z",
+  "generatedAt": "2026-12-03T13:57:59.181Z",
   "collections": [
     {
       "name": "users",
@@ -14711,6 +14711,198 @@
         "CREATE INDEX idx_prb_batch ON production_reset_backups (batch_id)",
         "CREATE INDEX idx_prb_collection ON production_reset_backups (collection)",
         "CREATE UNIQUE INDEX idx_prb_batch_chunk ON production_reset_backups (batch_id, collection, chunk_index)"
+      ]
+    },
+    {
+      "name": "whatsapp_channel_config",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\" && (@request.auth.role = \"admin\" || @request.auth.profile_id.is_system = true)",
+        "view": "@request.auth.id != \"\" && (@request.auth.role = \"admin\" || @request.auth.profile_id.is_system = true)",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "scope",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "enabled",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "connection_status",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "connection_detail",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": ["CREATE UNIQUE INDEX idx_wa_chan_cfg_scope ON whatsapp_channel_config (scope)"]
+    },
+    {
+      "name": "whatsapp_event_configs",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\" && (@request.auth.role = \"admin\" || @request.auth.profile_id.is_system = true)",
+        "view": "@request.auth.id != \"\" && (@request.auth.role = \"admin\" || @request.auth.profile_id.is_system = true)",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "event_key",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "label",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "enabled",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "template",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": ["CREATE UNIQUE INDEX idx_wa_ev_cfg_key ON whatsapp_event_configs (event_key)"]
+    },
+    {
+      "name": "whatsapp_queue",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\" && (@request.auth.role = \"admin\" || @request.auth.profile_id.is_system = true)",
+        "view": "@request.auth.id != \"\" && (@request.auth.role = \"admin\" || @request.auth.profile_id.is_system = true)",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "event_key",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "ticket_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ticket_number",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "recipient",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "recipient_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "message",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["pendente", "enviada", "simulada", "falha"]
+        },
+        {
+          "name": "status_detail",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_wa_queue_event ON whatsapp_queue (event_key)",
+        "CREATE INDEX idx_wa_queue_ticket ON whatsapp_queue (ticket_id)",
+        "CREATE INDEX idx_wa_queue_status ON whatsapp_queue (status)",
+        "CREATE INDEX idx_wa_queue_created ON whatsapp_queue (created)"
       ]
     }
   ]

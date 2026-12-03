@@ -58,8 +58,10 @@ import {
   Sparkles,
   Send,
   History,
+  MessageCircle,
 } from 'lucide-react'
 import AuditLogTab from '@/components/settings/AuditLogTab'
+import { WhatsappNotificationsTab } from '@/components/settings/WhatsappNotificationsTab'
 import {
   getVoiceAlertsEnabled,
   setVoiceAlertsEnabled,
@@ -136,7 +138,9 @@ export default function SettingsPage() {
                                   ? 'custom_fields'
                                   : searchParams.get('tab') === 'audit_log'
                                     ? 'audit_log'
-                                    : 'general'
+                                    : searchParams.get('tab') === 'whatsapp_notifications'
+                                      ? 'whatsapp_notifications'
+                                      : 'general'
   const [mainTab, setMainTab] = useState<
     | 'general'
     | 'portal'
@@ -156,11 +160,13 @@ export default function SettingsPage() {
     | 'operator_company'
     | 'custom_fields'
     | 'audit_log'
+    | 'whatsapp_notifications'
   >(initialTab as any)
 
   const handleTabChange = (
     tab:
       | 'general'
+      | 'whatsapp_notifications'
       | 'portal'
       | 'portal_triage'
       | 'design'
@@ -215,7 +221,9 @@ export default function SettingsPage() {
                                       ? { tab: 'custom_fields' }
                                       : tab === 'audit_log'
                                         ? { tab: 'audit_log' }
-                                        : {},
+                                        : tab === 'whatsapp_notifications'
+                                          ? { tab: 'whatsapp_notifications' }
+                                          : {},
     )
   }
 
@@ -256,6 +264,8 @@ export default function SettingsPage() {
       setMainTab('custom_fields')
     } else if (tabFromUrl === 'audit_log' && mainTab !== 'audit_log') {
       setMainTab('audit_log')
+    } else if (tabFromUrl === 'whatsapp_notifications' && mainTab !== 'whatsapp_notifications') {
+      setMainTab('whatsapp_notifications')
     }
   }, [searchParams])
 
@@ -883,6 +893,23 @@ export default function SettingsPage() {
             </Button>
           )}
 
+          {permissions.canAccessItem('settings', 'settings_whatsapp_notifications') && (
+            <Button
+              type="button"
+              size="sm"
+              variant={mainTab === 'whatsapp_notifications' ? 'default' : 'ghost'}
+              onClick={() => handleTabChange('whatsapp_notifications')}
+              className={`h-8 text-xs font-semibold rounded-lg transition-all ${
+                mainTab === 'whatsapp_notifications'
+                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <MessageCircle className="h-3.5 w-3.5 mr-1.5 text-emerald-400" />
+              WhatsApp
+            </Button>
+          )}
+
           {permissions.canManageProfiles && (
             <Button
               type="button"
@@ -913,6 +940,15 @@ export default function SettingsPage() {
       {mainTab === 'audit_log' && permissions.canAccessItem('settings', 'settings_audit_log') && (
         <AuditLogTab />
       )}
+
+      {/* SEÇÃO NOTIFICAÇÕES POR WHATSAPP (somente com a permissão nova do catálogo) */}
+      {mainTab === 'whatsapp_notifications' &&
+        permissions.canAccessItem('settings', 'settings_whatsapp_notifications') && (
+          <WhatsappNotificationsTab
+            canConfigure={permissions.canConfigure('settings_whatsapp_notifications')}
+            canEdit={permissions.canEdit('settings_whatsapp_notifications')}
+          />
+        )}
 
       {/* SEÇÃO PORTAL DO CLIENTE */}
       {mainTab === 'portal' && permissions.canAccessItem('settings', 'settings_portal') && (

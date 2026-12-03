@@ -1066,6 +1066,14 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         path: '/settings?tab=email_alerts#templates',
       },
       {
+        key: 'settings_whatsapp_notifications',
+        label: 'Notificações por WhatsApp',
+        description:
+          'Gerenciar o canal de notificações por WhatsApp: ativar/desativar o canal, escolher eventos notificáveis (criação, captura, SLA, pausa, aprovação) e editar os templates das mensagens',
+        path: '/settings?tab=whatsapp_notifications',
+        defaultGranted: false,
+      },
+      {
         key: 'settings_audit_log',
         label: 'Log de Auditoria',
         description:
