@@ -3,6 +3,8 @@ import {
   Bot,
   CalendarClock,
   CircleSlash,
+  FileSpreadsheet,
+  FileText,
   History,
   Loader2,
   RefreshCw,
@@ -31,6 +33,8 @@ import {
   type AgentTimelineEntry,
 } from '@/services/audit-logs'
 import { AgentAvatar } from './AgentAvatar'
+import { exportAgentsPdf, exportAgentsXlsx } from '@/lib/agents-report-export'
+import { toast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
 
 // ============================================================================
@@ -254,7 +258,7 @@ export function AgentsDashboardSection() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<AgentStats | null>(null)
-
+  const [exporting, setExporting] = useState<'pdf' | 'xlsx' | null>(null)
   const { startIso, endIso } = useMemo(() => {
     const opt = PERIOD_OPTIONS.find((p) => p.key === period)!
     const hours = opt.hours ?? customDays * 24
@@ -310,6 +314,39 @@ export function AgentsDashboardSection() {
 
   const agents = data?.agents ?? []
 
+  // Exportação usa os dados JÁ CARREGADOS (respeitam o filtro de período).
+  const periodOpt = PERIOD_OPTIONS.find((p) => p.key === period)!
+  const periodLabel = periodOpt.hours
+    ? `Últimas ${periodOpt.hours}h`
+    : `Personalizado (${customDays} ${customDays === 1 ? 'dia' : 'dias'})`
+
+  const handleExport = async (kind: 'pdf' | 'xlsx') => {
+    if (!data || exporting) return
+    setExporting(kind)
+    try {
+      const input = {
+        data,
+        periodLabel,
+        periodStartIso: startIso,
+        periodEndIso: endIso,
+      }
+      const fileName = kind === 'pdf' ? await exportAgentsPdf(input) : exportAgentsXlsx(input)
+      toast({
+        title: 'Exportação concluída',
+        description: `${fileName} gerado com sucesso.`,
+      })
+    } catch (e: any) {
+      console.error('Falha ao exportar relatório de agentes:', e)
+      toast({
+        variant: 'destructive',
+        title: 'Falha na exportação',
+        description: e?.message || 'Não foi possível gerar o relatório.',
+      })
+    } finally {
+      setExporting(null)
+    }
+  }
+
   return (
     <section className="space-y-4" aria-label="Painel de Agentes">
       {/* Cabeçalho + filtro de período */}
@@ -352,8 +389,35 @@ export function AgentsDashboardSection() {
               />
             </label>
           )}
-          <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => load(false)}>
-            <RefreshCw className="h-3.5 w-3.5 mr-1" /> Atualizar
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 text-xs"
+            disabled={loading || agents.length === 0 || exporting !== null}
+            onClick={() => handleExport('pdf')}
+            aria-label="Exportar relatório dos agentes em PDF"
+          >
+            {exporting === 'pdf' ? (
+              <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+            ) : (
+              <FileText className="h-3.5 w-3.5 mr-1" />
+            )}
+            PDF
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 text-xs"
+            disabled={loading || agents.length === 0 || exporting !== null}
+            onClick={() => handleExport('xlsx')}
+            aria-label="Exportar relatório dos agentes em Excel"
+          >
+            {exporting === 'xlsx' ? (
+              <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+            ) : (
+              <FileSpreadsheet className="h-3.5 w-3.5 mr-1" />
+            )}
+            Excel
           </Button>
         </div>
       </div>
