@@ -25,6 +25,10 @@ Este documento registra oficialmente os **Pontos de Restauração (Restore Point
 
 ---
 
+## 0.98. Nota de Build do Preview — v0.0.623 (03/12/2026)
+
+- Publicação da correção do ciclo de trabalho da **v0.0.623** (commit `4ac556c`): o hook `pocketbase/hooks/ticket_start_service.js` — com as consultas do bloqueio de ciclo duplo protegidas por try/catch (falha na consulta = libera o Play, fail-open) e mensagens claras 409/400/404 em vez de exceção — estava commitado mas NÃO publicado no backend, e o endpoint `POST /backend/v1/tickets/{id}/start-work-cycle` continuava derrubando com `sql: no rows in result set` no hook antigo ("Erro na operação" na UI). O hook foi publicado via deploy_backend nesta rodada. Esta nota força novo rebuild do preview (o anterior falhou com exit 137 — OOM), para que ele sirva a v0.0.623. Nenhuma alteração funcional de código foi feita.
+
 ## 0.97. Nota de Build do Preview — v0.0.599 (02/12/2026)
 
 - A versão **v0.0.599** (commit `68955c5` — cards de logotipo por tema para o Portal do Colaborador e Portal do Ponto Focal em Configurações → Design e cores → Logotipos por Contexto; migração `0568_portal_theme_logos` com os campos `portal_colab_logo_light/dark` e `portal_focal_logo_light/dark` em `design_settings`) foi commitada, porém o usuário relata que os dois cards novos NÃO aparecem na tela. Investigação desta rodada confirmou: o código está correto (`ContextLogosSection.tsx` renderiza os 5 contextos; `design-settings.ts` com os campos e uploads; migração 0568 aplicada no schema live). A causa provável é o preview desatualizado (rebuilds anteriores falharam com OOM exit 137). Esta nota força novo rebuild do preview para que ele sirva o conteúdo da v0.0.599. Nenhuma alteração funcional de código foi feita.
