@@ -108,6 +108,8 @@ routerAdd(
       if (!isNaN(dlMs)) responseMet = nowTime <= dlMs
     }
 
+    var pauseTotalMin = ticket.getInt('sla_pause_total_minutes') || 0
+    var slaSourceLabel = ''
     if (!slaResponseDeadlineStr) {
       // Prazo nunca calculado: apura do catálogo (precedência sub > categoria >
       // empresa > contrato; fallback 30 min) considerando o expediente.
@@ -120,31 +122,50 @@ routerAdd(
         try {
           var subCatRec = $app.findRecordById('tkt_categories', subCatId)
           var sResp = subCatRec.getInt('sla_response_minutes') || 0
-          if (sResp > 0) targetRespMin = sResp
+          if (sResp > 0) {
+            targetRespMin = sResp
+            if (!slaSourceLabel)
+              slaSourceLabel = 'Atividade: ' + (subCatRec.getString('name') || 'Catálogo')
+          }
         } catch (_) {}
       }
       if (!targetRespMin && catId) {
         try {
           var catRec = $app.findRecordById('tkt_categories', catId)
           var cResp = catRec.getInt('sla_response_minutes') || 0
-          if (cResp > 0) targetRespMin = cResp
+          if (cResp > 0) {
+            targetRespMin = cResp
+            if (!slaSourceLabel)
+              slaSourceLabel = 'Atividade: ' + (catRec.getString('name') || 'Catálogo')
+          }
         } catch (_) {}
       }
       if (!targetRespMin && companyId) {
         try {
           var compRec = $app.findRecordById('companies', companyId)
           var compResp = compRec.getInt('sla_response_minutes') || 0
-          if (compResp > 0) targetRespMin = compResp
+          if (compResp > 0) {
+            targetRespMin = compResp
+            if (!slaSourceLabel)
+              slaSourceLabel =
+                'Cliente: ' + (compRec.getString('trade_name') || 'Configuração do Cliente')
+          }
         } catch (_) {}
       }
       if (!targetRespMin && contractId) {
         try {
           var cntrRec = $app.findRecordById('contracts', contractId)
           var cntrResp = cntrRec.getInt('sla_response_time') || 0
-          if (cntrResp > 0) targetRespMin = cntrResp
+          if (cntrResp > 0) {
+            targetRespMin = cntrResp
+            if (!slaSourceLabel) slaSourceLabel = 'Contrato'
+          }
         } catch (_) {}
       }
-      if (!targetRespMin) targetRespMin = 30
+      if (!targetRespMin) {
+        targetRespMin = 30
+        if (!slaSourceLabel) slaSourceLabel = 'Padrão do Sistema'
+      }
       var calculatedDeadline = captureComputeDeadline(createdTime, targetRespMin)
       if (!calculatedDeadline) {
         calculatedDeadline = new Date(createdTime + targetRespMin * 60000).toISOString()
@@ -152,6 +173,14 @@ routerAdd(
       ticket.set('sla_response_deadline', calculatedDeadline)
       slaResponseDeadlineStr = calculatedDeadline
       responseMet = nowTime <= new Date(calculatedDeadline).getTime()
+      // sla_source reflete a origem REAL do prazo calculado. Se veio da
+      // atividade do catálogo, sobrepõe qualquer outra marcação; se veio de
+      // fallback (Cliente/Contrato/Padrão), só preenche quando vazio.
+      if (slaSourceLabel) {
+        if (slaSourceLabel.indexOf('Atividade:') === 0 || !ticket.getString('sla_source')) {
+          ticket.set('sla_source', slaSourceLabel)
+        }
+      }
     }
 
     if (!ticket.getString('sla_response_start')) {
@@ -168,6 +197,7 @@ routerAdd(
     // Play, fallback 240 min) — nenhum chamado fica sem prazo de solução.
     if (!ticket.getString('sla_solution_deadline')) {
       var targetSolMin = 0
+      var solSourceLabel = ''
       var subCatIdSol = ticket.getString('subcategory')
       var catIdSol = ticket.getString('category')
       var companyIdSol = ticket.getString('company')
@@ -176,36 +206,62 @@ routerAdd(
         try {
           var subRecSol = $app.findRecordById('tkt_categories', subCatIdSol)
           var sSol = subRecSol.getInt('sla_solution_minutes') || 0
-          if (sSol > 0) targetSolMin = sSol
+          if (sSol > 0) {
+            targetSolMin = sSol
+            solSourceLabel = 'Atividade: ' + (subRecSol.getString('name') || 'Catálogo')
+          }
         } catch (_) {}
       }
       if (!targetSolMin && catIdSol) {
         try {
           var catRecSol = $app.findRecordById('tkt_categories', catIdSol)
           var cSol = catRecSol.getInt('sla_solution_minutes') || 0
-          if (cSol > 0) targetSolMin = cSol
+          if (cSol > 0) {
+            targetSolMin = cSol
+            solSourceLabel = 'Atividade: ' + (catRecSol.getString('name') || 'Catálogo')
+          }
         } catch (_) {}
       }
       if (!targetSolMin && companyIdSol) {
         try {
           var compRecSol = $app.findRecordById('companies', companyIdSol)
           var compSol = compRecSol.getInt('sla_solution_minutes') || 0
-          if (compSol > 0) targetSolMin = compSol
+          if (compSol > 0) {
+            targetSolMin = compSol
+            solSourceLabel =
+              'Cliente: ' + (compRecSol.getString('trade_name') || 'Configuração do Cliente')
+          }
         } catch (_) {}
       }
       if (!targetSolMin && contractIdSol) {
         try {
           var cntrRecSol = $app.findRecordById('contracts', contractIdSol)
+          // Unidade confirmada no schema/dados: contracts.sla_solution_time
+          // é em MINUTOS (seed 240 = 4h; UI exibe via formatMinutes).
           var cntrSol = cntrRecSol.getInt('sla_solution_time') || 0
-          if (cntrSol > 0) targetSolMin = cntrSol
+          if (cntrSol > 0) {
+            targetSolMin = cntrSol
+            solSourceLabel = 'Contrato'
+          }
         } catch (_) {}
       }
-      if (!targetSolMin) targetSolMin = 240
-      var solDeadline = captureComputeDeadline(createdTime, targetSolMin)
+      if (!targetSolMin) {
+        targetSolMin = 240
+        solSourceLabel = 'Padrão do Sistema'
+      }
+      // Pausas de SLA já acumuladas somam ao prazo (não reiniciam o relógio).
+      var solDeadline = captureComputeDeadline(createdTime, targetSolMin + pauseTotalMin)
       if (!solDeadline) {
-        solDeadline = new Date(createdTime + targetSolMin * 60000).toISOString()
+        solDeadline = new Date(createdTime + (targetSolMin + pauseTotalMin) * 60000).toISOString()
       }
       ticket.set('sla_solution_deadline', solDeadline)
+      // sla_source reflete a origem REAL: atividade sobrepõe; fallback só
+      // preenche quando o campo ainda está vazio.
+      if (solSourceLabel) {
+        if (solSourceLabel.indexOf('Atividade:') === 0 || !ticket.getString('sla_source')) {
+          ticket.set('sla_source', solSourceLabel)
+        }
+      }
     }
 
     // ---------- Registra a captura ----------

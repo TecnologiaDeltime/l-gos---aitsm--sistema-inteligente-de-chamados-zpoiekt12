@@ -75,6 +75,10 @@ onRecordUpdate((e) => {
 
     var now = new Date()
 
+    // Pauses acumuladas de SLA: somam ao prazo de solução para que o
+    // recálculo na recategorização não consuma o tempo já parado.
+    var pauseTotalMin = rec.getInt('sla_pause_total_minutes') || 0
+
     // Contabilidade por expediente (empresa operadora): sem cadastro => calendário contínuo.
     var offset =
       typeof globalThis.TZ_OFFSET_SAO_PAULO_MIN !== 'undefined'
@@ -84,16 +88,24 @@ onRecordUpdate((e) => {
     var solDeadline = null
     if (typeof globalThis.bhComputeDeadline === 'function') {
       respDeadline = globalThis.bhComputeDeadline(now.getTime(), resp, offset)
-      solDeadline = globalThis.bhComputeDeadline(now.getTime(), sol, offset)
+      solDeadline = globalThis.bhComputeDeadline(now.getTime(), sol + pauseTotalMin, offset)
     }
     if (!respDeadline) respDeadline = new Date(now.getTime() + resp * 60000).toISOString()
-    if (!solDeadline) solDeadline = new Date(now.getTime() + sol * 60000).toISOString()
+    if (!solDeadline) {
+      solDeadline = new Date(now.getTime() + (sol + pauseTotalMin) * 60000).toISOString()
+    }
 
     // Prazo de resposta: só reinicia se a primeira resposta ainda não foi registrada
     if (!rec.getString('sla_response_at')) {
       rec.set('sla_response_deadline', respDeadline)
     }
-    rec.set('sla_solution_deadline', solDeadline)
+    // Solução: NUNCA encurta prazo já gravado (protege chamados já abertos).
+    var curSdStr = rec.getString('sla_solution_deadline')
+    var curSdMs = curSdStr ? new Date(curSdStr).getTime() : 0
+    if (isNaN(curSdMs)) curSdMs = 0
+    if (!curSdMs || new Date(solDeadline).getTime() > curSdMs) {
+      rec.set('sla_solution_deadline', solDeadline)
+    }
     rec.set('sla_source', 'Atividade: ' + (actName || 'Catálogo'))
 
     console.log(

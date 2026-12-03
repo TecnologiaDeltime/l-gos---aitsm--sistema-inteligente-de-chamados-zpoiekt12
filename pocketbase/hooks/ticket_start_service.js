@@ -46,6 +46,7 @@ routerAdd(
           } catch (_) {}
         }
         var actHasSla = aResp > 0 || aSol > 0
+        var pauseTotalMin = t.getInt('sla_pause_total_minutes') || 0
 
         // SLA Resposta: recalcula quando veio de outra fonte ou falta.
         // NUNCA reinicia se a primeira resposta já foi registrada.
@@ -61,10 +62,17 @@ routerAdd(
 
         // SLA Solução: recalcula quando veio de outra fonte ou falta; quando
         // o prazo já é da atividade, preserva prorrogações de pausa.
+        // Pausas acumuladas somam ao prazo e o prazo já gravado NUNCA é
+        // encurtado (protege chamados já abertos de perder prazo).
         if (aSol > 0 && (!fromActivity || !t.getString('sla_solution_deadline'))) {
-          var sd = bhCompute(createdMs, aSol)
-          if (!sd) sd = new Date(createdMs + aSol * 60000).toISOString()
-          t.set('sla_solution_deadline', sd)
+          var sd = bhCompute(createdMs, aSol + pauseTotalMin)
+          if (!sd) sd = new Date(createdMs + (aSol + pauseTotalMin) * 60000).toISOString()
+          var curSdStr = t.getString('sla_solution_deadline')
+          var curSdMs = curSdStr ? new Date(curSdStr).getTime() : 0
+          if (isNaN(curSdMs)) curSdMs = 0
+          if (!curSdMs || new Date(sd).getTime() > curSdMs) {
+            t.set('sla_solution_deadline', sd)
+          }
         }
 
         // Fallback existente (Cliente > Contrato > Padrão 30/240) apenas para
@@ -99,13 +107,21 @@ routerAdd(
           if (fbSol <= 0 && cntrId) {
             try {
               var cntrRec2 = $app.findRecordById('contracts', cntrId)
+              // Unidade confirmada no schema/dados: contracts.sla_solution_time
+              // é em MINUTOS (seed 240 = 4h; UI exibe via formatMinutes).
               if (cntrRec2) fbSol = cntrRec2.getInt('sla_solution_time') || 0
             } catch (_) {}
           }
           if (fbSol <= 0) fbSol = 240
-          var sd2 = bhCompute(createdMs, fbSol)
-          if (!sd2) sd2 = new Date(createdMs + fbSol * 60000).toISOString()
-          t.set('sla_solution_deadline', sd2)
+          var sd2 = bhCompute(createdMs, fbSol + pauseTotalMin)
+          if (!sd2) sd2 = new Date(createdMs + (fbSol + pauseTotalMin) * 60000).toISOString()
+          // Fallback NUNCA encurta prazo já gravado.
+          var curSd2Str = t.getString('sla_solution_deadline')
+          var curSd2Ms = curSd2Str ? new Date(curSd2Str).getTime() : 0
+          if (isNaN(curSd2Ms)) curSd2Ms = 0
+          if (!curSd2Ms || new Date(sd2).getTime() > curSd2Ms) {
+            t.set('sla_solution_deadline', sd2)
+          }
         }
 
         if (actHasSla) {
@@ -624,6 +640,7 @@ routerAdd(
           } catch (_) {}
         }
         var actHasSla = aResp > 0 || aSol > 0
+        var pauseTotalMin = t.getInt('sla_pause_total_minutes') || 0
 
         if (
           !t.getString('sla_response_at') &&
@@ -635,10 +652,17 @@ routerAdd(
           t.set('sla_response_deadline', rd)
         }
 
+        // Pausas acumuladas somam ao prazo e o prazo já gravado NUNCA é
+        // encurtado (protege chamados já abertos de perder prazo).
         if (aSol > 0 && (!fromActivity || !t.getString('sla_solution_deadline'))) {
-          var sd = bhCompute(createdMs, aSol)
-          if (!sd) sd = new Date(createdMs + aSol * 60000).toISOString()
-          t.set('sla_solution_deadline', sd)
+          var sd = bhCompute(createdMs, aSol + pauseTotalMin)
+          if (!sd) sd = new Date(createdMs + (aSol + pauseTotalMin) * 60000).toISOString()
+          var curSdStr = t.getString('sla_solution_deadline')
+          var curSdMs = curSdStr ? new Date(curSdStr).getTime() : 0
+          if (isNaN(curSdMs)) curSdMs = 0
+          if (!curSdMs || new Date(sd).getTime() > curSdMs) {
+            t.set('sla_solution_deadline', sd)
+          }
         }
 
         if (!t.getString('sla_response_deadline')) {
@@ -671,13 +695,21 @@ routerAdd(
           if (fbSol <= 0 && cntrId) {
             try {
               var cntrRec2 = $app.findRecordById('contracts', cntrId)
+              // Unidade confirmada no schema/dados: contracts.sla_solution_time
+              // é em MINUTOS (seed 240 = 4h; UI exibe via formatMinutes).
               if (cntrRec2) fbSol = cntrRec2.getInt('sla_solution_time') || 0
             } catch (_) {}
           }
           if (fbSol <= 0) fbSol = 240
-          var sd2 = bhCompute(createdMs, fbSol)
-          if (!sd2) sd2 = new Date(createdMs + fbSol * 60000).toISOString()
-          t.set('sla_solution_deadline', sd2)
+          var sd2 = bhCompute(createdMs, fbSol + pauseTotalMin)
+          if (!sd2) sd2 = new Date(createdMs + (fbSol + pauseTotalMin) * 60000).toISOString()
+          // Fallback NUNCA encurta prazo já gravado.
+          var curSd2Str = t.getString('sla_solution_deadline')
+          var curSd2Ms = curSd2Str ? new Date(curSd2Str).getTime() : 0
+          if (isNaN(curSd2Ms)) curSd2Ms = 0
+          if (!curSd2Ms || new Date(sd2).getTime() > curSd2Ms) {
+            t.set('sla_solution_deadline', sd2)
+          }
         }
 
         if (actHasSla) {
