@@ -1,27 +1,29 @@
 // ============================================================================
 // A0_production_reset — LIMPEZA DE CHAMADOS PARA PRODUÇÃO
 // ----------------------------------------------------------------------------
-// Rota: POST /backend/v1/admin/tickets-reset
+// Rota:  POST /backend/v1/admin/tickets-reset
 // Corpo: { "confirm": "LIMPAR-CHAMADOS" }
+// Papel: somente admin (403 para os demais).
 //
 // Fluxo:
-//   1. Só admin (rechear 403 caso contrário).
-//   2. Exige confirmação explícita no corpo.
-//   3. Gera BACKUP pré-exclusão: exporta todos os registros das coleções
-//      vinculadas a chamados como JSON em production_reset_backups,
-//      divididos em blocos (máx. 100 registros de origem por bloco).
-//   4. Apaga TODOS os chamados e TODOS os registros vinculados (interações,
-//      horas, anexos, histórico, pausas de SLA, aprovações, valores de campos
-//      customizados, capturas, views, visitas e dependentes, etc.), na ordem
-//      certa para não quebrar referências (filhos antes dos pais).
-//   5. NÃO apaga nem altera cadastros/configurações (clientes, contratos,
-//      operadores/usuários, perfis/permissões, catálogo, settings, design,
-//      auditoria, knowledge, etc.).
-//   6. Grava entrada no audit_logs com contagem apagada por coleção e retorna
-//      JSON com o resumo.
+//   1. Exige papel admin e confirmação explícita no corpo da requisição.
+//   2. BACKUP pré-exclusão: exporta TODOS os chamados e todos os registros
+//      vinculados como JSON na coleção production_reset_backups (migração
+//      0571), em blocos de até 100 registros de origem por linha de backup.
+//   3. Apaga TODOS os chamados e TODOS os registros vinculados (interações,
+//      horas, anexos, histórico, pausas de SLA, aprovações, capturas, views,
+//      workflows, conversas de atendimento, visitas e dependentes etc.),
+//      sempre filhos antes dos pais. NADA é executado nesta rodada: o código
+//      fica pronto para o admin acionar.
+//   4. NÃO apaga nem altera cadastros/configurações (clientes, contratos,
+//      operadores/usuários, perfis, catálogo, filas, settings, design,
+//      auditoria, knowledge, laudos, projetos etc.).
+//   5. Grava entrada no audit_logs e retorna o resumo em JSON.
 //
 // Regras do JSVM deste projeto: lógica 100% INLINE nos callbacks; Record usa
-// `.id` (NUNCA `.getId()`); falha de log nunca aborta a operação original.
+// `.id` (NUNCA `.getId()`); falha de log/backup nunca aborta a operação.
+// Coleções inexistentes ou campos de relação inexistentes são simplesmente
+// ignorados (try/catch), o que torna o hook resiliente a ajustes de schema.
 // ============================================================================
 
 routerAdd(
@@ -44,9 +46,17 @@ routerAdd(
     // ---------- 2. confirmação explícita ----------
     let body = {}
     try {
-      body = e.request.info().body
+      body = e.requestInfo().body
     } catch (_) {
       body = {}
+    }
+    if (!body || !body.confirm) {
+      // Fallback: bindBody deserializa o corpo JSON no objeto informado.
+      try {
+        const bound = {}
+        e.bindBody(bound)
+        body = bound
+      } catch (_) {}
     }
     const confirm = body && body.confirm ? String(body.confirm) : ''
     if (confirm !== 'LIMPAR-CHAMADOS') {
@@ -56,31 +66,33 @@ routerAdd(
       })
     }
 
-    let actorName = auth.getString('name') || auth.getString('email') || auth.id
+    let actorName = ''
+    try {
+      actorName = auth.getString('name') || auth.getString('email') || auth.id
+    } catch (_) {
+      actorName = String(auth.id)
+    }
     try {
       const fn = (auth.getString('first_name') + ' ' + auth.getString('last_name')).trim()
       if (fn && fn !== ' ') actorName = fn
     } catch (_) {}
     const actorEmail = auth.getString('email') || ''
     const batchId = 'reset-' + new Date().toISOString().replace(/[:.]/g, '-')
-    const summary = {} // contagem de registros apagados por coleção
-    const backupSummary = {} // contagem de registros salvos no backup por coleção
+    const summary = {} // apagados por coleção
+    const backupSummary = {} // registros salvos no backup por coleção
 
-    // ---------- helpers (inline na closure da rota) ----------
-    const countAll = (col) => {
+    // ---------- helpers ----------
+    const q = (id) => '"' + id + '"'
+
+    const safeSet = (rec, k, v) => {
       try {
-        return $app
-          .db()
-          .newQuery('SELECT COUNT(*) as c FROM ' + col)
-          .one().c
-      } catch (_) {
-        return 0
-      }
+        rec.set(k, v)
+      } catch (_) {}
     }
 
     const loadAll = (col) => {
       try {
-        return $app.findRecordsByFilter(col, 'id != ""', 'created', 0, 0)
+        return $app.findRecordsByFilter(col, 'id != ""', '', 0, 0)
       } catch (_) {
         return []
       }
@@ -98,8 +110,7 @@ routerAdd(
           } catch (_) {
             continue
           }
-          if (!fname) continue
-          if (fname === 'created' || fname === 'updated') continue
+          if (!fname || fname === 'created' || fname === 'updated') continue
           try {
             const ftype = String(fields[i].type || '')
             if (ftype === 'file') continue // arquivos não entram no JSON
@@ -125,6 +136,13 @@ routerAdd(
         }
         const CHUNK = 100
         const chunks = Math.ceil(records.length / CHUNK)
+        let bCol = null
+        try {
+          bCol = $app.findCollectionByNameOrId('production_reset_backups')
+        } catch (_) {
+          backupSummary[col] = -1
+          return
+        }
         for (let ci = 0; ci < chunks; ci++) {
           const slice = records.slice(ci * CHUNK, (ci + 1) * CHUNK)
           const serialized = []
@@ -132,7 +150,6 @@ routerAdd(
             serialized.push(serializeRecord(slice[i]))
           }
           try {
-            const bCol = $app.findCollectionByNameOrId('production_reset_backups')
             const rec = new Record(bCol)
             rec.set('batch_id', batchId)
             rec.set('collection', col)
@@ -152,7 +169,7 @@ routerAdd(
         backupSummary[col] = records.length
       } catch (err) {
         console.log('tickets-reset: backup de ' + col + ' falhou: ' + err)
-        backupSummary[col] = -1 // sinaliza falha de backup
+        backupSummary[col] = -1
       }
     }
 
@@ -169,6 +186,51 @@ routerAdd(
         }
       } catch (_) {}
       if (n > 0) summary[col] = (summary[col] || 0) + n
+      return n
+    }
+
+    // Apaga registros de `col` cujo campo de relação `field` aponte para um
+    // dos ids em `ids` — em lotes de 200 ids por consulta.
+    const deleteByRelation = (col, field, ids) => {
+      let n = 0
+      const SIZE = 200
+      for (let i = 0; i < ids.length; i += SIZE) {
+        const slice = ids.slice(i, i + SIZE)
+        n += deleteByFilter(col, field + ' IN (' + slice.map(q).join(',') + ')')
+      }
+      return n
+    }
+
+    // Desvincula (não apaga) registros de `col` cujo campo de relação `field`
+    // aponte para um dos ids em `ids` — usado para PRESERVAR registros que não
+    // são chamados (mudanças, agendamentos recorrentes, tarefas de projeto,
+    // localização de técnicos), apenas removendo o vínculo com o chamado.
+    const unlinkByRelation = (col, field, ids) => {
+      let n = 0
+      const SIZE = 200
+      for (let i = 0; i < ids.length; i += SIZE) {
+        const slice = ids.slice(i, i + SIZE)
+        let records = []
+        try {
+          records = $app.findRecordsByFilter(
+            col,
+            field + ' IN (' + slice.map(q).join(',') + ')',
+            '',
+            0,
+            0,
+          )
+        } catch (_) {
+          continue
+        }
+        for (let j = 0; j < records.length; j++) {
+          try {
+            records[j].set(field, '')
+            $app.save(records[j])
+            n++
+          } catch (_) {}
+        }
+      }
+      if (n > 0) summary[col + ' (desvinculados)'] = (summary[col + ' (desvinculados)'] || 0) + n
       return n
     }
 
@@ -212,45 +274,43 @@ routerAdd(
       'portal_triage_history',
       'processed_emails',
       'email_sent_logs',
+      'changes',
       'blocked_attempts',
+      'project_tasks',
+      'recurring_visit_templates',
+      'technician_locations',
     ]
-
     for (let i = 0; i < backupCollections.length; i++) {
       backupCollection(backupCollections[i])
     }
 
     // ---------- 4. EXCLUSÃO (filhos antes dos pais) ----------
-    // Bloco 0: coleções de visitas e seus dependentes (dependem de technical_visits)
+    // Bloco A: visitas técnicas e seus dependentes.
     const visits = loadAll('technical_visits')
     if (visits.length > 0) {
-      const vIds = visits
-        .map(function (v) {
-          return '"' + v.id + '"'
-        })
-        .join(',')
-      const vFilter = 'visit IN (' + vIds + ')'
-      const checklists = $app.findRecordsByFilter('visit_checklists', vFilter, '', 0, 0)
-      if (checklists.length > 0) {
-        const clIds = checklists
-          .map(function (c) {
-            return '"' + c.id + '"'
-          })
-          .join(',')
-        deleteByFilter('visit_checklist_items', 'checklist IN (' + clIds + ')')
-      }
-      deleteByFilter('visit_checklist_items', vFilter)
+      const vIds = visits.map(function (v) {
+        return v.id
+      })
+      const checklists = loadAll('visit_checklists')
+      const clDoVisit = []
       for (let i = 0; i < checklists.length; i++) {
+        let belongs = false
         try {
-          $app.delete(checklists[i])
-          summary['visit_checklists'] = (summary['visit_checklists'] || 0) + 1
+          belongs = vIds.indexOf(checklists[i].getString('visit')) !== -1
         } catch (_) {}
+        if (belongs) clDoVisit.push(checklists[i].id)
       }
-      deleteByFilter('service_orders', vFilter)
-      deleteByFilter('client_signatures', vFilter)
-      deleteByFilter('visit_time_entries', vFilter)
-      deleteByFilter('travel_entries', vFilter)
-      deleteByFilter('expenses', vFilter)
-      deleteByFilter('reimbursements', vFilter)
+      if (clDoVisit.length > 0) {
+        deleteByRelation('visit_checklist_items', 'checklist', clDoVisit)
+      }
+      deleteByRelation('visit_checklist_items', 'visit', vIds)
+      deleteByRelation('visit_checklists', 'visit', vIds)
+      deleteByRelation('service_orders', 'visit', vIds)
+      deleteByRelation('client_signatures', 'visit', vIds)
+      deleteByRelation('visit_time_entries', 'visit', vIds)
+      deleteByRelation('travel_entries', 'visit', vIds)
+      deleteByRelation('expenses', 'visit', vIds)
+      deleteByRelation('reimbursements', 'visit', vIds)
       for (let i = 0; i < visits.length; i++) {
         try {
           $app.delete(visits[i])
@@ -259,98 +319,107 @@ routerAdd(
       }
     }
 
-    // Bloco 1: registros diretos por ticket
+    // Bloco B: registros diretos por chamado.
     const tickets = loadAll('tickets')
     if (tickets.length > 0) {
-      const tIds = tickets
-        .map(function (t) {
-          return '"' + t.id + '"'
-        })
-        .join(',')
-      const tFilter = 'ticket IN (' + tIds + ')'
+      const tIds = tickets.map(function (t) {
+        return t.id
+      })
 
-      // Dependem de workflow_executions
-      let wfExecs = []
-      try {
-        wfExecs = $app.findRecordsByFilter('workflow_executions', tFilter, '', 0, 0)
-      } catch (_) {
-        wfExecs = []
-      }
-      if (wfExecs.length > 0) {
-        const exIds = wfExecs
-          .map(function (ex) {
-            return '"' + ex.id + '"'
-          })
-          .join(',')
-        deleteByFilter('workflow_execution_logs', 'execution IN (' + exIds + ')')
-      }
+      // Execuções de workflow: apagar antes os logs de execução.
+      const wfExecs = loadAll('workflow_executions')
+      const exDoTicket = []
       for (let i = 0; i < wfExecs.length; i++) {
+        let belongs = false
         try {
-          $app.delete(wfExecs[i])
-          summary['workflow_executions'] = (summary['workflow_executions'] || 0) + 1
+          belongs = tIds.indexOf(wfExecs[i].getString('ticket')) !== -1
         } catch (_) {}
+        if (belongs) exDoTicket.push(wfExecs[i].id)
+      }
+      if (exDoTicket.length > 0) {
+        deleteByRelation('workflow_execution_logs', 'execution', exDoTicket)
+        for (let i = 0; i < wfExecs.length; i++) {
+          if (exDoTicket.indexOf(wfExecs[i].id) === -1) continue
+          try {
+            $app.delete(wfExecs[i])
+            summary['workflow_executions'] = (summary['workflow_executions'] || 0) + 1
+          } catch (_) {}
+        }
       }
 
-      // Filhos diretos de tickets
-      deleteByFilter('ticket_interactions', tFilter)
-      deleteByFilter('ticket_attachments', tFilter)
-      deleteByFilter('ticket_history', tFilter)
-      deleteByFilter('sla_pauses', tFilter)
-      deleteByFilter('time_entries', tFilter)
-      deleteByFilter('approvals', tFilter)
-      deleteByFilter('notifications', tFilter)
-      deleteByFilter('satisfaction_surveys', tFilter)
-      deleteByFilter('workflow_tasks', tFilter)
-      deleteByFilter('service_orders', tFilter)
-      deleteByFilter('client_signatures', tFilter)
-      deleteByFilter('visit_checklists', tFilter)
-      deleteByFilter('visit_time_entries', tFilter)
-      deleteByFilter('travel_entries', tFilter)
-      deleteByFilter('expenses', tFilter)
-      deleteByFilter('reimbursements', tFilter)
-      deleteByFilter('retained_tickets', tFilter)
-      deleteByFilter('scheduled_tickets', 'last_ticket_created IN (' + tIds + ')')
-      deleteByFilter('ticket_views', tFilter)
-      deleteByFilter('operator_work_cycle_pauses', tFilter)
-      deleteByFilter('custom_field_values', tFilter)
-      deleteByFilter('problem_incidents', tFilter)
-      deleteByFilter('alert_audit_logs', tFilter)
-      deleteByFilter('collaborator_surveys', tFilter)
-      deleteByFilter('kb_sources', tFilter)
-      deleteByFilter('project_work_logs', tFilter)
-      deleteByFilter('knowledge_drafts', tFilter)
-      deleteByFilter('portal_triage_history', 'ticket_id IN (' + tIds + ')')
-      deleteByFilter('atendimento_mensagens', tFilter)
+      // Filhos diretos do chamado (campo de relação → coleção).
+      const ticketChildren = [
+        ['ticket_interactions', 'ticket'],
+        ['ticket_attachments', 'ticket'],
+        ['ticket_history', 'ticket'],
+        ['sla_pauses', 'ticket'],
+        ['time_entries', 'ticket'],
+        ['approvals', 'ticket'],
+        ['notifications', 'ticket'],
+        ['satisfaction_surveys', 'ticket'],
+        ['workflow_tasks', 'ticket'],
+        ['service_orders', 'ticket'],
+        ['client_signatures', 'ticket'],
+        ['visit_checklists', 'ticket'],
+        ['visit_time_entries', 'ticket'],
+        ['travel_entries', 'ticket'],
+        ['expenses', 'ticket'],
+        ['reimbursements', 'ticket'],
+        ['retained_tickets', 'ticket'],
+        ['ticket_views', 'ticket'],
+        ['operator_work_cycle_pauses', 'ticket'],
+        ['custom_field_values', 'ticket'],
+        ['problem_incidents', 'ticket'],
+        ['alert_audit_logs', 'ticket'],
+        ['collaborator_surveys', 'ticket'],
+        ['kb_sources', 'ticket'],
+        ['project_work_logs', 'ticket'],
+        ['knowledge_drafts', 'source_ticket'],
+        ['portal_triage_history', 'ticket_id'],
+        ['email_sent_logs', 'reference_id'],
+        ['processed_emails', 'ticket_id'],
+        ['blocked_attempts', 'ticket_created'],
+      ]
+      for (let i = 0; i < ticketChildren.length; i++) {
+        deleteByRelation(ticketChildren[i][0], ticketChildren[i][1], tIds)
+      }
 
-      // atendimento_conversas: filhos antes (mensagens, dossiês)
-      let conversas = []
-      try {
-        conversas = $app.findRecordsByFilter('atendimento_conversas', tFilter, '', 0, 0)
-      } catch (_) {
-        conversas = []
-      }
-      if (conversas.length > 0) {
-        const cvIds = conversas
-          .map(function (c) {
-            return '"' + c.id + '"'
-          })
-          .join(',')
-        deleteByFilter('atendimento_mensagens', 'conversa IN (' + cvIds + ')')
-        deleteByFilter('atendimento_dossies', 'conversa IN (' + cvIds + ')')
-      }
+      // Conversas de atendimento: apagar mensagens/dossiês pelas conversas.
+      const conversas = loadAll('atendimento_conversas')
+      const cvDoTicket = []
       for (let i = 0; i < conversas.length; i++) {
+        let belongs = false
         try {
-          $app.delete(conversas[i])
-          summary['atendimento_conversas'] = (summary['atendimento coleções'] || 0) + 1
+          belongs = tIds.indexOf(conversas[i].getString('chamado_vinculado')) !== -1
         } catch (_) {}
+        if (belongs) cvDoTicket.push(conversas[i].id)
+      }
+      if (cvDoTicket.length > 0) {
+        deleteByRelation('atendimento_mensagens', 'conversa', cvDoTicket)
+        deleteByRelation('atendimento_dossies', 'conversa', cvDoTicket)
+        for (let i = 0; i < conversas.length; i++) {
+          if (cvDoTicket.indexOf(conversas[i].id) === -1) continue
+          try {
+            $app.delete(conversas[i])
+            summary['atendimento_conversas'] = (summary['atendimento_conversas'] || 0) + 1
+          } catch (_) {}
+        }
       }
 
-      // changes vinculadas a chamados (filhos antes)
-      let changes = []
-      try {
-        changes = $app.findRecordsByFilter('changes', tFilter, '', 0, 0 ONLY_IF_NO_MORE)
-      } catch (_) {
-        changes = []
+      // Registros que DEVEM ser preservados (não são chamados): apenas remove
+      // o vínculo com o chamado antes de apagá-los.
+      unlinkByRelation('changes', 'ticket', tIds)
+      unlinkByRelation('scheduled_tickets', 'last_ticket_created', tIds)
+      unlinkByRelation('project_tasks', 'ticket', tIds)
+      unlinkByRelation('recurring_visit_templates', 'ticket', tIds)
+      unlinkByRelation('technician_locations', 'current_ticket', tIds)
+
+      // Por fim, os chamados em si.
+      for (let i = 0; i < tickets.length; i++) {
+        try {
+          $app.delete(tickets[i])
+          summary['tickets'] = (summary['tickets'] || 0) + 1
+        } catch (_) {}
       }
     }
 
@@ -361,24 +430,33 @@ routerAdd(
     try {
       const auditCol = $app.findCollectionByNameOrId('audit_logs')
       const log = new Record(auditCol)
-      log.set('action', 'Limpeza de chamados para produção')
-      log.set('entity_type', 'tickets')
-      log.set('entity_id', batchId)
-      log.set('description', 'Limpeza de chamados para produção (batch ' + batchId + ')')
-      log.set('old_values', '{}')
-      log.set('new_values', JSON.stringify({ deleted: summary, backed_up: backupSummary }))
-      log.set('origin', 'operador')
-      log.set('action_type', 'exclusao')
-      log.set('entity_collection', 'tickets')
-      log.set('entity_label', 'Limpeza de chamados para produção')
-      log.set('actor_name', actorName)
-      log.set('actor_role', 'admin')
-      log.set('user', auth.id)
+      safeSet(log, 'description', 'Limpeza de chamados para produção (batch ' + batchId + ')')
+      safeSet(log, 'action', 'reset_chamados_producao')
+      safeSet(log, 'entity_type', 'tickets')
+      safeSet(log, 'entity_collection', 'tickets')
+      safeSet(log, 'entity_label', 'Limpeza de chamados para produção')
+      safeSet(log, 'entity_id', batchId)
+      safeSet(log, 'action_type', 'exclusao')
+      safeSet(log, 'origin', 'operador')
+      safeSet(log, 'actor_name', actorName)
+      safeSet(log, 'actor_role', 'admin')
+      safeSet(log, 'user', auth.id)
+      safeSet(log, 'old_values', '{}')
+      safeSet(
+        log,
+        'new_values',
+        JSON.stringify({
+          batch_id: batchId,
+          actor_email: actorEmail,
+          deleted: summary,
+          backed_up: backupSummary,
+        }),
+      )
       try {
-        if (e.httpContext && e.httpContext.remoteAddr())
-          log.set('ip_address', e.httpContext.remoteAddr())
-        if (e.httpContext && e.httpContext.request())
-          log.set('user_agent', e.httpContext.request().header.get('User-Agent'))
+        log.set('ip_address', e.realIp())
+      } catch (_) {}
+      try {
+        log.set('user_agent', e.request.header().get('User-Agent'))
       } catch (_) {}
       $app.save(log)
     } catch (logErr) {
