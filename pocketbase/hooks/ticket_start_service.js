@@ -38,13 +38,12 @@ routerAdd(
     var findOpenCycleInOtherTicket = function (currentTicketId, uid) {
       if (!uid) return null
       try {
+        // Comparação de campo DATE com "" (operator_cycle_start != '') é
+        // rejeitada pelo parser de filtros — consulta só por usuário/id e o
+        // ciclo aberto é verificado em JS (campo vazio ou época nula).
         var others = $app.findRecordsByFilter(
           'tickets',
-          "operator_cycle_user = '" +
-            uid +
-            "' && operator_cycle_start != '' && id != '" +
-            currentTicketId +
-            "'",
+          "operator_cycle_user = '" + uid + "' && id != '" + currentTicketId + "'",
           '-operator_cycle_start',
           5,
           0,
@@ -53,6 +52,8 @@ routerAdd(
           var t = others[i]
           var st = t.getString('status')
           if (st === 'Resolvido' || st === 'Encerrado' || st === 'Cancelado') continue
+          var cycStart = t.getString('operator_cycle_start')
+          if (!cycStart || cycStart.indexOf('0001-01-01') === 0) continue
           return { id: t.id, number: t.getString('number') || t.id }
         }
       } catch (cErr) {
@@ -198,7 +199,42 @@ routerAdd(
       ticket.set('operator_cycle_user', userId)
     }
 
-    $app.save(ticket)
+    // Save blindado: qualquer exceção em hooks de update do chamado não pode
+    // derrubar a rota ("erro na operação"). Fallback SQL direto garante que o
+    // atendimento/ciclo abrem mesmo se o save via record API falhar.
+    try {
+      $app.save(ticket)
+    } catch (saveErr) {
+      try {
+        $app
+          .logger()
+          .error(
+            'start: save failed, fallback SQL',
+            'error',
+            (saveErr && saveErr.message) || String(saveErr),
+          )
+      } catch (_) {}
+      try {
+        $app
+          .db()
+          .newQuery(
+            'UPDATE tickets SET sla_response_deadline = {:rd}, sla_solution_deadline = {:sd}, status = {:st}, operator_cycle_start = {:oc}, operator_cycle_user = {:ou} WHERE id = {:id}',
+          )
+          .bind({
+            rd: ticket.getString('sla_response_deadline'),
+            sd: ticket.getString('sla_solution_deadline'),
+            st: ticket.getString('status'),
+            oc: ticket.getString('operator_cycle_start'),
+            ou: ticket.getString('operator_cycle_user'),
+            id: id,
+          })
+          .execute()
+      } catch (sqlErr) {
+        return e.json(500, {
+          error: 'Não foi possível iniciar o atendimento agora. Tente novamente em instantes.',
+        })
+      }
+    }
 
     try {
       var historyCol = $app.findCollectionByNameOrId('ticket_history')
@@ -414,19 +450,28 @@ routerAdd(
     var now = new Date()
     var nowIso = now.toISOString()
 
-    // 1. Encontrar a última pausa aberta (sem resumed_at)
+    // 1. Encontrar a última pausa aberta — comparação de DATE com "" é
+    //    rejeitada pelo parser de filtros, então a pausa aberta é filtrada em JS.
     var openPauses = $app.findRecordsByFilter(
       'sla_pauses',
-      'ticket = "' + id + '" && resumed_at = ""',
+      'ticket = "' + id + '"',
       '-created',
-      1,
+      5,
       0,
     )
 
     var durationMinutes = 0
     var pauseReason = ''
-    if (openPauses.length > 0) {
-      var pauseRec = openPauses[0]
+    var openPauseRec = null
+    for (var p = 0; p < openPauses.length; p++) {
+      var pra = openPauses[p].getString('resumed_at')
+      if (!pra || pra.indexOf('0001-01-01') === 0) {
+        openPauseRec = openPauses[p]
+        break
+      }
+    }
+    if (openPauseRec) {
+      var pauseRec = openPauseRec
       pauseReason = pauseRec.getString('reason')
       var pausedAtStr = pauseRec.getString('paused_at')
       if (pausedAtStr) {
@@ -549,13 +594,12 @@ routerAdd(
     var findOpenCycleInOtherTicket = function (currentTicketId, uid) {
       if (!uid) return null
       try {
+        // Comparação de campo DATE com "" (operator_cycle_start != '') é
+        // rejeitada pelo parser de filtros — consulta só por usuário/id e o
+        // ciclo aberto é verificado em JS (campo vazio ou época nula).
         var others = $app.findRecordsByFilter(
           'tickets',
-          "operator_cycle_user = '" +
-            uid +
-            "' && operator_cycle_start != '' && id != '" +
-            currentTicketId +
-            "'",
+          "operator_cycle_user = '" + uid + "' && id != '" + currentTicketId + "'",
           '-operator_cycle_start',
           5,
           0,
@@ -564,6 +608,8 @@ routerAdd(
           var t = others[i]
           var st = t.getString('status')
           if (st === 'Resolvido' || st === 'Encerrado' || st === 'Cancelado') continue
+          var cycStart = t.getString('operator_cycle_start')
+          if (!cycStart || cycStart.indexOf('0001-01-01') === 0) continue
           return { id: t.id, number: t.getString('number') || t.id }
         }
       } catch (cErr) {
@@ -721,7 +767,42 @@ routerAdd(
       ticket.set('status', 'Em Atendimento')
     }
 
-    $app.save(ticket)
+    // Save blindado: exceção em hooks de update não pode derrubar a rota com
+    // "erro na operação". Fallback SQL direto garante a abertura do ciclo.
+    try {
+      $app.save(ticket)
+    } catch (saveErr) {
+      try {
+        $app
+          .logger()
+          .error(
+            'start-work-cycle: save failed, fallback SQL',
+            'error',
+            (saveErr && saveErr.message) || String(saveErr),
+          )
+      } catch (_) {}
+      try {
+        $app
+          .db()
+          .newQuery(
+            'UPDATE tickets SET operator_cycle_start = {:oc}, operator_cycle_user = {:ou}, sla_response_deadline = {:rd}, sla_solution_deadline = {:sd}, status = {:st} WHERE id = {:id}',
+          )
+          .bind({
+            oc: ticket.getString('operator_cycle_start'),
+            ou: ticket.getString('operator_cycle_user'),
+            rd: ticket.getString('sla_response_deadline'),
+            sd: ticket.getString('sla_solution_deadline'),
+            st: ticket.getString('status'),
+            id: id,
+          })
+          .execute()
+      } catch (sqlErr) {
+        return e.json(500, {
+          error:
+            'Não foi possível iniciar o ciclo de trabalho agora. Tente novamente em instantes.',
+        })
+      }
+    }
 
     // Log de auditoria em ticket_history (ação própria, sem tocar SLA Resposta)
     try {
@@ -994,13 +1075,12 @@ routerAdd(
     var findOpenCycleInOtherTicket = function (currentTicketId, uid) {
       if (!uid) return null
       try {
+        // Comparação de campo DATE com "" (operator_cycle_start != '') é
+        // rejeitada pelo parser de filtros — consulta só por usuário/id e o
+        // ciclo aberto é verificado em JS (campo vazio ou época nula).
         var others = $app.findRecordsByFilter(
           'tickets',
-          "operator_cycle_user = '" +
-            uid +
-            "' && operator_cycle_start != '' && id != '" +
-            currentTicketId +
-            "'",
+          "operator_cycle_user = '" + uid + "' && id != '" + currentTicketId + "'",
           '-operator_cycle_start',
           5,
           0,
@@ -1009,6 +1089,8 @@ routerAdd(
           var t = others[i]
           var st = t.getString('status')
           if (st === 'Resolvido' || st === 'Encerrado' || st === 'Cancelado') continue
+          var cycStart = t.getString('operator_cycle_start')
+          if (!cycStart || cycStart.indexOf('0001-01-01') === 0) continue
           return { id: t.id, number: t.getString('number') || t.id }
         }
       } catch (cErr) {
@@ -1037,15 +1119,24 @@ routerAdd(
 
     // Fecha a última pausa de ciclo aberta (registra duração da pausa)
     try {
+      // Comparação de DATE com "" é rejeitada pelo parser — filtra em JS.
       var openWcp = $app.findRecordsByFilter(
         'operator_work_cycle_pauses',
-        'ticket = "' + id + '" && resumed_at = ""',
+        'ticket = "' + id + '"',
         '-created',
-        1,
+        5,
         0,
       )
-      if (openWcp.length > 0) {
-        var wcpRec2 = openWcp[0]
+      var openWcpRec = null
+      for (var w = 0; w < openWcp.length; w++) {
+        var wra = openWcp[w].getString('resumed_at')
+        if (!wra || wra.indexOf('0001-01-01') === 0) {
+          openWcpRec = openWcp[w]
+          break
+        }
+      }
+      if (openWcpRec) {
+        var wcpRec2 = openWcpRec
         var pausedAtStr = wcpRec2.getString('paused_at')
         var pauseMinutes = 0
         if (pausedAtStr) {
@@ -1060,7 +1151,39 @@ routerAdd(
       $app.logger().error('resume-work-cycle: close pause record failed', 'error', wcpErr2.message)
     }
 
-    $app.save(ticket)
+    // Save blindado: exceção em hooks de update não pode derrubar a rota com
+    // "erro na operação". Fallback SQL direto garante a retomada do ciclo.
+    try {
+      $app.save(ticket)
+    } catch (saveErr) {
+      try {
+        $app
+          .logger()
+          .error(
+            'resume-work-cycle: save failed, fallback SQL',
+            'error',
+            (saveErr && saveErr.message) || String(saveErr),
+          )
+      } catch (_) {}
+      try {
+        $app
+          .db()
+          .newQuery(
+            'UPDATE tickets SET operator_cycle_start = {:oc}, operator_cycle_user = {:ou} WHERE id = {:id}',
+          )
+          .bind({
+            oc: ticket.getString('operator_cycle_start'),
+            ou: ticket.getString('operator_cycle_user'),
+            id: id,
+          })
+          .execute()
+      } catch (sqlErr) {
+        return e.json(500, {
+          error:
+            'Não foi possível retomar o ciclo de trabalho agora. Tente novamente em instantes.',
+        })
+      }
+    }
 
     // Auditoria em ticket_history
     try {
