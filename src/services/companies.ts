@@ -79,7 +79,12 @@ export const updateCompanyDepartment = (
 export const deleteCompanyDepartment = (id: string) =>
   pb.collection('company_departments').delete(id)
 
-export const createCompanyAuditLog = (data: {
+// Desde a migração 0570, a escrita em `audit_logs` é exclusiva de superusuários:
+// o hook servidor A0_audit_log_system grava automaticamente a auditoria de cada
+// coleção monitorada (audit_settings). Chamadas diretas do cliente retornam 403
+// ("Only superusers") e quebram o fluxo de salvar — por isso esta função virou
+// no-op: assinatura mantida por compatibilidade com os chamadores existentes.
+export const createCompanyAuditLog = async (_data: {
   user: string
   action: string
   entity_type: string
@@ -87,4 +92,4 @@ export const createCompanyAuditLog = (data: {
   description?: string
   old_values?: Record<string, unknown>
   new_values?: Record<string, unknown>
-}) => pb.collection('audit_logs').create(data)
+}): Promise<{ id: string }> => ({ id: '' })
