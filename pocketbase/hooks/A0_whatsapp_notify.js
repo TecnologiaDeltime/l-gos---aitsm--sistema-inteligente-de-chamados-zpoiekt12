@@ -176,7 +176,7 @@ globalThis.waTicketVars = function (ticketRec) {
 // ----------
 // 1) Chamado criado
 // ----------
-onRecordCreate('tickets').add(function (e) {
+onRecordCreate(function (e) {
   // só enfileira no estado inicial (evita criações via migrações/seed)
   try {
     var st = e.record.getString('status')
@@ -193,12 +193,12 @@ onRecordCreate('tickets').add(function (e) {
     $app.logger().error('wa ticket_created failed', 'error', err.message)
   }
   return e.next()
-})
+}, 'tickets')
 
 // ----------
 // 2) Chamado capturado (auditado via ticket_history, action "Capturar Chamado")
 // ----------
-onRecordCreate('ticket_history').add(function (e) {
+onRecordCreate(function (e) {
   try {
     if (e.record.getString('action') === 'Capturar Chamado') {
       var ticketId = e.record.getString('ticket')
@@ -218,12 +218,12 @@ onRecordCreate('ticket_history').add(function (e) {
     $app.logger().error('wa ticket_captured failed', 'error', err.message)
   }
   return e.next()
-})
+}, 'ticket_history')
 
 // ----------
 // 3) Pausado / retomado
 // ----------
-onRecordUpdate('tickets').add(function (e) {
+onRecordUpdate(function (e) {
   try {
     var before = e.record.original().getString('status')
     var after = e.record.getString('status')
@@ -244,12 +244,12 @@ onRecordUpdate('tickets').add(function (e) {
     $app.logger().error('wa paused/resumed failed', 'error', err.message)
   }
   return e.next()
-})
+}, 'tickets')
 
 // ----------
 // 4) Aprovação solicitada
 // ----------
-onRecordCreate('approvals').add(function (e) {
+onRecordCreate(function (e) {
   try {
     var ticketId = e.record.getString('ticket')
     if (ticketId) {
@@ -261,7 +261,7 @@ onRecordCreate('approvals').add(function (e) {
     $app.logger().error('wa approval_requested failed', 'error', err.err || err.message)
   }
   return e.next()
-})
+}, 'approvals')
 
 // ----------
 // 5) SLA próximo do vencimento + vencidos — cron a cada 5 minutos.
@@ -269,7 +269,7 @@ onRecordCreate('approvals').add(function (e) {
 //    para aquele evento (a anti-duplicidade do waEnqueue impede
 //    re-enfileiramento por 30 min).
 // ----------
-cronAdd('*/5 * * * *', function () {
+cronAdd('whatsapp_sla_queue_cron', '*/5 * * * *', function () {
   var nowIso = new Date().toISOString()
   var nowMs = new Date(nowIso).getTime()
   var nearMs = nowMs + 30 * 60000 // janela de "próximo do vencimento": 30 min
