@@ -22,7 +22,15 @@ routerAdd(
       return null
     }
 
-    var ticket = $app.findRecordById('tickets', id)
+    var ticket = null
+    try {
+      ticket = $app.findRecordById('tickets', id)
+    } catch (fErr) {
+      return e.json(404, {
+        error:
+          'Chamado não encontrado (pode ter sido removido por outro usuário). Atualize a lista e tente novamente.',
+      })
+    }
 
     // BLOQUEIO DE CICLO DUPLO: helper 100% inline (JSVM — funções de topo de
     // arquivo NÃO são visíveis dentro dos callbacks). Se o operador já tem
@@ -257,7 +265,15 @@ routerAdd(
       return e.json(400, { error: 'Justificativa deve ter no mínimo 5 caracteres' })
     }
 
-    var ticket = $app.findRecordById('tickets', id)
+    var ticket = null
+    try {
+      ticket = $app.findRecordById('tickets', id)
+    } catch (fErr) {
+      return e.json(404, {
+        error:
+          'Chamado não encontrado (pode ter sido removido por outro usuário). Atualize a lista e tente novamente.',
+      })
+    }
     if (ticket.getBool('sla_paused')) {
       return e.json(400, { error: 'SLA já está pausado' })
     }
@@ -382,7 +398,15 @@ routerAdd(
     var userId = e.auth ? e.auth.id : ''
     if (!userId) return e.unauthorizedError('auth required')
 
-    var ticket = $app.findRecordById('tickets', id)
+    var ticket = null
+    try {
+      ticket = $app.findRecordById('tickets', id)
+    } catch (fErr) {
+      return e.json(404, {
+        error:
+          'Chamado não encontrado (pode ter sido removido por outro usuário). Atualize a lista e tente novamente.',
+      })
+    }
     if (!ticket.getBool('sla_paused')) {
       return e.json(400, { error: 'SLA não está pausado' })
     }
@@ -494,7 +518,15 @@ routerAdd(
     var userId = e.auth ? e.auth.id : ''
     if (!userId) return e.unauthorizedError('auth required')
 
-    var ticket = $app.findRecordById('tickets', id)
+    var ticket = null
+    try {
+      ticket = $app.findRecordById('tickets', id)
+    } catch (fErr) {
+      return e.json(404, {
+        error:
+          'Chamado não encontrado (pode ter sido removido por outro usuário). Atualize a lista e tente novamente.',
+      })
+    }
     var status = ticket.getString('status')
     if (status === 'Resolvido' || status === 'Encerrado' || status === 'Cancelado') {
       return e.json(400, { error: 'Não é possível iniciar ciclo em chamado finalizado' })
@@ -734,7 +766,15 @@ routerAdd(
     var userId = e.auth ? e.auth.id : ''
     if (!userId) return e.unauthorizedError('auth required')
 
-    var ticket = $app.findRecordById('tickets', id)
+    var ticket = null
+    try {
+      ticket = $app.findRecordById('tickets', id)
+    } catch (fErr) {
+      return e.json(404, {
+        error:
+          'Chamado não encontrado (pode ter sido removido por outro usuário). Atualize a lista e tente novamente.',
+      })
+    }
     var cycleStartStr = ticket.getString('operator_cycle_start')
     if (!cycleStartStr) {
       return e.json(200, {
@@ -823,7 +863,15 @@ routerAdd(
       return e.json(400, { error: 'Descrição obrigatória quando o motivo é "Outro"' })
     }
 
-    var ticket = $app.findRecordById('tickets', id)
+    var ticket = null
+    try {
+      ticket = $app.findRecordById('tickets', id)
+    } catch (fErr) {
+      return e.json(404, {
+        error:
+          'Chamado não encontrado (pode ter sido removido por outro usuário). Atualize a lista e tente novamente.',
+      })
+    }
     var cycleStartStr = ticket.getString('operator_cycle_start')
     if (!cycleStartStr) {
       return e.json(400, { error: 'Nenhum ciclo de trabalho ativo para pausar' })
@@ -917,7 +965,15 @@ routerAdd(
     var userId = e.auth ? e.auth.id : ''
     if (!userId) return e.unauthorizedError('auth required')
 
-    var ticket = $app.findRecordById('tickets', id)
+    var ticket = null
+    try {
+      ticket = $app.findRecordById('tickets', id)
+    } catch (fErr) {
+      return e.json(404, {
+        error:
+          'Chamado não encontrado (pode ter sido removido por outro usuário). Atualize a lista e tente novamente.',
+      })
+    }
     if (ticket.getString('operator_cycle_start')) {
       return e.json(200, {
         success: true,
@@ -1069,7 +1125,15 @@ routerAdd(
       return e.json(400, { error: 'Tempo gasto de acompanhamento inválido' })
     }
 
-    var ticket = $app.findRecordById('tickets', id)
+    var ticket = null
+    try {
+      ticket = $app.findRecordById('tickets', id)
+    } catch (fErr) {
+      return e.json(404, {
+        error:
+          'Chamado não encontrado (pode ter sido removido por outro usuário). Atualize a lista e tente novamente.',
+      })
+    }
 
     // Formata tempo gasto em HH:MM:SS
     var ah = Math.floor(durationSeconds / 3600)
