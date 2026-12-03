@@ -41,7 +41,9 @@ onRecordCreate((e) => {
   if (subCategoryId) {
     try {
       var subCat = $app.findRecordById('tkt_categories', subCategoryId)
-      var parent = subCat.getString('parent')
+      // Atividade excluída (soft-delete) não herda características.
+      if (subCat && subCat.getBool('deleted')) subCat = null
+      var parent = subCat ? subCat.getString('parent') : ''
       if (parent) {
         var impact = subCat.getString('impact')
         var urgency = subCat.getString('urgency')
@@ -71,8 +73,10 @@ onRecordCreate((e) => {
     if (subCategoryId) {
       try {
         var act = $app.findRecordById('tkt_categories', subCategoryId)
-        var actResp = act.getInt('sla_response_minutes') || 0
-        var actSol = act.getInt('sla_solution_minutes') || 0
+        // Atividade excluída (soft-delete) NUNCA aplica SLA.
+        if (act && act.getBool('deleted')) act = null
+        var actResp = (act && act.getInt('sla_response_minutes')) || 0
+        var actSol = (act && act.getInt('sla_solution_minutes')) || 0
         if (actResp > 0) targetResp = actResp
         if (actSol > 0) targetSol = actSol
         actName = act.getString('name') || ''
@@ -85,6 +89,7 @@ onRecordCreate((e) => {
     if (categoryId && (targetResp <= 0 || targetSol <= 0)) {
       try {
         var mainCat = $app.findRecordById('tkt_categories', categoryId)
+        if (mainCat && mainCat.getBool('deleted')) mainCat = null
         if (mainCat) {
           if (targetResp <= 0) targetResp = mainCat.getInt('sla_response_minutes') || 0
           if (targetSol <= 0) targetSol = mainCat.getInt('sla_solution_minutes') || 0
@@ -242,7 +247,18 @@ onRecordAfterCreateSuccess((e) => {
     // Carregar catálogo de atividades e subatividades
     var allCategories = []
     try {
-      allCategories = e.app.findRecordsByFilter('tkt_categories', 'id != ""', 'name', 0, 0)
+      var rawCats = e.app.findRecordsByFilter('tkt_categories', 'id != ""', 'name', 0, 0)
+      // CONFORMIDADE: nunca oferecer à IA atividades EXCLUÍDAS (soft-delete) ou
+      // inativas — duplicatas excluídas do catálogo concorriam na triagem e
+      // aplicavam SLA antigo (caso 'Computador não liga': 240min da duplicata
+      // excluída em vez dos 480min da atividade ativa).
+      allCategories = []
+      for (var rc = 0; rc < rawCats.length; rc++) {
+        var rcCat = rawCats[rc]
+        if (rcCat.getBool('deleted')) continue
+        if (rcCat.get('active') === false) continue
+        allCategories.push(rcCat)
+      }
     } catch (errCats) {
       console.warn('[AI_AUTO_TRIAGE] Falha ao carregar tkt_categories:', errCats)
       return e.next()

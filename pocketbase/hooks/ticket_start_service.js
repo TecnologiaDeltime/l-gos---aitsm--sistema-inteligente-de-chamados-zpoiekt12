@@ -28,6 +28,10 @@ routerAdd(
         if (subId) {
           try {
             var subRec = $app.findRecordById('tkt_categories', subId)
+            // Atividade excluída (soft-delete) NUNCA aplica SLA — duplicatas
+            // excluídas do catálogo causavam prazo errado (caso 'Computador
+            // não liga': 240min da duplicata excluída vs 480min da ativa).
+            if (subRec && subRec.getBool('deleted')) subRec = null
             if (subRec) {
               aResp = subRec.getInt('sla_response_minutes') || 0
               aSol = subRec.getInt('sla_solution_minutes') || 0
@@ -38,6 +42,7 @@ routerAdd(
         if (mainId && (aResp <= 0 || aSol <= 0)) {
           try {
             var mainRec = $app.findRecordById('tkt_categories', mainId)
+            if (mainRec && mainRec.getBool('deleted')) mainRec = null
             if (mainRec) {
               if (aResp <= 0) aResp = mainRec.getInt('sla_response_minutes') || 0
               if (aSol <= 0) aSol = mainRec.getInt('sla_solution_minutes') || 0
@@ -621,21 +626,24 @@ routerAdd(
 
         if (subId) {
           try {
-            var subRec = $app.findRecordById('tkt_categories', subId)
-            if (subRec) {
-              aResp = subRec.getInt('sla_response_minutes') || 0
-              aSol = subRec.getInt('sla_solution_minutes') || 0
-              actName = subRec.getString('name') || ''
+            var subRecord = $app.findRecordById('tkt_categories', subId)
+            // Atividade excluída (soft-delete) NUNCA aplica SLA.
+            if (subRecord && subRecord.getBool('deleted')) subRecord = null
+            if (subRecord) {
+              aResp = subRecord.getInt('sla_response_minutes') || 0
+              aSol = subRecord.getInt('sla_solution_minutes') || 0
+              actName = subRecord.getString('name') || ''
             }
           } catch (_) {}
         }
         if (mainId && (aResp <= 0 || aSol <= 0)) {
           try {
-            var mainRec = $app.findRecordById('tkt_categories', mainId)
-            if (mainRec) {
-              if (aResp <= 0) aResp = mainRec.getInt('sla_response_minutes') || 0
-              if (aSol <= 0) aSol = mainRec.getInt('sla_solution_minutes') || 0
-              if (!actName) actName = mainRec.getString('name') || ''
+            var mainRecord = $app.findRecordById('tkt_categories', mainId)
+            if (mainRecord && mainRecord.getBool('deleted')) mainRecord = null
+            if (mainRecord) {
+              if (aResp <= 0) aResp = mainRecord.getInt('sla_response_minutes') || 0
+              if (aSol <= 0) aSol = mainRecord.getInt('sla_solution_minutes') || 0
+              if (!actName) actName = mainRecord.getString('name') || ''
             }
           } catch (_) {}
         }

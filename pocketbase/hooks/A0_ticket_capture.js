@@ -121,7 +121,9 @@ routerAdd(
       if (subCatId) {
         try {
           var subCatRec = $app.findRecordById('tkt_categories', subCatId)
-          var sResp = subCatRec.getInt('sla_response_minutes') || 0
+          // Atividade excluída (soft-delete) NUNCA aplica SLA.
+          if (subCatRec && subCatRec.getBool('deleted')) subCatRec = null
+          var sResp = (subCatRec && subCatRec.getInt('sla_response_minutes')) || 0
           if (sResp > 0) {
             targetRespMin = sResp
             if (!slaSourceLabel)
@@ -132,7 +134,8 @@ routerAdd(
       if (!targetRespMin && catId) {
         try {
           var catRec = $app.findRecordById('tkt_categories', catId)
-          var cResp = catRec.getInt('sla_response_minutes') || 0
+          if (catRec && catRec.getBool('deleted')) catRec = null
+          var cResp = (catRec && catRec.getInt('sla_response_minutes')) || 0
           if (cResp > 0) {
             targetRespMin = cResp
             if (!slaSourceLabel)
@@ -205,7 +208,9 @@ routerAdd(
       if (subCatIdSol) {
         try {
           var subRecSol = $app.findRecordById('tkt_categories', subCatIdSol)
-          var sSol = subRecSol.getInt('sla_solution_minutes') || 0
+          // Atividade excluída (soft-delete) NUNCA aplica SLA.
+          if (subRecSol && subRecSol.getBool('deleted')) subRecSol = null
+          var sSol = (subRecSol && subRecSol.getInt('sla_solution_minutes')) || 0
           if (sSol > 0) {
             targetSolMin = sSol
             solSourceLabel = 'Atividade: ' + (subRecSol.getString('name') || 'Catálogo')
@@ -215,7 +220,8 @@ routerAdd(
       if (!targetSolMin && catIdSol) {
         try {
           var catRecSol = $app.findRecordById('tkt_categories', catIdSol)
-          var cSol = catRecSol.getInt('sla_solution_minutes') || 0
+          if (catRecSol && catRecSol.getBool('deleted')) catRecSol = null
+          var cSol = (catRecSol && catRecSol.getInt('sla_solution_minutes')) || 0
           if (cSol > 0) {
             targetSolMin = cSol
             solSourceLabel = 'Atividade: ' + (catRecSol.getString('name') || 'Catálogo')

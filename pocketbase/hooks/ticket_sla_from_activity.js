@@ -51,6 +51,10 @@ onRecordUpdate((e) => {
     if (newSub) {
       try {
         var sub = $app.findRecordById('tkt_categories', newSub)
+        // Atividade excluída (soft-delete) NUNCA aplica SLA — duplicatas
+        // excluídas do catálogo causavam prazo errado (caso 'Computador
+        // não liga': 240min da duplicata excluída vs 480min da ativa).
+        if (sub && sub.getBool('deleted')) sub = null
         if (sub) {
           resp = sub.getInt('sla_response_minutes') || 0
           sol = sub.getInt('sla_solution_minutes') || 0
@@ -61,6 +65,7 @@ onRecordUpdate((e) => {
     if (newCat && (resp <= 0 || sol <= 0)) {
       try {
         var main = $app.findRecordById('tkt_categories', newCat)
+        if (main && main.getBool('deleted')) main = null
         if (main) {
           if (resp <= 0) resp = main.getInt('sla_response_minutes') || 0
           if (sol <= 0) sol = main.getInt('sla_solution_minutes') || 0

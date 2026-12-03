@@ -232,9 +232,18 @@ routerAdd(
     }
 
     // 3. Montar catálogo completo de atividades e subatividades
+    // CONFORMIDADE: nunca oferecer à IA atividades EXCLUÍDAS (soft-delete) ou
+    // inativas — duplicatas excluídas do catálogo concorriam na triagem e
+    // aplicavam SLA antigo (caso 'Computador não liga': 240min da duplicata
+    // excluída em vez dos 480min da atividade ativa).
     let allCategories = []
     try {
-      allCategories = $app.findRecordsByFilter('tkt_categories', 'id != ""', 'name', 0, 0)
+      const rawCats = $app.findRecordsByFilter('tkt_categories', 'id != ""', 'name', 0, 0)
+      for (let rc = 0; rc < rawCats.length; rc++) {
+        if (rawCats[rc].getBool('deleted')) continue
+        if (rawCats[rc].get('active') === false) continue
+        allCategories.push(rawCats[rc])
+      }
     } catch (errCats) {
       dbg.push('falha ao ler tkt_categories: ' + errCats)
     }
@@ -897,9 +906,16 @@ routerAdd(
     }
 
     // 2. Montar catálogo completo de atividades e subatividades
+    // CONFORMIDADE: nunca oferecer à IA atividades EXCLUÍDAS (soft-delete) ou
+    // inativas (mesma regra do bloco de triagem acima).
     let allCategories = []
     try {
-      allCategories = $app.findRecordsByFilter('tkt_categories', 'id != ""', 'name', 0, 0)
+      const rawCats2 = $app.findRecordsByFilter('tkt_categories', 'id != ""', 'name', 0, 0)
+      for (let rc2 = 0; rc2 < rawCats2.length; rc2++) {
+        if (rawCats2[rc2].getBool('deleted')) continue
+        if (rawCats2[rc2].get('active') === false) continue
+        allCategories.push(rawCats2[rc2])
+      }
     } catch (_) {}
 
     const parentCategories = []
