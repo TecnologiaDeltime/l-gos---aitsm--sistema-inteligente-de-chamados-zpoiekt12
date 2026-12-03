@@ -453,10 +453,14 @@ routerAdd(
         }),
       )
       try {
-        log.set('ip_address', e.realIp())
+        // `header` é PROPRIEDADE de e.request (não método); remoteAddr via
+        // httpContext, mesmo padrão de A0_audit_log_system.js.
+        if (e.httpContext && e.httpContext.remoteAddr()) {
+          log.set('ip_address', e.httpContext.remoteAddr())
+        }
       } catch (_) {}
       try {
-        log.set('user_agent', e.request.header().get('User-Agent'))
+        log.set('user_agent', e.request.header.get('User-Agent'))
       } catch (_) {}
       $app.save(log)
     } catch (logErr) {
