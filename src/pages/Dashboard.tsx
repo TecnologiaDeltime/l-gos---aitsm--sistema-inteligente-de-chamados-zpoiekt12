@@ -20,6 +20,8 @@ import { SlaProgressBar } from '@/components/SlaProgressBar'
 import { useRegisterRefresh } from '@/contexts/AutoRefreshContext'
 import { Link } from 'react-router-dom'
 import { cn } from '@/lib/utils'
+import { AgentsDashboardSection } from '@/components/dashboard/agents/AgentsDashboardSection'
+import { usePermissions } from '@/hooks/use-permissions'
 
 const PENDING_STATUSES = [
   'Aguardando Cliente',
@@ -63,6 +65,13 @@ interface KpiConfig {
   color: string
   bg: string
   filterKey: FilterKey
+}
+
+/** Painel de Agentes embutido — só renderiza com dashboard.agents_dashboard_view. */
+function AgentsSection() {
+  const permissions = usePermissions()
+  if (!permissions.canAccessItem('dashboard', 'agents_dashboard_view')) return null
+  return <AgentsDashboardSection />
 }
 
 export default function Dashboard() {
@@ -355,6 +364,8 @@ export default function Dashboard() {
           </div>
         </CardContent>
       </Card>
+
+      <AgentsSection />
     </div>
   )
 }

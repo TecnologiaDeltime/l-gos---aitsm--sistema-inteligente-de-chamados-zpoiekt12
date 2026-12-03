@@ -348,6 +348,13 @@ export default function Layout() {
       icon: Presentation,
       show: permissions.canAccessItem('dashboard', 'apresentacao_executiva'),
     },
+    {
+      label: 'Painel de Agentes',
+      path: '/dashboard/agentes',
+      icon: Bot,
+      description: 'Agentes e automações: situação, última ação, atuação e acurácia',
+      show: permissions.canAccessItem('dashboard', 'agents_dashboard_view'),
+    },
   ]
 
   const dashboardGroupVisible =

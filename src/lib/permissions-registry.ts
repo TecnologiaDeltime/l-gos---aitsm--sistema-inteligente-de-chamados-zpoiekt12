@@ -66,6 +66,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
           'Apresentação de slides com a direção do sistema LÓGOS AITSM — módulos, automações, IA e números',
         path: '/apresentacao',
       },
+      {
+        key: 'agents_dashboard_view',
+        label: 'Painel de Agentes',
+        description:
+          'Visão dos agentes e automações: situação ligado/desligado, última ação, percentual de atuação e acurácia',
+        path: '/dashboard/agentes',
+      },
     ],
   },
   {

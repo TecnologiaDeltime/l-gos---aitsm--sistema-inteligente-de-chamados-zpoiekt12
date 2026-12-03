@@ -51,6 +51,7 @@ import SatisfactionDashboard from '@/pages/satisfaction/SatisfactionDashboard'
 import SurveyPublic from '@/pages/satisfaction/SurveyPublic'
 import ExecutiveDashboard from '@/pages/dashboard/ExecutiveDashboard'
 import OperatorDashboard from '@/pages/dashboard/OperatorDashboard'
+import AgentesDashboardPage from '@/pages/dashboard/AgentesDashboardPage'
 import ContractConsumptionDashboard from '@/pages/contracts/ContractConsumptionDashboard'
 import ConsumoContratosPlaceholder from '@/pages/contracts/ConsumoContratosPlaceholder'
 import DashboardContratosPlaceholder from '@/pages/contracts/DashboardContratosPlaceholder'
@@ -239,6 +240,14 @@ const App = () => (
                 {/* Central de Ajuda: manual de utilização — visível a todos os logados */}
                 <Route path="/ajuda" element={<HelpCenter />} />
                 <Route path="/dashboard" element={<Dashboard />} />
+                <Route
+                  path="/dashboard/agentes"
+                  element={
+                    <ProtectedRoute requiredModule="dashboard" requiredItem="agents_dashboard_view">
+                      <AgentesDashboardPage />
+                    </ProtectedRoute>
+                  }
+                />
                 <Route
                   path="/operator-dashboard"
                   element={
