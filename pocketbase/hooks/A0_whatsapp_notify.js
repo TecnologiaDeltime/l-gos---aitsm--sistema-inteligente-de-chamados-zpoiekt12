@@ -8,10 +8,12 @@
 // Eventos observados (coleção tickets):
 //   - ticket_created:        onCreate de tickets (status inicial)
 //   - ticket_captured:       onCreate de ticket_history com action "Capturar Chamado"
+//     (mesma string usada pelo frontend em TicketSheetHeader / captureTicket)
 //   - ticket_paused:         onUpdate de tickets (status -> Pausado)
 //   - ticket_resumed:        onUpdate de tickets (status sai de Pausado)
+//   - sla_response_near:          cron a cada 5 min (prazo <= 30 min no futuro)
 //   - sla_response_overdue / sla_solution_overdue: verificado por cron a cada 5 min
-//   - approval_requested:    onCreate de ticket_approvals
+//   - approval_requested:    onCreate de approvals
 //
 // Cada disparo respeita: canal global habilitado + evento habilitado +
 // template salvo (com fallback para o padrão do catálogo).
@@ -29,12 +31,12 @@ var WA_CATALOG = {
   ticket_captured: {
     label: 'Chamado capturado',
     template:
-      '🙋 Chamado {{ticket}} capturado por {{operador}}.\nCliente: {{cliente}}\nStatus: {{status}}',
+      '👤 Chamado {{ticket}} capturado por {{operador}}.\nCliente: {{cliente}}\nStatus: {{status}}',
   },
-  sla_response_near_due: {
+  sla_response_near: {
     label: 'SLA Resposta próximo do vencimento',
     template:
-      '⏰ Chamado {{ticket}}: SLA de Resposta próximo do vencimento ({{prazo}}).\nCliente: {{cliente}}\nPrioridade: {{prioridade}}',
+      '⏰ Atenção: SLA Resposta do chamado {{ticket}} vence em breve ({{prazo}}).\nCliente: {{cliente}}\nPrioridade: {{prioridade}}\nOperador: {{operador}}',
   },
   sla_response_overdue: {
     label: 'SLA Resposta vencido',
@@ -105,7 +107,7 @@ globalThis.waEnqueue = function (eventKey, vars, ticketRec, recipientName) {
     if (dup.length > 0) return false
 
     // 4) Template (salvo > padrão do catálogo) + variáveis
-    var tpl = evRows[0].getString('template') || WA_CATALOG[eventKey].template
+    var tpl = evRows[0].getString('template') || (WA_CATALOG[eventKey] || {}).template || ''
     var message = tpl
       .replace(/\{\{\s*ticket\s*\}\}/g, vars.ticket || '')
       .replace(/\{\{\s*cliente\s*\}\}/g, vars.cliente || '')
@@ -145,7 +147,7 @@ globalThis.waTicketVars = function (ticketRec) {
     titulo: ticketRec.getString('title') || '',
     recipient: '',
   }
-  vars.ticket = ticketRec.getString('ticket_number') || ticketRec.id
+  vars.ticket = ticketRec.getString('number') || ticketRec.id
   try {
     var companyId = ticketRec.getString('company')
     if (companyId) {
@@ -247,7 +249,7 @@ onRecordUpdate('tickets').add(function (e) {
 // ----------
 // 4) Aprovação solicitada
 // ----------
-onRecordCreate('ticket_approvals').add(function (e) {
+onRecordCreate('approvals').add(function (e) {
   try {
     var ticketId = e.record.getString('ticket')
     if (ticketId) {
@@ -262,13 +264,38 @@ onRecordCreate('ticket_approvals').add(function (e) {
 })
 
 // ----------
-// 5) SLA vencidos (SLA Resposta / SLA Solução) — cron a cada 5 minutos.
-//    Percorre chamados com SLA violado e ainda sem fila para aquele evento
-//    (a anti-duplicidade do waEnqueue impede re-enfileiramento).
+// 5) SLA próximo do vencimento + vencidos — cron a cada 5 minutos.
+//    Percorre chamados com SLA violado (ou prestes a violar) e ainda sem fila
+//    para aquele evento (a anti-duplicidade do waEnqueue impede
+//    re-enfileiramento por 30 min).
 // ----------
 cronAdd('*/5 * * * *', function () {
   var nowIso = new Date().toISOString()
   var nowMs = new Date(nowIso).getTime()
+  var nearMs = nowMs + 30 * 60000 // janela de "próximo do vencimento": 30 min
+
+  // SLA Resposta próximo do vencimento: prazo nos próximos 30 min,
+  // resposta ainda não dada e chamado em aberto.
+  try {
+    var respNear = $app.findRecordsByFilter(
+      'tickets',
+      'sla_response_deadline != "" && sla_response_at = "" && sla_response_deadline >= "' +
+        nowIso +
+        '" && sla_response_deadline <= "' +
+        new Date(nearMs).toISOString() +
+        '" && (status != "Resolvido" && status != "Encerrado" && status != "Cancelado")',
+      '',
+      50,
+      0,
+    )
+    for (var k = 0; k < respNear.length; k++) {
+      var t0 = respNear[k]
+      var vars0 = globalThis.waTicketVars(t0)
+      globalThis.waEnqueue('sla_response_near', vars0, t0, vars0.recipientName || 'Fila automática')
+    }
+  } catch (err0) {
+    $app.logger().error('wa sla_response_near cron failed', 'error', err0.message)
+  }
 
   // SLA Resposta vencido: prazo passado e resposta ainda não dada.
   try {
