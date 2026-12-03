@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -26,12 +26,15 @@ import { formatMinutes, parseDurationToSeconds, validateHHMMSS } from '@/lib/dur
 import { DurationInput } from '@/components/ui/DurationInput'
 import { Users } from 'lucide-react'
 
+const normalizeName = (s: string) => (s || '').trim().toLowerCase()
+
 interface ActivityCatalogDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onSaved: () => void
   editingCategory?: CategoryRecord | null
   mainCategories: CategoryRecord[]
+  allCategories?: CategoryRecord[]
   presetParent?: string
 }
 
@@ -41,6 +44,7 @@ export function ActivityCatalogDialog({
   onSaved,
   editingCategory,
   mainCategories,
+  allCategories,
   presetParent,
 }: ActivityCatalogDialogProps) {
   const { toast } = useToast()
@@ -91,9 +95,36 @@ export function ActivityCatalogDialog({
   const isSub = !!parent
   const computedPriority = isSub ? computePriority(impact, urgency) : ''
 
+  // Validação client-side de duplicidade (defesa extra — o backend também bloqueia):
+  // compara apenas com atividades ATIVAS e NÃO EXCLUÍDAS dentro do mesmo escopo
+  // de agrupamento (parent), ignorando o próprio registro em edição.
+  const duplicateName = useMemo(() => {
+    const effectiveParent = parent || ''
+    const list = allCategories || [...mainCategories, ...[]]
+    const norm = normalizeName(name)
+    if (!norm) return null
+    const dup = list.find(
+      (c) =>
+        c.id !== editingCategory?.id &&
+        c.active !== false &&
+        !c.deleted &&
+        normalizeName(c.name) === norm &&
+        (c.parent || '') === effectiveParent,
+    )
+    return dup ? dup.name : null
+  }, [allCategories, mainCategories, name, parent, editingCategory?.id])
+
+  const dupError = duplicateName
+    ? `Já existe uma atividade ativa com o nome "${duplicateName}" no catálogo.`
+    : ''
+
   const handleSave = async () => {
     if (!name.trim()) {
       toast({ title: 'Nome é obrigatório', variant: 'destructive' })
+      return
+    }
+    if (dupError) {
+      toast({ title: dupError, variant: 'destructive' })
       return
     }
     const respSeconds = slaResponse ? parseDurationToSeconds(slaResponse) : null
@@ -181,7 +212,12 @@ export function ActivityCatalogDialog({
       onOpenChange(false)
       onSaved()
     } catch (err: any) {
-      toast({ title: 'Erro ao salvar', description: err.message, variant: 'destructive' })
+      const msg: string = err?.message || ''
+      if (msg.includes('existe uma atividade')) {
+        toast({ title: 'Atividade duplicada', description: msg, variant: 'destructive' })
+      } else {
+        toast({ title: 'Erro ao salvar', description: msg, variant: 'destructive' })
+      }
     } finally {
       setSaving(false)
     }
@@ -189,18 +225,23 @@ export function ActivityCatalogDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{editingCategory ? 'Editar Atividade' : 'Nova Atividade'}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-1">
-            <Label className="text-xs">Nome *</Label>
+            <Label className="text-xs" htmlFor="activity-name">
+              Nome *
+            </Label>
             <Input
+              id="activity-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Ex: Computador não liga"
+              aria-invalid={!!dupError}
             />
+            {dupError && <p className="text-[11px] text-red-500">{dupError}</p>}
           </div>
           <div className="space-y-1">
             <Label className="text-xs">Descrição</Label>

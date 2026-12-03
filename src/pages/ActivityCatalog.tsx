@@ -340,6 +340,7 @@ export default function ActivityCatalog() {
         onSaved={loadData}
         editingCategory={editing}
         mainCategories={catalog.main}
+        allCategories={[...catalog.main, ...catalog.sub]}
         presetParent={presetParent}
       />
 
