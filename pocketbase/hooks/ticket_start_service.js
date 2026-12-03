@@ -24,6 +24,49 @@ routerAdd(
 
     var ticket = $app.findRecordById('tickets', id)
 
+    // BLOQUEIO DE CICLO DUPLO: helper 100% inline (JSVM — funções de topo de
+    // arquivo NÃO são visíveis dentro dos callbacks). Se o operador já tem
+    // ciclo aberto em OUTRO chamado (não finalizado), o Play é recusado 409.
+    var findOpenCycleInOtherTicket = function (currentTicketId, uid) {
+      if (!uid) return null
+      try {
+        var others = $app.findRecordsByFilter(
+          'tickets',
+          "operator_cycle_user = '" +
+            uid +
+            "' && operator_cycle_start != '' && id != '" +
+            currentTicketId +
+            "'",
+          '-operator_cycle_start',
+          5,
+          0,
+        )
+        for (var i = 0; i < others.length; i++) {
+          var t = others[i]
+          var st = t.getString('status')
+          if (st === 'Resolvido' || st === 'Encerrado' || st === 'Cancelado') continue
+          return { id: t.id, number: t.getString('number') || t.id }
+        }
+      } catch (cErr) {
+        // Falha na consulta NUNCA bloqueia o Play (fail-open): loga e deixa passar.
+        try {
+          $app.logger().error('ticket_start_service: cycle-check failed', 'error', cErr.message)
+        } catch (_) {}
+      }
+      return null
+    }
+    var cycleBlock = findOpenCycleInOtherTicket(id, userId)
+    if (cycleBlock) {
+      return e.json(409, {
+        error:
+          'Você já possui um ciclo de trabalho iniciado no chamado #' +
+          cycleBlock.number +
+          '. Finalize aquele ciclo antes de iniciar um novo.',
+        active_ticket_number: cycleBlock.number,
+        active_ticket_id: cycleBlock.id,
+      })
+    }
+
     var existingStart = ticket.getString('sla_response_start')
     if (existingStart) {
       return e.json(400, { error: 'Atendimento já iniciado' })
@@ -468,6 +511,49 @@ routerAdd(
       })
     }
 
+    // BLOQUEIO DE CICLO DUPLO: helper 100% inline (JSVM — funções de topo de
+    // arquivo NÃO são visíveis dentro dos callbacks). Se o operador já tem
+    // ciclo aberto em OUTRO chamado (não finalizado), o Play é recusado 409.
+    var findOpenCycleInOtherTicket = function (currentTicketId, uid) {
+      if (!uid) return null
+      try {
+        var others = $app.findRecordsByFilter(
+          'tickets',
+          "operator_cycle_user = '" +
+            uid +
+            "' && operator_cycle_start != '' && id != '" +
+            currentTicketId +
+            "'",
+          '-operator_cycle_start',
+          5,
+          0,
+        )
+        for (var i = 0; i < others.length; i++) {
+          var t = others[i]
+          var st = t.getString('status')
+          if (st === 'Resolvido' || st === 'Encerrado' || st === 'Cancelado') continue
+          return { id: t.id, number: t.getString('number') || t.id }
+        }
+      } catch (cErr) {
+        // Falha na consulta NUNCA bloqueia o Play (fail-open): loga e deixa passar.
+        try {
+          $app.logger().error('ticket_start_service: cycle-check failed', 'error', cErr.message)
+        } catch (_) {}
+      }
+      return null
+    }
+    var cycleBlock = findOpenCycleInOtherTicket(id, userId)
+    if (cycleBlock) {
+      return e.json(409, {
+        error:
+          'Você já possui um ciclo de trabalho iniciado no chamado #' +
+          cycleBlock.number +
+          '. Finalize aquele ciclo antes de iniciar um novo.',
+        active_ticket_number: cycleBlock.number,
+        active_ticket_id: cycleBlock.id,
+      })
+    }
+
     // Helper de prazo 100% inline (JSVM): bhComputeDeadline/TZ_OFFSET são
     // publicados por A1_sla_business_hours.js via globalThis e NÃO existem como
     // identificadores "nus" dentro do callback (ReferenceError em produção).
@@ -844,6 +930,49 @@ routerAdd(
     var status = ticket.getString('status')
     if (status === 'Resolvido' || status === 'Encerrado' || status === 'Cancelado') {
       return e.json(400, { error: 'Não é possível retomar ciclo em chamado finalizado' })
+    }
+
+    // BLOQUEIO DE CICLO DUPLO: helper 100% inline (JSVM — funções de topo de
+    // arquivo NÃO são visíveis dentro dos callbacks). Se o operador já tem
+    // ciclo aberto em OUTRO chamado (não finalizado), a Retomada é recusada 409.
+    var findOpenCycleInOtherTicket = function (currentTicketId, uid) {
+      if (!uid) return null
+      try {
+        var others = $app.findRecordsByFilter(
+          'tickets',
+          "operator_cycle_user = '" +
+            uid +
+            "' && operator_cycle_start != '' && id != '" +
+            currentTicketId +
+            "'",
+          '-operator_cycle_start',
+          5,
+          0,
+        )
+        for (var i = 0; i < others.length; i++) {
+          var t = others[i]
+          var st = t.getString('status')
+          if (st === 'Resolvido' || st === 'Encerrado' || st === 'Cancelado') continue
+          return { id: t.id, number: t.getString('number') || t.id }
+        }
+      } catch (cErr) {
+        // Falha na consulta NUNCA bloqueia o Play (fail-open): loga e deixa passar.
+        try {
+          $app.logger().error('ticket_start_service: cycle-check failed', 'error', cErr.message)
+        } catch (_) {}
+      }
+      return null
+    }
+    var cycleBlock = findOpenCycleInOtherTicket(id, userId)
+    if (cycleBlock) {
+      return e.json(409, {
+        error:
+          'Você já possui um ciclo de trabalho iniciado no chamado #' +
+          cycleBlock.number +
+          '. Finalize aquele ciclo antes de iniciar um novo.',
+        active_ticket_number: cycleBlock.number,
+        active_ticket_id: cycleBlock.id,
+      })
     }
 
     var now = new Date().toISOString()

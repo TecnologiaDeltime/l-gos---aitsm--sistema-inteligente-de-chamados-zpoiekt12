@@ -58,7 +58,7 @@ import { TicketSheetTabs, type HistoryRecord } from '@/components/tickets/Ticket
 import { TicketSheetRightColumn } from '@/components/tickets/TicketSheetRightColumn'
 import { TicketSheetHeader } from '@/components/tickets/TicketSheetHeader'
 import { parseHHMMToMinutes, formatSeconds } from '@/lib/duration'
-import { getErrorMessage } from '@/lib/pocketbase/errors'
+import { getErrorMessage, getServerValidationMessage } from '@/lib/pocketbase/errors'
 import { formatDateTime } from '@/lib/date-format'
 
 const CLOSED_STATUSES = ['Resolvido', 'Encerrado', 'Cancelado']
@@ -219,9 +219,13 @@ export default function TicketDetail({ variant = 'page', ticketId }: TicketDetai
       toast({ title: successTitle })
       await refreshTicket()
     } catch (err) {
+      // Validações do servidor (ex.: 409 de ciclo duplo vindo do hook
+      // ticket_start_service) têm mensagem própria e amigável — mostra-a em vez
+      // do texto técnico do ClientResponseError.
+      const serverMsg = getServerValidationMessage(err)
       toast({
         title: 'Erro na operação',
-        description: getErrorMessage(err),
+        description: serverMsg || getErrorMessage(err),
         variant: 'destructive',
       })
     } finally {
@@ -269,7 +273,7 @@ export default function TicketDetail({ variant = 'page', ticketId }: TicketDetai
     } catch (err) {
       toast({
         title: 'Erro ao enviar para aprovação',
-        description: getErrorMessage(err),
+        description: getServerValidationMessage(err) || getErrorMessage(err),
         variant: 'destructive',
       })
     } finally {
@@ -308,7 +312,7 @@ export default function TicketDetail({ variant = 'page', ticketId }: TicketDetai
     } catch (err) {
       toast({
         title: 'Erro ao registrar interação',
-        description: getErrorMessage(err),
+        description: getServerValidationMessage(err) || getErrorMessage(err),
         variant: 'destructive',
       })
     } finally {
@@ -332,7 +336,7 @@ export default function TicketDetail({ variant = 'page', ticketId }: TicketDetai
     } catch (err) {
       toast({
         title: 'Erro ao enviar anexo',
-        description: getErrorMessage(err),
+        description: getServerValidationMessage(err) || getErrorMessage(err),
         variant: 'destructive',
       })
     } finally {
