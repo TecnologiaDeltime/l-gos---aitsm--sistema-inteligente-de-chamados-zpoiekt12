@@ -67,6 +67,8 @@ import {
   Camera,
   HelpCircle,
   Smartphone,
+  Trash2,
+  PencilLine,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/use-auth'
 import { getUserAvatarUrl } from '@/lib/avatar'
@@ -878,6 +880,18 @@ export default function Layout() {
       path: '/reports/asset-automations',
       icon: Shield,
       show: permissions.canAccessItem('reports', 'rep_asset_automation_logs'),
+    },
+    {
+      label: 'Horas Excluídas',
+      path: '/reports/horas-excluidas',
+      icon: Trash2,
+      show: permissions.canAccessItem('reports', 'rep_deleted_hours'),
+    },
+    {
+      label: 'Horas Alteradas',
+      path: '/reports/horas-alteradas',
+      icon: PencilLine,
+      show: permissions.canAccessItem('reports', 'rep_changed_hours'),
     },
   ]
   const relatoriosGroupVisible =

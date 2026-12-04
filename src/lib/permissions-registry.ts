@@ -908,6 +908,20 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
           'Histórico e auditoria de ações de exclusão de usuários e equipamentos, mudanças automáticas de status e cancelamentos',
         path: '/reports/asset-automations',
       },
+      {
+        key: 'rep_deleted_hours',
+        label: 'Total de Horas Excluídas',
+        description:
+          'Somatório das horas de trabalho e de log vinculadas a chamados excluídos, com período, por mês e por quem excluiu — não entram nos relatórios de horas vigentes',
+        path: '/reports/horas-excluidas',
+      },
+      {
+        key: 'rep_changed_hours',
+        label: 'Total de Horas Alteradas',
+        description:
+          'Medida de retrabalho: horas lançadas que foram editadas depois do lançamento, com valor antigo→novo, quem editou e quando',
+        path: '/reports/horas-alteradas',
+      },
     ],
   },
 

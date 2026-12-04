@@ -67,6 +67,8 @@ import TicketsReportPage from '@/pages/reports/TicketsReportPage'
 import ApprovalsReportPage from '@/pages/reports/ApprovalsReportPage'
 import TicketInteractionsReportPage from '@/pages/reports/TicketInteractionsReportPage'
 import WorkedHoursReportPage from '@/pages/reports/WorkedHoursReportPage'
+import DeletedHoursReportPage from '@/pages/reports/DeletedHoursReportPage'
+import ChangedHoursReportPage from '@/pages/reports/ChangedHoursReportPage'
 import AssetsReportPage from '@/pages/reports/AssetsReportPage'
 import AutomationList from '@/pages/automations/AutomationList'
 import AutomationEditor from '@/pages/automations/AutomationEditor'
@@ -352,6 +354,22 @@ const App = () => (
                   element={
                     <ProtectedRoute requiredModule="reports" requiredItem="rep_worked_hours">
                       <WorkedHoursReportPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/reports/horas-excluidas"
+                  element={
+                    <ProtectedRoute requiredModule="reports" requiredItem="rep_deleted_hours">
+                      <DeletedHoursReportPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/reports/horas-alteradas"
+                  element={
+                    <ProtectedRoute requiredModule="reports" requiredItem="rep_changed_hours">
+                      <ChangedHoursReportPage />
                     </ProtectedRoute>
                   }
                 />
