@@ -215,6 +215,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         path: '/tickets',
       },
       {
+        key: 'ticket_delete',
+        label: 'Excluir Chamado',
+        description:
+          'Permite excluir permanentemente um chamado da fila de tickets (e sua visão de detalhe), com confirmação, backup prévio dos dados e registro no Log de Auditoria — perfil Administrador e Qualidade',
+        path: '/tickets',
+      },
+      {
         key: 'tickets_work_cycle_pause',
         label: 'Pausa do Ciclo de Trabalho',
         description:

@@ -98,58 +98,9 @@ export const getTickets = (filter?: string, sort: string = '-created') =>
   pb.collection('tickets').getFullList<TicketRecord>({
     filter,
     sort,
-    expand:
-      'company,category,subcategory,assigned_to,queue,contract,equipment,configuration_item,parent_ticket_id',
   })
 
-/**
- * Busca todos os tickets (com os mesmos expands de `getTickets`) e anexa
- * `last_interaction_at` — a data (ISO) da criação da última interação de cada
- * chamado. Usado pela listagem para calcular o "Tempo sem Atualização".
- *
- * As interações são buscadas em lotes ( filtro OR por ids ) para evitar N+1.
- */
-export const getTicketsWithLastInteraction = async (
-  filter?: string,
-  sort: string = '-created',
-): Promise<TicketRecord[]> => {
-  const tickets = await getTickets(filter, sort)
-  if (tickets.length === 0) return tickets
-
-  const batchSize = 50
-  const lastInteractionByTicket = new Map<string, string>()
-
-  for (let i = 0; i < tickets.length; i += batchSize) {
-    const batch = tickets.slice(i, i + batchSize)
-    // Aspas SIMPLES: o backend de produção rejeita filtros com aspas duplas (400).
-    const ticketFilter = batch.map((t) => `ticket = '${t.id}'`).join(' || ')
-    try {
-      const interactions = await pb
-        .collection('ticket_interactions')
-        .getFullList<{ ticket: string; created: string }>({
-          filter: ticketFilter,
-          sort: '-created',
-          fields: 'ticket,created',
-          requestKey: `last_interaction_${i}`,
-        })
-      // sort '-created' ⇒ o primeiro que aparece para cada ticket é o mais recente.
-      for (const it of interactions) {
-        if (!lastInteractionByTicket.has(it.ticket)) {
-          lastInteractionByTicket.set(it.ticket, it.created)
-        }
-      }
-    } catch {
-      /* graceful degradation — sem interações, usa updated */
-    }
-  }
-
-  return tickets.map((t) => ({
-    ...t,
-    last_interaction_at: lastInteractionByTicket.get(t.id) || t.last_interaction_at,
-  }))
-}
-
-export const getTicket = (id: string) =>
+export const getTicketById = (id: string) =>
   pb.collection('tickets').getOne<TicketRecord>(id, {
     expand:
       'company,unit,department,contract,contract.company,category,subcategory,equipment,configuration_item,queue,assigned_to,closed_by,parent_ticket_id,association_group_id',
@@ -160,8 +111,6 @@ export const createTicket = (data: Partial<TicketRecord>) =>
 
 export const updateTicket = (id: string, data: Partial<TicketRecord>) =>
   pb.collection('tickets').update<TicketRecord>(id, data)
-
-export const deleteTicket = (id: string) => pb.collection('tickets').delete(id)
 
 export const delegateTicket = (
   ticketId: string,
@@ -271,6 +220,22 @@ export const captureTicket = (id: string) =>
     error?: string
   }>(`/backend/v1/tickets/${id}/capture`, { method: 'POST' })
 
+/**
+ * EXCLUSÃO do chamado (rota do hook A0_ticket_delete): apaga o chamado e seus
+ * filhos em cascata, com backup prévio em production_reset_backups e entrada
+ * no Log de Auditoria. Requer a permissão 'ticket_delete' (Administrador ou
+ * Qualidade) — validada também no backend (dupla barreira).
+ */
+export const deleteTicket = (id: string) =>
+  pb.send<{
+    success: boolean
+    deleted_id: string
+    ticket_number: string
+    deleted_children: number
+    backup_batch: string
+    error?: string
+  }>(`/backend/v1/tickets/${id}/delete`, { method: 'POST' })
+
 export const resumeOperatorWorkCycle = (id: string) =>
   pb.send<{
     success: boolean
@@ -348,95 +313,3 @@ export interface TicketInteractionRecord {
   updated: string
   expand?: any
 }
-
-export const getTicketInteractions = (ticketId: string) =>
-  pb.collection('ticket_interactions').getFullList<TicketInteractionRecord>({
-    filter: `ticket = "${ticketId}"`,
-    sort: 'created',
-    expand: 'author',
-  })
-
-export const createInteraction = (data: {
-  ticket: string
-  author: string
-  type: string
-  content: string
-  email_html?: string
-  duration_minutes?: number
-  hour_type?: string
-  billing_status?: string
-  origin?: string
-  template?: string
-}) => pb.collection('ticket_interactions').create(data)
-
-export const getTicketHistory = (ticketId: string) =>
-  pb.collection('ticket_history').getFullList({
-    filter: `ticket = "${ticketId}"`,
-    sort: '-created',
-    expand: 'user',
-  })
-
-export interface SlaPauseRecord {
-  id: string
-  ticket: string
-  reason: string
-  justification: string
-  paused_by: string
-  resumed_by?: string
-  paused_at: string
-  resumed_at?: string
-  expected_resume_at?: string
-  duration_minutes?: number
-  created: string
-  updated: string
-  expand?: {
-    paused_by?: { id: string; name: string; email: string }
-    resumed_by?: { id: string; name: string; email: string }
-  }
-}
-
-export const createSlaPause = (data: {
-  ticket: string
-  reason: string
-  justification: string
-  paused_by: string
-  paused_at: string
-}) => pb.collection('sla_pauses').create<SlaPauseRecord>(data)
-
-export const updateSlaPause = (id: string, data: Partial<SlaPauseRecord>) =>
-  pb.collection('sla_pauses').update<SlaPauseRecord>(id, data)
-
-export const getSlaPauses = (ticketId: string) =>
-  pb.collection('sla_pauses').getFullList<SlaPauseRecord>({
-    filter: `ticket = "${ticketId}"`,
-    sort: '-created',
-    expand: 'paused_by,resumed_by',
-  })
-
-// ---------- PONTE TEMPORÁRIA DE RESTAURAÇÃO (v0.0.503) ----------
-// Rotas servidas pelo hook temporário pocketbase/hooks/A0_gh_restore_tmp.js,
-// que busca conteúdo verbatim do commit 1479b15 (v0.0.503) no GitHub público.
-// Remover junto com o hook quando a restauração concluir.
-export const ghRestoreList = () =>
-  pb.send<{ total: number; files: { filename: string; status: string }[] }>(
-    '/backend/v1/gh_restore/list',
-    { method: 'GET' },
-  )
-
-export const ghRestoreFile = (path: string) =>
-  pb.send<{ path: string; encoding: string; content: string }>(
-    `/backend/v1/gh_restore/file?path=${encodeURIComponent(path)}`,
-    { method: 'GET' },
-  )
-
-export const ghRestoreStash = (path: string) =>
-  pb.send<{ path: string; bytes: number; chunks: number }>(
-    `/backend/v1/gh_restore/stash?path=${encodeURIComponent(path)}`,
-    { method: 'GET' },
-  )
-
-export const ghRestoreBatch = (paths: string[]) =>
-  pb.send<{ files: { path: string; size: number; content: string }[]; errors: any[] }>(
-    `/backend/v1/gh_restore/batch?paths=${encodeURIComponent(paths.join(','))}`,
-    { method: 'GET' },
-  )
