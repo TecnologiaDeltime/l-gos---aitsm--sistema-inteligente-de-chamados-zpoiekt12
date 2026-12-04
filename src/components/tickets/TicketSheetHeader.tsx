@@ -1,8 +1,9 @@
-import { ArrowLeft, Hand, Loader2 } from 'lucide-react'
+import { ArrowLeft, Hand, Loader2, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { StatusBadge } from '@/components/StatusBadge'
 import { PriorityBadge } from '@/components/PriorityBadge'
+import { DeleteTicketDialog } from '@/components/tickets/DeleteTicketDialog'
 import type { TicketRecord } from '@/services/tickets'
 import { cn } from '@/lib/utils'
 
@@ -16,12 +17,16 @@ interface TicketSheetHeaderProps {
   onCapture?: () => void
   /** Texto "Capturado por {nome} em {data/hora}" após a captura. */
   capturedLabel?: string
+  /** EXCLUIR — botão gated pela permissão 'ticket_delete' (admin/qualidade). */
+  canDelete?: boolean
+  onDelete?: () => void
+  deleteLoading?: boolean
 }
 
 /**
  * Cabeçalho da Ficha do Chamado: Voltar (só página) + nº/título + badges +
- * botão CAPTURAR no canto superior direito (antes aqui ficava o Play do ciclo,
- * duplicado dos botões de Ciclo de Trabalho da coluna direita — removido).
+ * botão CAPTURAR e EXCLUIR no canto superior direito. O Excluir fica gated
+ * pela permissão 'ticket_delete' (só administrador e qualidade o veem).
  */
 export function TicketSheetHeader({
   ticket,
@@ -31,6 +36,9 @@ export function TicketSheetHeader({
   canCapture,
   onCapture,
   capturedLabel,
+  canDelete,
+  onDelete,
+  deleteLoading,
 }: TicketSheetHeaderProps) {
   const isPanel = variant === 'panel'
 
@@ -86,23 +94,46 @@ export function TicketSheetHeader({
         </div>
       </div>
 
-      {/* CAPTURA — finaliza o SLA Resposta e marca quem capturou */}
-      {canCapture && onCapture && (
-        <Button
-          size="sm"
-          className="h-11 lg:h-8 shrink-0"
-          onClick={onCapture}
-          disabled={actionLoading}
-          title="Capturar o chamado: finaliza o SLA Resposta e o coloca na sua fila de atendimento (vale também para chamados do Agente IA)"
-        >
-          {actionLoading ? (
-            <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-          ) : (
-            <Hand className="mr-1 h-4 w-4" />
-          )}
-          Capturar
-        </Button>
-      )}
+      {/* Ações do canto superior direito: Capturar + Excluir */}
+      <div className="flex shrink-0 items-center gap-2">
+        {canCapture && onCapture && (
+          <Button
+            size="sm"
+            className="h-11 lg:h-8"
+            onClick={onCapture}
+            disabled={actionLoading || deleteLoading}
+            title="Capturar o chamado: finaliza o SLA Resposta e o coloca na sua fila de atendimento (vale também para chamados do Agente IA)"
+          >
+            {actionLoading ? (
+              <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+            ) : (
+              <Hand className="mr-1 h-4 w-4" />
+            )}
+            Capturar
+          </Button>
+        )}
+        {canDelete && onDelete && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-11 border-red-300 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40 lg:h-8"
+            onClick={onDelete}
+            disabled={actionLoading || deleteLoading}
+            aria-label={`Excluir o chamado ${ticket.number || ''}`}
+            title="Excluir permanentemente o chamado (com backup prévio e registro no Log de Auditoria)"
+          >
+            {deleteLoading ? (
+              <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+            ) : (
+              <Trash2 className="mr-1 h-4 w-4" />
+            )}
+            Excluir
+          </Button>
+        )}
+      </div>
     </div>
   )
 }
+
+// Reexportado para quem monta o fluxo completo de exclusão junto ao header.
+export { DeleteTicketDialog }

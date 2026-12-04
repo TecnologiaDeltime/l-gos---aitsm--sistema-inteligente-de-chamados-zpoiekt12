@@ -38,6 +38,8 @@ import { usePermissions } from '@/hooks/use-permissions'
 import { useToast } from '@/hooks/use-toast'
 import { useAlertMute } from '@/hooks/use-alert-mute'
 import { getTicketsWithLastInteraction, updateTicket, TicketRecord } from '@/services/tickets'
+import { DeleteTicketDialog } from '@/components/tickets/DeleteTicketDialog'
+import { Trash2 } from 'lucide-react'
 import { getUsers, UserItem } from '@/services/users'
 import { getCompanies, CompanyRecord } from '@/services/companies'
 import { KanbanBoard } from '@/components/KanbanBoard'
@@ -122,7 +124,7 @@ const STATUS_OPTIONS = [
 export default function TicketList() {
   const navigate = useNavigate()
   const { user } = useAuth()
-  const { canEdit, canAssignTicket } = usePermissions()
+  const { canEdit, canAssignTicket, canAccessItem } = usePermissions()
   const { toast } = useToast()
   const { isMuted, toggleMute } = useAlertMute()
   const [tickets, setTickets] = useState<TicketRecord[]>([])
@@ -141,6 +143,23 @@ export default function TicketList() {
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
   const [analysts, setAnalysts] = useState<UserItem[]>([])
   const [clients, setClients] = useState<CompanyRecord[]>([])
+  // EXCLUIR chamado — item 'ticket_delete' do catálogo (só admin/qualidade veem o botão)
+  const canDeleteTicket = canAccessItem('tickets', 'ticket_delete')
+  const [deleteTarget, setDeleteTarget] = useState<TicketRecord | null>(null)
+
+  // Remove o chamado excluído da lista/estado (tabela, Tela Dividida, Kanban e
+  // painel da ficha) sem recarregar tudo do backend.
+  const handleTicketDeleted = useCallback((deletedId: string) => {
+    setTickets((prev) => prev.filter((t) => t.id !== deletedId))
+    setSelectedIds((prev) => {
+      if (!prev.has(deletedId)) return prev
+      const next = new Set(prev)
+      next.delete(deletedId)
+      return next
+    })
+    setSelectedTicketId((prev) => (prev === deletedId ? null : prev))
+    setDeleteTarget((prev) => (prev?.id === deletedId ? null : prev))
+  }, [])
 
   const loadTickets = useCallback(
     async (silent = false) => {
@@ -588,6 +607,7 @@ export default function TicketList() {
                       <TableHead className="w-[140px]">Venc. SLA Sol.</TableHead>
                       <TableHead className="w-[100px]">SLA Sol.</TableHead>
                       <SortHead label="Tempo sem atualização" k="stale" />
+                      {canDeleteTicket && <TableHead className="w-[60px]">Ações</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -677,6 +697,23 @@ export default function TicketList() {
                           <TableCell>
                             <StaleBadge elapsedSeconds={staleSeconds(t)} />
                           </TableCell>
+                          {canDeleteTicket && (
+                            <TableCell
+                              className="whitespace-nowrap"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-8 w-8 text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/40"
+                                aria-label={`Excluir o chamado ${t.number || t.id}`}
+                                title="Excluir permanentemente o chamado (com backup prévio e registro no Log de Auditoria)"
+                                onClick={() => setDeleteTarget(t)}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </TableCell>
+                          )}
                         </TableRow>
                       )
                     })}
@@ -694,6 +731,8 @@ export default function TicketList() {
           onSelectTicket={handleSplitSelectTicket}
           listIgnoresFilters={splitListIgnoresFilters}
           onToggleListFilters={toggleSplitListFilters}
+          canDeleteTicket={canDeleteTicket}
+          onTicketDeleted={handleTicketDeleted}
         />
       ) : (
         kanbanView
@@ -707,6 +746,16 @@ export default function TicketList() {
           setSelectedIds(new Set())
           loadTickets(true)
         }}
+      />
+
+      {/* EXCLUIR chamado — diálogo compartilhado (tabela e Tela Dividida) */}
+      <DeleteTicketDialog
+        open={!!deleteTarget}
+        ticket={deleteTarget}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null)
+        }}
+        onDeleted={handleTicketDeleted}
       />
     </div>
   )

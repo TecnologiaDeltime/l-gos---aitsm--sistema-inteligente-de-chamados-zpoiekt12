@@ -33,6 +33,7 @@ import {
   resumeOperatorWorkCycle,
   getOpenWorkCyclePause,
   captureTicket,
+  deleteTicket,
 } from '@/services/tickets'
 import type {
   WorkCyclePauseRecord,
@@ -57,6 +58,7 @@ import { WorkedHoursEditDialog } from '@/components/tickets/WorkedHoursEditDialo
 import { TicketSheetTabs, type HistoryRecord } from '@/components/tickets/TicketSheetTabs'
 import { TicketSheetRightColumn } from '@/components/tickets/TicketSheetRightColumn'
 import { TicketSheetHeader } from '@/components/tickets/TicketSheetHeader'
+import { DeleteTicketDialog } from '@/components/tickets/DeleteTicketDialog'
 import { parseHHMMToMinutes, formatSeconds } from '@/lib/duration'
 import { getErrorMessage, getServerValidationMessage } from '@/lib/pocketbase/errors'
 import { formatDateTime } from '@/lib/date-format'
@@ -68,6 +70,8 @@ export interface TicketDetailProps {
   variant?: 'page' | 'panel'
   /** Sobrepõe o :id da rota — usado pelo painel da Tela Dividida. */
   ticketId?: string
+  /** Tela Dividida: chamado após a exclusão (para limpar a seleção do painel). */
+  onDeleted?: (ticketId: string) => void
 }
 
 /**
@@ -75,7 +79,7 @@ export interface TicketDetailProps {
  * e no painel direito da Tela Dividida (variant="panel", sem botão Voltar,
  * sem título gigante; rolagem independente no contêiner do painel).
  */
-export default function TicketDetail({ variant = 'page', ticketId }: TicketDetailProps) {
+export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: TicketDetailProps) {
   const routeParams = useParams<{ id: string }>()
   const id = ticketId || routeParams.id
   const navigate = useNavigate()
@@ -101,6 +105,7 @@ export default function TicketDetail({ variant = 'page', ticketId }: TicketDetai
   const [showDelegate, setShowDelegate] = useState(false)
   const [showChildTicket, setShowChildTicket] = useState(false)
   const [showAssociate, setShowAssociate] = useState(false)
+  const [showDelete, setShowDelete] = useState(false)
   const [sendingApproval, setSendingApproval] = useState(false)
   const [showRequesterProfile, setShowRequesterProfile] = useState(false)
   const [showAccompaniment, setShowAccompaniment] = useState(false)
@@ -121,6 +126,8 @@ export default function TicketDetail({ variant = 'page', ticketId }: TicketDetai
   const canSendManualApproval = canAccessItem('tickets', 'tickets_manual_approval_send')
   // CAPTURA do chamado (finaliza o SLA Resposta) — item do catálogo de permissões.
   const canCapture = canAccessItem('tickets', 'tickets_capture')
+  // EXCLUSÃO do chamado — item 'ticket_delete' do catálogo (Administrador e Qualidade).
+  const canDeleteTicket = canAccessItem('tickets', 'ticket_delete')
   // Lançamento de acompanhamento (horas de log) — item do catálogo de permissões.
   const canLaunchAccompaniment = canAccessItem('tickets', 'admin_accompaniment_hours_edit')
   // Correção de horas (edição retroativa de lançamentos) — mesma permissão.
@@ -262,6 +269,12 @@ export default function TicketDetail({ variant = 'page', ticketId }: TicketDetai
   const handleCapture = () =>
     runAction(() => captureTicket(id!), 'Chamado capturado — SLA Resposta finalizado')
 
+  // ---- EXCLUSÃO do chamado (rota do hook A0_ticket_delete) ----
+  const handleDeletedTicket = (deletedId: string) => {
+    if (variant === 'page') navigate('/tickets')
+    else onDeleted?.(deletedId)
+  }
+
   // ---- Envio manual para aprovação (rota /backend/v1/tickets/{id}/send-approval) ----
   const handleSendApproval = async () => {
     if (!id) return
@@ -379,6 +392,8 @@ export default function TicketDetail({ variant = 'page', ticketId }: TicketDetai
             ? `Capturado por ${ticket.captured_by_name || '—'} em ${formatDateTime(ticket.captured_at)}`
             : undefined
         }
+        canDelete={canDeleteTicket}
+        onDelete={() => setShowDelete(true)}
       />
 
       <div className="grid gap-5 items-start lg:grid-cols-3">
@@ -660,6 +675,14 @@ export default function TicketDetail({ variant = 'page', ticketId }: TicketDetai
         requesterEmail={ticket.requester_email}
         fallbackName={ticket.requester_name}
         currentTicketId={ticket.id}
+      />
+
+      {/* EXCLUIR chamado — diálogo de confirmação (rota do hook A0_ticket_delete) */}
+      <DeleteTicketDialog
+        open={showDelete}
+        ticket={{ id, number: ticket.number, title: ticket.title }}
+        onOpenChange={setShowDelete}
+        onDeleted={handleDeletedTicket}
       />
     </div>
   )

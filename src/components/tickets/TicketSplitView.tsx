@@ -36,6 +36,10 @@ interface TicketSplitViewProps {
   /** Se true, a lista ignora os filtros globais (comportamento exclusivo da Tela Dividida). */
   listIgnoresFilters: boolean
   onToggleListFilters: () => void
+  /** Permissão 'ticket_delete' — retransmitida à ficha (TicketDetail) do painel. */
+  canDeleteTicket?: boolean
+  /** Chamado excluído na ficha do painel — a Fila remove da lista/estado. */
+  onTicketDeleted?: (ticketId: string) => void
 }
 
 const PRIORITY_ORDER: Record<string, number> = { Crítica: 0, Alta: 1, Média: 2, Baixa: 3 }
@@ -171,6 +175,8 @@ export function TicketSplitView({
   onSelectTicket,
   listIgnoresFilters,
   onToggleListFilters,
+  canDeleteTicket,
+  onTicketDeleted,
 }: TicketSplitViewProps) {
   const isMobile = useIsMobile()
   const [localSearch, setLocalSearch] = useState('')
@@ -324,7 +330,12 @@ export function TicketSplitView({
         className="min-w-0 scroll-mt-20 rounded-xl border bg-card p-4 shadow-sm lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto"
       >
         {selectedTicket ? (
-          <TicketDetail variant="panel" ticketId={selectedTicket.id} key={selectedTicket.id} />
+          <TicketDetail
+            variant="panel"
+            ticketId={selectedTicket.id}
+            key={selectedTicket.id}
+            onDeleted={onTicketDeleted}
+          />
         ) : (
           <div className="flex h-64 flex-col items-center justify-center gap-2 text-center">
             <Columns2 className="h-8 w-8 text-muted-foreground/50" />
