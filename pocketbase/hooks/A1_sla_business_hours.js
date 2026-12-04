@@ -126,14 +126,32 @@
     )
   }
 
+  /** Dia local seguinte ("YYYY-MM-DD" -> "YYYY-MM-DD" +1 dia, sem depender do cursor). */
+  function bhNextLocalDateKey(dateKey) {
+    var d = new Date(new Date(dateKey + 'T00:00:00Z').getTime() + 24 * 3600 * 1000)
+    return (
+      d.getUTCFullYear() +
+      '-' +
+      ('0' + (d.getUTCMonth() + 1)).slice(-2) +
+      '-' +
+      ('0' + d.getUTCDate()).slice(-2)
+    )
+  }
+
   /**
    * Prazo por expediente: adiciona "minutes" de tempo-útil a partir de "fromMs" (UTC ms).
    * Fora do expediente o relógio fica parado (noite, folga semanal, feriado).
-   * Retorna ISO string UTC.
+   * Retorna ISO string UTC, ou null se o guard de segurança estourar
+   * (o chamador decide o fallback — NUNCA um prazo absurdo silencioso).
+   * CORREÇÃO: ao esgotar a janela do dia, o cursor fica no fim dela e o avanço
+   * é pelo CALENDÁRIO LOCAL (dateKey + 1 dia) — a próxima iteração reancora o
+   * cursor no INÍCIO da janela do próximo dia com expediente. Somar 24h ao
+   * cursor pulava um dia por iteração (cursor caía exatamente no fim da janela
+   * seguinte e o teste ">= win.end" disparava de novo).
    */
   function bhAddBusinessMinutes(fromMs, minutes, week, holidays, offsetMin) {
     var remaining = minutes
-    // limite de segurança: varredura limitada (500 iterações)
+    // limite de segurança: varredura limitada (500 dias sem expediente)
     var guard = 0
     var cursorMs = fromMs
     var lastDateKey = bhLocalDateKey(cursorMs, offsetMin)
@@ -142,14 +160,9 @@
     while (remaining > 0 && guard < 500) {
       guard++
       if (!win) {
-        // pula para o início do próximo dia com expediente
-        cursorMs += 24 * 3600 * 1000
-        var nk = bhLocalDateKey(cursorMs, offsetMin)
-        if (nk === lastDateKey) {
-          cursorMs += 6 * 3600 * 1000 // segurança anti-loop
-          nk = bhLocalDateKey(cursorMs, offsetMin)
-        }
-        lastDateKey = nk
+        // pula para o PRÓXIMO dia do calendário (a janela é reancorada no
+        // início pelo clamp assim que um dia com expediente for encontrado)
+        lastDateKey = bhNextLocalDateKey(lastDateKey)
         win = bhWindowOnDate(week, holidays, lastDateKey, offsetMin)
         continue
       }
@@ -157,9 +170,10 @@
         cursorMs = win.start.getTime()
       }
       if (cursorMs >= win.end.getTime()) {
-        // já passou do fim do expediente: avança um dia
-        cursorMs += 24 * 3600 * 1000
-        lastDateKey = bhLocalDateKey(cursorMs, offsetMin)
+        // já passou do fim do expediente: avança para o dia seguinte do
+        // calendário local SEM somar 24h ao cursor (o clamp reancora o cursor
+        // no início da próxima janela)
+        lastDateKey = bhNextLocalDateKey(lastDateKey)
         win = bhWindowOnDate(week, holidays, lastDateKey, offsetMin)
         continue
       }
@@ -169,14 +183,21 @@
         remaining = 0
         break
       }
+      // não cabe na janela de hoje: consome o que coube e segue para o
+      // próximo dia (cursor permanece no fim desta janela; clamp reancora)
       remaining -= availableMin
       cursorMs = win.end.getTime()
-      cursorMs += 24 * 3600 * 1000
-      lastDateKey = bhLocalDateKey(cursorMs, offsetMin)
+      lastDateKey = bhNextLocalDateKey(lastDateKey)
       win = bhWindowOnDate(week, holidays, lastDateKey, offsetMin)
     }
 
-    // Aviso: se estourar o guard, retorna o cursor (prazo conservador)
+    if (remaining > 0) {
+      // guard estourou: falha ALTO (null), nunca prazo absurdo silencioso
+      console.error(
+        '[A1_sla_business_hours] guard de 500 iterações estourou — deadline não calculado',
+      )
+      return null
+    }
     return new Date(cursorMs).toISOString()
   }
 
