@@ -110,8 +110,15 @@ routerAdd(
       { collection: 'ticket_attachments', filter: 'ticket = "' + id + '"' },
       { collection: 'ticket_history', filter: 'ticket = "' + id + '"' },
       { collection: 'ticket_triage_history', filter: 'ticket = "' + id + '"' },
-      { collection: 'ticket_sla_pauses', filter: 'ticket = "' + id + '"' },
+      // Nome real da coleção de pausas de SLA é 'sla_pauses' (schema.json 2009);
+      // 'ticket_sla_pauses' nunca existiu e a linha antiga era silenciosamente
+      // ignorada (findRecordsByFilter em coleção inexistente cai no catch/continue).
+      { collection: 'sla_pauses', filter: 'ticket = "' + id + '"' },
       { collection: 'operator_work_cycle_pauses', filter: 'ticket = "' + id + '"' },
+      // Lançamentos de horas de log (apontamentos manuais) — sem ela, as horas
+      // de um chamado excluído continuavam somando nos relatórios por filial
+      // (UnitReportsPage soma time_entries.duration_minutes).
+      { collection: 'time_entries', filter: 'ticket = "' + id + '"' },
       { collection: 'approvals', filter: 'ticket = "' + id + '"' },
       { collection: 'notifications', filter: 'ticket = "' + id + '"' },
       { collection: 'operator_chat_messages', filter: 'ticket = "' + id + '"' },
