@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { pb } from '@/lib/pocketbase/client'
+import pb from '@/lib/pocketbase/client'
 import { useToast } from '@/hooks/use-toast'
 import { usePermissions } from '@/hooks/use-permissions'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -30,8 +30,8 @@ const DEFAULTS = {
 
 export default function SlaSettings() {
   const { toast } = useToast()
-  const { hasPermission } = usePermissions()
-  const canConfigure = hasPermission('sla_due_alert_config')
+  const { canConfigure: hasCanConfigure } = usePermissions()
+  const canConfigure = hasCanConfigure('sla_due_alert_config')
 
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
