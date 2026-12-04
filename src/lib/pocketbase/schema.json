@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-04T19:41:41.604Z",
+  "generatedAt": "2026-12-04T20:17:04.186Z",
   "collections": [
     {
       "name": "users",
@@ -14915,6 +14915,42 @@
         "CREATE INDEX idx_wa_queue_ticket ON whatsapp_queue (ticket_id)",
         "CREATE INDEX idx_wa_queue_status ON whatsapp_queue (status)",
         "CREATE INDEX idx_wa_queue_created ON whatsapp_queue (created)"
+      ]
+    },
+    {
+      "name": "sla_due_notified",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "ticket",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "tickets"
+        },
+        {
+          "name": "sla_type",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["response", "solution"]
+        },
+        {
+          "name": "deadline_key",
+          "type": "text",
+          "required": true,
+          "system": false
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_sla_due_unique ON sla_due_notified (ticket, sla_type, deadline_key)"
       ]
     }
   ]

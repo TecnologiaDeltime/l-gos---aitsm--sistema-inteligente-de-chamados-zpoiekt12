@@ -321,7 +321,9 @@ cronAdd('sla_recompute_oneshot', '* * * * *', function () {
           var newSd = addBusinessMinutes(createdMs, sol + pauseTotalMin, week, holidays, offsetMin)
           if (!newSd) {
             guardFailed++
-            console.log(TAG + ' guard estourado (nada gravado): #' + (rec.getString('number') || rec.id))
+            console.log(
+              TAG + ' guard estourado (nada gravado): #' + (rec.getString('number') || rec.id),
+            )
             continue
           }
           var newSdMs = new Date(newSd).getTime()
@@ -331,8 +333,13 @@ cronAdd('sla_recompute_oneshot', '* * * * *', function () {
             $app.save(rec)
             updated++
             console.log(
-              TAG + ' prazo estendido: #' + (rec.getString('number') || rec.id) +
-                ' | ' + curSdStr + ' -> ' + newSd,
+              TAG +
+                ' prazo estendido: #' +
+                (rec.getString('number') || rec.id) +
+                ' | ' +
+                curSdStr +
+                ' -> ' +
+                newSd,
             )
           } else {
             kept++
@@ -348,10 +355,22 @@ cronAdd('sla_recompute_oneshot', '* * * * *', function () {
     }
 
     console.log(
-      TAG + ' concluído: ' + processed + ' processado(s), ' + updated + ' atualizado(s), ' +
-        kept + ' já em conformidade, ' + skippedNoSla + ' sem SLA, ' +
-        skippedNoDate + ' sem data válida, ' + guardFailed + ' com guard estourado, ' +
-        errors + ' erro(s) — nenhum prazo encurtado',
+      TAG +
+        ' concluído: ' +
+        processed +
+        ' processado(s), ' +
+        updated +
+        ' atualizado(s), ' +
+        kept +
+        ' já em conformidade, ' +
+        skippedNoSla +
+        ' sem SLA, ' +
+        skippedNoDate +
+        ' sem data válida, ' +
+        guardFailed +
+        ' com guard estourado, ' +
+        errors +
+        ' erro(s) — nenhum prazo encurtado',
     )
 
     // Guarda por ÚLTIMO: só marca como executado se o ciclo completou sem throw.

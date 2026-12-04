@@ -979,6 +979,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         path: '/settings/sla',
       },
       {
+        key: 'sla_due_alert_config',
+        label: 'Alerta de SLA prestes a vencer',
+        description:
+          'Configurar o alerta de SLA prestes a vencer: ligar/desligar, limiar de antecedência (minutos), canais in-app e e-mail, e intervalo de verificação',
+        path: '/settings/sla',
+      },
+      {
         key: 'settings_automations',
         label: 'Central de Automações',
         description: 'Workflows visuais e regras automáticas de triagem',
