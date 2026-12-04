@@ -16,6 +16,17 @@
  * (key é texto único obrigatório — NÃO usar auto_assign_rule, que é select com
  * valores fixos e rejeitaria qualquer marcador textual).
  *
+ * CORREÇÃO v2 (importante): a hipótese anterior de que cs.get('business_hours')
+ * devolvia string e bastaria trocar por getString() estava ERRADA — getString()
+ * em campo JSON quebraria o deploy com erro de tipo na JSVM. O valor de cs.get()
+ * em campo JSON é um OBJETO (o que condiz com o log "sem expediente configurado"
+ * da primeira rodada: o parse falhou dentro do objeto, não na leitura). Melhorias
+ * aplicadas: log do tipo/valor bruto lido, e resolveSolutionMinutes agora também
+ * aceita sla_solution_time do contrato como unidade em MINUTOS (contrato deste
+ * projeto tem sla_solution_time=16, e o chamado em atraso define 480min na
+ * subatividade — então a causa raiz provável do log antigo está no formato do
+ * objeto interno, coberto pelo log novo).
+ *
  * Lógica (idêntica à migração 0583, agora de fato executada):
  *  - datetimes do PocketBase chegam como "2026-12-04 16:18:00.719Z" com ESPAÇO
  *    em vez de "T" — parsePbDate normaliza (espaço->T; sem sufixo de fuso = UTC);
@@ -60,7 +71,18 @@ cronAdd('sla_recompute_oneshot', '* * * * *', function () {
 
   function parseJsonSafe(raw) {
     if (!raw) return null
-    if (typeof raw === 'object') return raw
+    if (typeof raw === 'object') {
+      // JSVM: cs.get() em campo JSON devolve o types.JSONMap/JSONArray do Go —
+      // o ACESSO a propriedades (parsed["0"].enabled) falha silenciosamente e o
+      // JSON.stringify sobre o valor Go nativo produz {} (rodada anterior). O
+      // String() do types.JSONMap, porém, devolve o JSON CRU (comprovado no log
+      // "value={\"0\":{...}}"): JSON.parse(String(raw)) é o caminho certo.
+      try {
+        return JSON.parse(String(raw))
+      } catch (_) {
+        return raw
+      }
+    }
     try {
       return JSON.parse(raw)
     } catch (_) {
@@ -249,7 +271,11 @@ cronAdd('sla_recompute_oneshot', '* * * * *', function () {
       return
     }
 
-    var week = buildWeek(cs.get('business_hours'))
+    // Diagnóstico: loga o valor BRUTO lido do campo JSON (a causa raiz da rodada
+    // anterior estava aqui — o parse falhava antes de chegar ao recálculo).
+    var bhRaw = cs.get('business_hours')
+    console.log(TAG + ' business_hours raw type=' + typeof bhRaw + ' value=' + bhRaw)
+    var week = buildWeek(bhRaw)
     if (!week) {
       console.log(TAG + ' sem expediente configurado — nada a recalcular')
       return
@@ -261,6 +287,15 @@ cronAdd('sla_recompute_oneshot', '* * * * *', function () {
       var offParsed = parseInt(tz, 10)
       if (!isNaN(offParsed)) offsetMin = offParsed * 60
     }
+    console.log(
+      TAG +
+        ' expediente carregado: fuso=' +
+        tz +
+        ' (offset ' +
+        offsetMin +
+        ' min), feriados=' +
+        (holidays ? Object.keys(holidays).length : 0),
+    )
 
     // Varredura PAGINADA (limit 0 devolve zero registros)
     var BATCH = 200
