@@ -100,6 +100,36 @@ export const getTickets = (filter?: string, sort: string = '-created') =>
     sort,
   })
 
+/**
+ * Fila de tickets com a data da ÚLTIMA INTERAÇÃO de cada chamado (usada pela
+ * coluna "Última atividade" e pelo cálculo de chamado parado). Busca as
+ * interações em blocos de ids para não estourar o limite do filtro.
+ */
+export const getTicketsWithLastInteraction = async (
+  filter?: string,
+  sort: string = '-created',
+): Promise<TicketRecord[]> => {
+  const tickets = await pb.collection('tickets').getFullList<TicketRecord>({ filter, sort })
+  if (!tickets.length) return tickets
+
+  const lastMap = new Map<string, string>()
+  const chunkSize = 30
+  for (let i = 0; i < tickets.length; i += chunkSize) {
+    const chunk = tickets.slice(i, i + chunkSize)
+    const flt = chunk.map((t) => `ticket = '${t.id}'`).join(' || ')
+    const list = await pb
+      .collection('ticket_interactions')
+      .getList<TicketInteractionRecord>(1, 500, { filter: flt, sort: '-created' })
+    for (const it of list.items) {
+      if (!lastMap.has(it.ticket)) lastMap.set(it.ticket, it.created)
+    }
+  }
+  return tickets.map((t) => ({ ...t, last_interaction_at: lastMap.get(t.id) }))
+}
+
+/** Alias de getTicketById (compatibilidade com chamadas existentes). */
+export const getTicket = (id: string) => getTicketById(id)
+
 export const getTicketById = (id: string) =>
   pb.collection('tickets').getOne<TicketRecord>(id, {
     expand:
@@ -313,3 +343,37 @@ export interface TicketInteractionRecord {
   updated: string
   expand?: any
 }
+
+/** Interações (logs de acompanhamento) de um chamado, mais recentes primeiro. */
+export const getTicketInteractions = (ticketId: string, sort: string = '-created') =>
+  pb.collection('ticket_interactions').getFullList<TicketInteractionRecord>({
+    filter: `ticket = '${ticketId}'`,
+    sort,
+    expand: 'author',
+  })
+
+/** Cria uma interação (log de acompanhamento) no chamado. */
+export const createInteraction = (data: Partial<TicketInteractionRecord> & { ticket: string }) =>
+  pb.collection('ticket_interactions').create<TicketInteractionRecord>(data)
+
+export interface TicketHistoryRecord {
+  id: string
+  ticket: string
+  user: string
+  action: string
+  field?: string
+  old_value?: string
+  new_value?: string
+  ip_address?: string
+  created: string
+  updated: string
+  expand?: any
+}
+
+/** Histórico de rastreabilidade de um chamado (ticket_history), mais recente primeiro. */
+export const getTicketHistory = (ticketId: string, sort: string = '-created') =>
+  pb.collection('ticket_history').getFullList<TicketHistoryRecord>({
+    filter: `ticket = '${ticketId}'`,
+    sort,
+    expand: 'user',
+  })
