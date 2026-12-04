@@ -9,7 +9,7 @@ interface SlaStatusBadgeProps {
   completedAt?: string
 }
 
-const STATUS_CONFIG: Record<
+export const STATUS_CONFIG: Record<
   string,
   { dot: string; text: string; bg: string; border: string; Icon: typeof Clock }
 > = {

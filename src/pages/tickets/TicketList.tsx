@@ -52,10 +52,10 @@ import { getHiddenColumns } from '@/lib/kanban-columns'
 import { splitTextWithHighlight, normalizeSearchText } from '@/lib/search-text'
 import { StatusBadge } from '@/components/StatusBadge'
 import { PriorityBadge } from '@/components/PriorityBadge'
-import { SlaStatusBadge } from '@/components/SlaStatusBadge'
+import { SlaQueueIndicator } from '@/components/tickets/SlaQueueIndicator'
 import { StaleBadge } from '@/components/StaleBadge'
 import { isStaleClosed, computeLastActivityMs } from '@/lib/stale-time'
-import { computeSlaResponseStatus, computeSlaSolutionStatus } from '@/lib/sla-status'
+import { computeSlaResponseStatus } from '@/lib/sla-status'
 import { formatDateTime, formatTicketAge } from '@/lib/date-format'
 import { cn } from '@/lib/utils'
 
@@ -618,16 +618,14 @@ export default function TicketList() {
                       <SortHead label="Status" k="status" />
                       <TableHead className="w-[140px]">Responsável</TableHead>
                       <TableHead className="w-[150px]">Captura</TableHead>
-                      <TableHead className="w-[100px]">SLA Resp.</TableHead>
-                      <TableHead className="w-[140px]">Venc. SLA Sol.</TableHead>
-                      <TableHead className="w-[100px]">SLA Sol.</TableHead>
+                      <TableHead className="w-[170px]">SLA Resposta</TableHead>
+                      <TableHead className="w-[180px]">SLA Solução</TableHead>
                       <SortHead label="Tempo sem atualização" k="stale" />
                       {canDeleteTicket && <TableHead className="w-[60px]">Ações</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {filtered.map((t) => {
-                      const solutionStatus = computeSlaSolutionStatus(t)
                       return (
                         <TableRow
                           key={t.id}
@@ -689,25 +687,10 @@ export default function TicketList() {
                             )}
                           </TableCell>
                           <TableCell>
-                            <SlaStatusBadge
-                              type="response"
-                              status={computeSlaResponseStatus(t)}
-                              deadline={t.sla_response_deadline}
-                              completedAt={t.sla_response_at || t.sla_response_start}
-                            />
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
-                            {t.sla_solution_deadline
-                              ? formatDateTime(t.sla_solution_deadline)
-                              : '—'}
+                            <SlaQueueIndicator ticket={t} type="response" />
                           </TableCell>
                           <TableCell>
-                            <SlaStatusBadge
-                              type="solution"
-                              status={solutionStatus}
-                              deadline={t.sla_solution_deadline}
-                              completedAt={t.sla_solution_at}
-                            />
+                            <SlaQueueIndicator ticket={t} type="solution" />
                           </TableCell>
                           <TableCell>
                             <StaleBadge elapsedSeconds={staleSeconds(t)} />

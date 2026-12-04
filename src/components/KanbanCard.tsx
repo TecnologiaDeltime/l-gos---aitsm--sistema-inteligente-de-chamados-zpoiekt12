@@ -1,12 +1,13 @@
 import { Link } from 'react-router-dom'
-import { User, Clock, Building2, Calendar, CalendarCheck, Hand } from 'lucide-react'
+import { User, Building2, Calendar, CalendarCheck, Hand } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { TicketRecord } from '@/services/tickets'
 import { PriorityBadge } from '@/components/PriorityBadge'
 import { SLA_DOT_COLORS } from '@/lib/kanban-constants'
 import { cn } from '@/lib/utils'
-import { computeSlaSolutionStatus, formatDeadline, formatRemainingTime } from '@/lib/sla-status'
+import { formatRemainingTime } from '@/lib/sla-status'
 import { formatDateTime } from '@/lib/date-format'
+import { SlaQueueIndicator } from '@/components/tickets/SlaQueueIndicator'
 
 interface KanbanCardProps {
   ticket: TicketRecord
@@ -17,13 +18,6 @@ interface KanbanCardProps {
   onTouchStart: (e: React.TouchEvent, ticket: TicketRecord) => void
   isSelected?: boolean
   onSelect?: (ticketId: string) => void
-}
-
-const RISK_CLASSES: Record<string, string> = {
-  Violado: 'text-red-600 dark:text-red-400 font-semibold',
-  Crítico: 'text-red-500 dark:text-red-400 font-semibold',
-  Risco: 'text-orange-600 dark:text-orange-400',
-  Atenção: 'text-amber-600 dark:text-amber-400',
 }
 
 export function KanbanCard({
@@ -37,7 +31,6 @@ export function KanbanCard({
   onSelect,
 }: KanbanCardProps) {
   const slaColor = SLA_DOT_COLORS[ticket.sla_status || ''] || 'bg-slate-400'
-  const solutionStatus = computeSlaSolutionStatus(ticket)
   const operatorName = ticket.expand?.assigned_to?.name || 'Não atribuído'
   const companyName = ticket.expand?.company?.trade_name || ticket.expand?.company?.name || ''
   const resolvedAt =
@@ -124,21 +117,7 @@ export function KanbanCard({
             <span className="truncate">Resolução: {formatDateTime(resolvedAt)}</span>
           </div>
         )}
-        {ticket.sla_solution_deadline && (
-          <div
-            className={cn(
-              'flex items-center gap-1 truncate border-t border-slate-100 pt-1 dark:border-slate-800',
-              RISK_CLASSES[solutionStatus] || 'text-slate-500 dark:text-slate-400',
-            )}
-            title={`Vencimento SLA: ${formatDeadline(ticket.sla_solution_deadline)}`}
-          >
-            <Clock className="h-3 w-3 flex-shrink-0 text-amber-500" />
-            <span className="truncate">
-              SLA: {formatDeadline(ticket.sla_solution_deadline)} ·{' '}
-              {formatRemainingTime(ticket.sla_solution_deadline)}
-            </span>
-          </div>
-        )}
+        <SlaQueueIndicator ticket={ticket} type="solution" />
       </div>
       <div className="mt-1.5 flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-slate-800">
         {(ticket.expand?.subcategory?.name || ticket.expand?.category?.name) && (

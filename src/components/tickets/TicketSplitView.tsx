@@ -15,15 +15,10 @@ import TicketDetail from '@/pages/tickets/TicketDetail'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { StatusBadge } from '@/components/StatusBadge'
 import { PriorityBadge } from '@/components/PriorityBadge'
-import { SlaStatusBadge } from '@/components/SlaStatusBadge'
 import { Hand } from 'lucide-react'
 import { TicketRecord } from '@/services/tickets'
-import {
-  computeSlaResponseStatus,
-  computeSlaSolutionStatus,
-  formatDeadline,
-} from '@/lib/sla-status'
 import { formatDateTime } from '@/lib/date-format'
+import { SlaQueueIndicator } from '@/components/tickets/SlaQueueIndicator'
 import { cn } from '@/lib/utils'
 
 interface TicketSplitViewProps {
@@ -59,13 +54,6 @@ const STATUS_OPTIONS = [
   'Reprovado',
 ]
 
-const RISK_CLASSES: Record<string, string> = {
-  Violado: 'text-red-600 dark:text-red-400 font-semibold',
-  Crítico: 'text-red-500 dark:text-red-400 font-semibold',
-  Risco: 'text-orange-600 dark:text-orange-400',
-  Atenção: 'text-amber-600 dark:text-amber-400',
-}
-
 function SplitRow({
   ticket,
   selected,
@@ -75,7 +63,6 @@ function SplitRow({
   selected: boolean
   onSelect: (id: string) => void
 }) {
-  const solutionStatus = computeSlaSolutionStatus(ticket)
   const companyName = ticket.expand?.company?.trade_name || ticket.expand?.company?.name || ''
 
   return (
@@ -138,22 +125,7 @@ function SplitRow({
               Não capturado
             </span>
           )}
-          <div
-            className={cn(
-              'flex items-center gap-1 truncate text-[11px]',
-              RISK_CLASSES[solutionStatus] || 'text-muted-foreground',
-            )}
-            title={`Vencimento SLA: ${formatDeadline(ticket.sla_solution_deadline)}`}
-          >
-            {ticket.sla_solution_deadline && (
-              <SlaStatusBadge
-                type="solution"
-                status={solutionStatus}
-                deadline={ticket.sla_solution_deadline}
-                completedAt={ticket.sla_solution_at}
-              />
-            )}
-          </div>
+          <SlaQueueIndicator ticket={ticket} type="solution" />
         </div>
       </button>
     </li>
