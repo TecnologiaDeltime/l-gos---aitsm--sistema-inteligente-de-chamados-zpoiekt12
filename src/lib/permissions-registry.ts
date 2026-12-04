@@ -222,6 +222,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         path: '/tickets',
       },
       {
+        key: 'ticket_viewers',
+        label: 'Quem Viu o Chamado',
+        description:
+          'Exibe a seção "Quem viu" na ficha do chamado com avatar, nome, primeira e última visualização de cada pessoa que já abriu o chamado — perfil Administrador e Qualidade',
+        path: '/tickets',
+      },
+      {
         key: 'tickets_work_cycle_pause',
         label: 'Pausa do Ciclo de Trabalho',
         description:

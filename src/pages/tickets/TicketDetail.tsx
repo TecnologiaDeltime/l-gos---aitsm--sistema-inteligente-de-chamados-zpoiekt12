@@ -62,6 +62,7 @@ import { DeleteTicketDialog } from '@/components/tickets/DeleteTicketDialog'
 import { parseHHMMToMinutes, formatSeconds } from '@/lib/duration'
 import { getErrorMessage, getServerValidationMessage } from '@/lib/pocketbase/errors'
 import { formatDateTime } from '@/lib/date-format'
+import { trackTicketView } from '@/services/ticket-viewers'
 
 const CLOSED_STATUSES = ['Resolvido', 'Encerrado', 'Cancelado']
 
@@ -132,6 +133,8 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
   const canLaunchAccompaniment = canAccessItem('tickets', 'admin_accompaniment_hours_edit')
   // Correção de horas (edição retroativa de lançamentos) — mesma permissão.
   const canEditHours = canAccessItem('tickets', 'admin_accompaniment_hours_edit')
+  // Seção "Quem viu" — item 'ticket_viewers' do catálogo (Administrador e Qualidade).
+  const canViewTicketViewers = canAccessItem('tickets', 'ticket_viewers')
   // Último lançamento de log (origin != Cronômetro) editável pela correção de
   // horas — a lista vem em ordem crescente de created, então procuramos do fim.
   const lastLoggedInteraction =
@@ -175,6 +178,17 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
     setLoading(true)
     loadTicket()
   }, [loadTicket])
+
+  // "Quem viu o chamado" — registra a visualização ao abrir a ficha (página ou
+  // Tela Dividida). O servidor (A0_ticket_view.js) faz upsert por chamado+usuário
+  // e trata "mesma visita": reabrir o mesmo chamado em sequência não cria
+  // registro nem conta nova visualização. Silencioso em falha.
+  useEffect(() => {
+    if (!id || !user?.id) return
+    trackTicketView(id).catch(() => {
+      /* silencioso — registro de visualização não deve quebrar a ficha */
+    })
+  }, [id, user?.id])
 
   const refreshTicket = useCallback(async () => {
     if (!id) return
@@ -585,6 +599,7 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
           canEditTicket={canEditCustomFields}
           onCategoryUpdated={refreshTicket}
           onReclassified={refreshTicket}
+          canViewTicketViewers={canViewTicketViewers}
         />
       </div>
 

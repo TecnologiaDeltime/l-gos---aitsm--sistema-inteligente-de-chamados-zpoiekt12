@@ -9,6 +9,7 @@ import { TicketSlaEvolutionCard } from '@/components/tickets/TicketSlaEvolutionC
 import { RequesterTicketHistory } from '@/components/tickets/RequesterTicketHistory'
 import { ContextTip } from '@/components/ContextTip'
 import { TicketCustomFieldsCard } from '@/components/tickets/TicketCustomFieldsCard'
+import { TicketViewersCard } from '@/components/tickets/TicketViewersCard'
 import type { TicketRecord, WorkCyclePauseRecord } from '@/services/tickets'
 import {
   startOperatorWorkCycle,
@@ -45,6 +46,8 @@ interface TicketSheetRightColumnProps {
   canEditTicket: boolean
   onCategoryUpdated: () => Promise<void> | void
   onReclassified: () => Promise<void> | void
+  /** Seção "Quem viu" — gated pela permissão 'ticket_viewers'. */
+  canViewTicketViewers: boolean
 }
 
 /**
@@ -61,6 +64,7 @@ export function TicketSheetRightColumn({
   canEditCategory,
   canViewTriageHistory,
   canLaunchAccompaniment,
+  canViewTicketViewers,
   canEditHours,
   isClosed,
   cyclePaused,
@@ -260,6 +264,9 @@ export function TicketSheetRightColumn({
 
       {/* Campos Customizados — só quando existir ao menos um campo ativo */}
       <TicketCustomFieldsCard ticketId={ticket.id} canEdit={canEditTicket && !isClosed} />
+
+      {/* Quem viu — visualizações da ficha (gated pela permissão 'ticket_viewers') */}
+      {canViewTicketViewers && <TicketViewersCard ticketId={ticket.id} />}
     </div>
   )
 }
