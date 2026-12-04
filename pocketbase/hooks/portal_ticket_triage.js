@@ -589,6 +589,10 @@ routerAdd(
       if (resp <= 0) resp = 30
       if (sol <= 0) sol = 240
 
+      // Pauses acumuladas de SLA somam ao prazo de solução — o recálculo
+      // da triagem não pode consumir o tempo já parado.
+      const pauseTotalMin = rec.getInt('sla_pause_total_minutes') || 0
+
       // Contabilidade por expediente (empresa operadora, globalThis.bh*);
       // sem cadastro => calendário contínuo 24x7.
       let respDl = null
@@ -601,11 +605,11 @@ routerAdd(
         if (typeof globalThis.bhComputeDeadline === 'function') {
           const nowMs = Date.now()
           respDl = globalThis.bhComputeDeadline(nowMs, resp, offset)
-          solDl = globalThis.bhComputeDeadline(nowMs, sol, offset)
+          solDl = globalThis.bhComputeDeadline(nowMs, sol + pauseTotalMin, offset)
         }
       } catch (_) {}
       if (!respDl) respDl = new Date(Date.now() + resp * 60000).toISOString()
-      if (!solDl) solDl = new Date(Date.now() + sol * 60000).toISOString()
+      if (!solDl) solDl = new Date(Date.now() + (sol + pauseTotalMin) * 60000).toISOString()
 
       return { resp: resp, sol: sol, respDl: respDl, solDl: solDl, actName: actName }
     }
@@ -635,7 +639,15 @@ routerAdd(
         if (!ticket.getString('sla_response_at')) {
           ticket.set('sla_response_deadline', sla.respDl)
         }
-        ticket.set('sla_solution_deadline', sla.solDl)
+        // Fail-safe: NUNCA encurtar prazo de solução já gravado (protege
+        // chamados reclassificados depois de já abertos).
+        const curSolDlMs = ticket.getString('sla_solution_deadline')
+          ? new Date(ticket.getString('sla_solution_deadline')).getTime()
+          : 0
+        const newSolDlMs = new Date(sla.solDl).getTime()
+        if (!curSolDlMs || isNaN(curSolDlMs) || newSolDlMs > curSolDlMs) {
+          ticket.set('sla_solution_deadline', sla.solDl)
+        }
         ticket.set('sla_source', 'Atividade: ' + (sla.actName || 'Catálogo'))
         dbg.push(
           'SLA aplicado pela IA: resp ' +

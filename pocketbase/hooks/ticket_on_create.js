@@ -697,30 +697,42 @@ onRecordAfterCreateSuccess((e) => {
     }
 
     // Resolver SLA do catálogo (subatividade > atividade > padrão 30/240 min)
-    var applyCatalogSla = function (app, categoryId, subId) {
+    // CONFORMIDADE v0.0.628: atividade excluída (soft-delete) ou inativa nunca
+    // aplica SLA — findRecordById não filtra deleted/active, então re-checa.
+    var applyCatalogSla = function (app, rec, categoryId, subId) {
       var resp = 0
       var sol = 0
       var actName = ''
-      if (subId) {
+      var loadCat = function (id) {
         try {
-          var subRecord = app.findRecordById('tkt_categories', subId)
+          var r = app.findRecordById('tkt_categories', id)
+          if (r && (r.getBool('deleted') || r.get('active') === false)) return null
+          return r
+        } catch (_) {
+          return null
+        }
+      }
+      if (subId) {
+        var subRecord = loadCat(subId)
+        if (subRecord) {
           resp = subRecord.getInt('sla_response_minutes') || 0
           sol = subRecord.getInt('sla_solution_minutes') || 0
           actName = subRecord.getString('name') || ''
-        } catch (_) {}
+        }
       }
       if (categoryId && (resp <= 0 || sol <= 0)) {
-        try {
-          var mainRecord = app.findRecordById('tkt_categories', categoryId)
-          if (mainRecord) {
-            if (resp <= 0) resp = mainRecord.getInt('sla_response_minutes') || 0
-            if (sol <= 0) sol = mainRecord.getInt('sla_solution_minutes') || 0
-            if (!actName) actName = mainRecord.getString('name') || ''
-          }
-        } catch (_) {}
+        var mainRecord = loadCat(categoryId)
+        if (mainRecord) {
+          if (resp <= 0) resp = mainRecord.getInt('sla_response_minutes') || 0
+          if (sol <= 0) sol = mainRecord.getInt('sla_solution_minutes') || 0
+          if (!actName) actName = mainRecord.getString('name') || ''
+        }
       }
       if (resp <= 0) resp = 30
       if (sol <= 0) sol = 240
+
+      // Pausas acumuladas de SLA somam ao prazo de solução.
+      var pauseTotalMin = rec.getInt('sla_pause_total_minutes') || 0
 
       var respDl = null
       var solDl = null
@@ -733,12 +745,12 @@ onRecordAfterCreateSuccess((e) => {
         if (typeof globalThis.bhComputeDeadline === 'function') {
           var nowMs = Date.now()
           respDl = globalThis.bhComputeDeadline(nowMs, resp, offset)
-          solDl = globalThis.bhComputeDeadline(nowMs, sol, offset)
+          solDl = globalThis.bhComputeDeadline(nowMs, sol + pauseTotalMin, offset)
         }
       } catch (_) {}
 
       if (!respDl) respDl = new Date(Date.now() + resp * 60000).toISOString()
-      if (!solDl) solDl = new Date(Date.now() + sol * 60000).toISOString()
+      if (!solDl) solDl = new Date(Date.now() + (sol + pauseTotalMin) * 60000).toISOString()
 
       return { resp: resp, sol: sol, respDl: respDl, solDl: solDl, actName: actName }
     }
@@ -772,13 +784,22 @@ onRecordAfterCreateSuccess((e) => {
       if (validCategory || validSubcategory) {
         var slaResult = applyCatalogSla(
           e.app,
+          freshTicket,
           validCategory ? validCategory.id : '',
           validSubcategory ? validSubcategory.id : '',
         )
         if (!freshTicket.getString('sla_response_at')) {
           freshTicket.set('sla_response_deadline', slaResult.respDl)
         }
-        freshTicket.set('sla_solution_deadline', slaResult.solDl)
+        // Fail-safe: NUNCA encurtar prazo de solução já gravado (protege
+        // chamados reclassificados depois de já abertos).
+        var curSolDlMs = freshTicket.getString('sla_solution_deadline')
+          ? new Date(freshTicket.getString('sla_solution_deadline')).getTime()
+          : 0
+        var newSolDlMs = new Date(slaResult.solDl).getTime()
+        if (!curSolDlMs || isNaN(curSolDlMs) || newSolDlMs > curSolDlMs) {
+          freshTicket.set('sla_solution_deadline', slaResult.solDl)
+        }
         freshTicket.set('sla_source', 'Atividade: ' + (slaResult.actName || 'Catálogo'))
         changed = true
       }

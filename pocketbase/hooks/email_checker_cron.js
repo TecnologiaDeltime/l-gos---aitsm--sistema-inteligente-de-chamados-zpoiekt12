@@ -669,7 +669,17 @@ cronAdd('email_checker_cron', '*/2 * * * *', () => {
       // Triagem Automática
       var triageSuggestion = null
       try {
-        var categories = $app.findRecordsByFilter('tkt_categories', 'active = true', 'name', 100, 0)
+        // CONFORMIDADE v0.0.628: pular atividades excluídas (soft-delete) ou
+        // inativas — duplicatas excluídas do catálogo concorriam na triagem e
+        // aplicavam SLA antigo.
+        var categories = $app.findRecordsByFilter('tkt_categories', 'id != ""', 'name', 0, 0)
+        var activeCats = []
+        for (var fc = 0; fc < categories.length; fc++) {
+          if (categories[fc].getBool('deleted')) continue
+          if (categories[fc].get('active') === false) continue
+          activeCats.push(categories[fc])
+        }
+        categories = activeCats
         var fullText = (subject + ' ' + cleanBody).toLowerCase()
         var bestCategory = null
         var bestScore = 0
@@ -692,10 +702,111 @@ cronAdd('email_checker_cron', '*/2 * * * *', () => {
         }
 
         if (bestCategory) {
+          // Resolver subatividade: sub do parent escolhido que casar no texto
+          // do e-mail; se nada casar NÃO inventa sub (fica só a atividade).
+          var bestSubcategory = null
+          if (!bestCategory.getString('parent')) {
+            var parentText = fullText
+            var bestSubScore = 0
+            for (var sc = 0; sc < categories.length; sc++) {
+              var subCat = categories[sc]
+              if (subCat.getString('parent') !== bestCategory.id) continue
+              var subName = (subCat.getString('name') || '').toLowerCase()
+              var subWords = subName.split(/[\s,/-]+/)
+              var subScore = 0
+              for (var sw = 0; sw < subWords.length; sw++) {
+                var sWord = subWords[sw].trim()
+                if (sWord.length >= 3 && parentText.indexOf(sWord) !== -1) {
+                  subScore += 2
+                }
+              }
+              if (subScore > bestSubScore) {
+                bestSubScore = subScore
+                bestSubcategory = subCat
+              }
+            }
+          } else {
+            // A própria correspondência já é uma subatividade: pai vem do parent.
+            var parentRec = null
+            try {
+              parentRec = $app.findRecordById('tkt_categories', bestCategory.getString('parent'))
+            } catch (_) {}
+            if (parentRec && !parentRec.getBool('deleted') && parentRec.get('active') !== false) {
+              bestSubcategory = bestCategory
+              bestCategory = parentRec
+            }
+          }
+
+          // GRAVAR a atividade/subatividade no chamado (campo CATEGORIA &
+          // ATIVIDADE da ficha) — antes só ia para triage_suggestions e o SLA
+          // caía para o fallback do contrato/cliente.
+          ticket.set('category', bestCategory.id)
+          if (bestSubcategory) {
+            ticket.set('subcategory', bestSubcategory.id)
+          }
+
+          // SLA a partir da atividade (sub > pai, por campo) — mesmo padrão
+          // do portal_ticket_triage: fonte de verdade é o catálogo, com
+          // fail-safe de nunca encurtar prazo já gravado e somar pausas.
+          var slaResp = 0
+          var slaSol = 0
+          var slaActName = bestSubcategory ? bestSubcategory.getString('name') : ''
+          try {
+            if (bestSubcategory) {
+              slaResp = bestSubcategory.getInt('sla_response_minutes') || 0
+              slaSol = bestSubcategory.getInt('sla_solution_minutes') || 0
+            }
+            if (slaResp <= 0 || slaSol <= 0) {
+              var parentSlaRec = null
+              try {
+                parentSlaRec = $app.findRecordById('tkt_categories', bestCategory.id)
+              } catch (_) {}
+              if (parentSlaRec && !parentSlaRec.getBool('deleted')) {
+                if (slaResp <= 0) slaResp = parentSlaRec.getInt('sla_response_minutes') || 0
+                if (slaSol <= 0) slaSol = parentSlaRec.getInt('sla_solution_minutes') || 0
+                if (!slaActName) slaActName = parentSlaRec.getString('name') || ''
+              }
+            }
+          } catch (_) {}
+          if (slaResp <= 0) slaResp = 30
+          if (slaSol <= 0) slaSol = 240
+
+          var pauseTotalMin = ticket.getInt('sla_pause_total_minutes') || 0
+          var slaRespDl = null
+          var slaSolDl = null
+          var tzOff =
+            typeof globalThis.TZ_OFFSET_SAO_PAULO_MIN !== 'undefined'
+              ? globalThis.TZ_OFFSET_SAO_PAULO_MIN
+              : -180
+          try {
+            if (typeof globalThis.bhComputeDeadline === 'function') {
+              var nowMs = Date.now()
+              slaRespDl = globalThis.bhComputeDeadline(nowMs, slaResp, tzOff)
+              slaSolDl = globalThis.bhComputeDeadline(nowMs, slaSol + pauseTotalMin, tzOff)
+            }
+          } catch (_) {}
+          if (!slaRespDl) slaRespDl = new Date(Date.now() + slaResp * 60000).toISOString()
+          if (!slaSolDl)
+            slaSolDl = new Date(Date.now() + (slaSol + pauseTotalMin) * 60000).toISOString()
+
+          if (!ticket.getString('sla_response_at')) {
+            ticket.set('sla_response_deadline', slaRespDl)
+          }
+          var curSolDlMs = ticket.getString('sla_solution_deadline')
+            ? new Date(ticket.getString('sla_solution_deadline')).getTime()
+            : 0
+          var newSolDlMs = new Date(slaSolDl).getTime()
+          if (!curSolDlMs || isNaN(curSolDlMs) || newSolDlMs > curSolDlMs) {
+            ticket.set('sla_solution_deadline', slaSolDl)
+          }
+          ticket.set('sla_source', 'Atividade: ' + (slaActName || 'Catálogo'))
+
           triageSuggestion = {
             type: 'Incidente',
             category: bestCategory.id,
             category_name: bestCategory.getString('name'),
+            subcategory: bestSubcategory ? bestSubcategory.id : '',
+            subcategory_name: bestSubcategory ? bestSubcategory.getString('name') : '',
             confidence: Math.min(0.9, 0.5 + bestScore * 0.1),
             reason: 'Sugerido com base na correspondência de palavras-chave do catálogo.',
             source: 'keyword_match',

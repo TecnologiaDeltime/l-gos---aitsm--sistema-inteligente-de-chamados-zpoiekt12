@@ -475,7 +475,14 @@ routerAdd('POST', '/backend/v1/emails/ingest', (e) => {
     // Triage Automática (se houver categorias ou AI)
     var triageSuggestion = null
     try {
-      var categories = $app.findRecordsByFilter('tkt_categories', 'active = true', 'name', 100, 0)
+      // CONFORMIDADE v0.0.628: pular atividades excluídas (soft-delete) ou inativas.
+      var categories = $app.findRecordsByFilter(
+        'tkt_categories',
+        'active = true && deleted != true',
+        'name',
+        100,
+        0,
+      )
       var fullText = (subject + ' ' + cleanBody).toLowerCase()
 
       var bestCategory = null

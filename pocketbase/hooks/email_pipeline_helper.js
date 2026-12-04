@@ -573,7 +573,14 @@ module.exports = {
     // Triagem Automática (categorias)
     var triageSuggestion = null
     try {
-      var categories = $app.findRecordsByFilter('tkt_categories', 'active = true', 'name', 100, 0)
+      // CONFORMIDADE v0.0.628: pular atividades excluídas (soft-delete) ou inativas.
+      var categories = $app.findRecordsByFilter(
+        'tkt_categories',
+        'active = true && deleted != true',
+        'name',
+        100,
+        0,
+      )
       var fullText = (subject + ' ' + cleanBody).toLowerCase()
       var bestCategory = null
       var bestScore = 0
@@ -596,10 +603,41 @@ module.exports = {
       }
 
       if (bestCategory) {
+        // Resolver subatividade do parent escolhido (a melhor que casar no
+        // texto do e-mail); se nada casar, NÃO inventa sub.
+        var bestSubcategory = null
+        var bestSubScore = 0
+        for (var sc = 0; sc < categories.length; sc++) {
+          var subCat = categories[sc]
+          if (subCat.getString('parent') !== bestCategory.id) continue
+          var subName = (subCat.getString('name') || '').toLowerCase()
+          var subWords = subName.split(/[\s,/-]+/)
+          var subScore = 0
+          for (var sw = 0; sw < subWords.length; sw++) {
+            var sWord = subWords[sw].trim()
+            if (sWord.length >= 3 && fullText.indexOf(sWord) !== -1) {
+              subScore += 2
+            }
+          }
+          if (subScore > bestSubScore) {
+            bestSubScore = subScore
+            bestSubcategory = subCat
+          }
+        }
+
+        // GRAVAR a atividade/subatividade no chamado (campo CATEGORIA &
+        // ATIVIDADE da ficha) — antes só ia para triage_suggestions.
+        ticket.set('category', bestCategory.id)
+        if (bestSubcategory) {
+          ticket.set('subcategory', bestSubcategory.id)
+        }
+
         triageSuggestion = {
           type: 'Incidente',
           category: bestCategory.id,
           category_name: bestCategory.getString('name'),
+          subcategory: bestSubcategory ? bestSubcategory.id : '',
+          subcategory_name: bestSubcategory ? bestSubcategory.getString('name') : '',
           confidence: Math.min(0.9, 0.5 + bestScore * 0.1),
           reason: 'Sugerido com base na correspondência de palavras-chave do catálogo.',
           source: 'keyword_match',
