@@ -39,6 +39,8 @@ import { useToast } from '@/hooks/use-toast'
 import { useAlertMute } from '@/hooks/use-alert-mute'
 import { getTicketsWithLastInteraction, updateTicket, TicketRecord } from '@/services/tickets'
 import { DeleteTicketDialog } from '@/components/tickets/DeleteTicketDialog'
+import { BulkActionsBar } from '@/components/tickets/BulkActionsBar'
+import { BulkDeleteTicketsDialog } from '@/components/tickets/BulkDeleteTicketsDialog'
 import { Trash2 } from 'lucide-react'
 import { getUsers, UserItem } from '@/services/users'
 import { getCompanies, CompanyRecord } from '@/services/companies'
@@ -139,6 +141,7 @@ export default function TicketList() {
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [batchDelegateOpen, setBatchDelegateOpen] = useState(false)
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
   const [sortKey, setSortKey] = useState<SortKey>('created')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
   const [analysts, setAnalysts] = useState<UserItem[]>([])
@@ -190,6 +193,24 @@ export default function TicketList() {
     },
     [user?.role, user?.email],
   )
+
+  // EXCLUIR EM MASSA — remove da lista apenas os IDs que o hook confirmou ter
+  // excluído (okIds); os que falharam permanecem para nova tentativa.
+  const handleBulkDeleted = useCallback((deletedIds: string[]) => {
+    const gone = new Set(deletedIds)
+    setTickets((prev) => prev.filter((t) => !gone.has(t.id)))
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      gone.forEach((id) => next.delete(id))
+      return next
+    })
+    setSelectedTicketId((prev) => (prev && gone.has(prev) ? null : prev))
+  }, [])
+
+  const handleBulkApplied = useCallback(() => {
+    setSelectedIds(new Set())
+    loadTickets(true)
+  }, [loadTickets])
 
   useEffect(() => {
     loadTickets()
@@ -564,21 +585,15 @@ export default function TicketList() {
       ) : view === 'table' ? (
         <Card>
           <CardContent>
-            {selectedIds.size > 0 && (
-              <div className="mb-3 flex items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2">
-                <span className="text-sm font-medium">
-                  {selectedIds.size} chamado(s) selecionado(s)
-                </span>
-                {canAssignTicket && (
-                  <Button size="sm" variant="outline" onClick={() => setBatchDelegateOpen(true)}>
-                    Delegar
-                  </Button>
-                )}
-                <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
-                  Limpar
-                </Button>
-              </div>
-            )}
+            <BulkActionsBar
+              selectedIds={Array.from(selectedIds)}
+              canAssign={canAssignTicket}
+              canEditFields={canEdit('tickets')}
+              canDelete={canDeleteTicket}
+              onApplied={handleBulkApplied}
+              onClearSelection={() => setSelectedIds(new Set())}
+              onRequestDelete={() => setBulkDeleteOpen(true)}
+            />
             {filtered.length === 0 ? (
               <p className="py-12 text-center text-sm text-muted-foreground">
                 Nenhum chamado encontrado com os filtros atuais.
@@ -756,6 +771,17 @@ export default function TicketList() {
           if (!open) setDeleteTarget(null)
         }}
         onDeleted={handleTicketDeleted}
+      />
+
+      {/* EXCLUIR EM MASSA — mesma rota do hook A0_ticket_delete, com a
+          confirmação digitando "EXCLUIR" (permissão ticket_delete) */}
+      <BulkDeleteTicketsDialog
+        open={bulkDeleteOpen}
+        tickets={tickets.filter((t) => selectedIds.has(t.id))}
+        onOpenChange={(open) => {
+          if (!open) setBulkDeleteOpen(false)
+        }}
+        onDeleted={handleBulkDeleted}
       />
     </div>
   )
