@@ -69,6 +69,7 @@ import {
   Smartphone,
   Trash2,
   PencilLine,
+  Scale,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/use-auth'
 import { getUserAvatarUrl } from '@/lib/avatar'
@@ -892,6 +893,12 @@ export default function Layout() {
       path: '/reports/horas-alteradas',
       icon: PencilLine,
       show: permissions.canAccessItem('reports', 'rep_changed_hours'),
+    },
+    {
+      label: 'Comparativo de Horas',
+      path: '/reports/comparativo-horas',
+      icon: Scale,
+      show: permissions.canAccessItem('reports', 'rep_hours_comparison'),
     },
   ]
   const relatoriosGroupVisible =

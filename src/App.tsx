@@ -69,6 +69,7 @@ import TicketInteractionsReportPage from '@/pages/reports/TicketInteractionsRepo
 import WorkedHoursReportPage from '@/pages/reports/WorkedHoursReportPage'
 import DeletedHoursReportPage from '@/pages/reports/DeletedHoursReportPage'
 import ChangedHoursReportPage from '@/pages/reports/ChangedHoursReportPage'
+import HoursComparisonReportPage from '@/pages/reports/HoursComparisonReportPage'
 import AssetsReportPage from '@/pages/reports/AssetsReportPage'
 import AutomationList from '@/pages/automations/AutomationList'
 import AutomationEditor from '@/pages/automations/AutomationEditor'
@@ -370,6 +371,14 @@ const App = () => (
                   element={
                     <ProtectedRoute requiredModule="reports" requiredItem="rep_changed_hours">
                       <ChangedHoursReportPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/reports/comparativo-horas"
+                  element={
+                    <ProtectedRoute requiredModule="reports" requiredItem="rep_hours_comparison">
+                      <HoursComparisonReportPage />
                     </ProtectedRoute>
                   }
                 />
