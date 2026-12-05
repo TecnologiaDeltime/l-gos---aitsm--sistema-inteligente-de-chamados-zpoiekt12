@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   getHoursComparisonReport,
   getMonthLabel,
@@ -6,6 +7,14 @@ import {
   type HoursComparisonReport,
 } from '@/services/hours-comparison-report'
 import { downloadCsv } from '@/services/hours-integrity-reports'
+import { getCompanies, type CompanyRecord } from '@/services/companies'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -29,6 +38,9 @@ import {
   RefreshCw,
   Users,
 } from 'lucide-react'
+
+/** Valor do seletor quando nenhum cliente específico está escolhido. */
+const ALL_CLIENTS = 'all'
 import {
   Bar,
   BarChart,
@@ -44,6 +56,17 @@ import {
 
 function fmtHours(v: number): string {
   return v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+/** Nome seguro para sufixo de arquivo CSV (cliente filtrado). */
+function slugify(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .toLowerCase()
+    .slice(0, 40)
 }
 
 /** Mês de referência padrão = mês corrente ("YYYY-MM"). */
@@ -64,7 +87,10 @@ function refMonthOptions(): string[] {
 }
 
 export default function HoursComparisonReportPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
   const [refMonth, setRefMonth] = useState(currentMonthKey())
+  const [companyFilter, setCompanyFilter] = useState(searchParams.get('cliente') || ALL_CLIENTS)
+  const [companies, setCompanies] = useState<CompanyRecord[]>([])
   const [report, setReport] = useState<HoursComparisonReport | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -88,29 +114,64 @@ export default function HoursComparisonReportPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const totals = useMemo(() => {
+  useEffect(() => {
+    // Lista de clientes para o filtro; falha silenciosa não derruba o relatório.
+    getCompanies()
+      .then(setCompanies)
+      .catch(() => setCompanies([]))
+  }, [])
+
+  const handleCompanyFilter = (value: string) => {
+    setCompanyFilter(value)
+    // Persiste o filtro na URL (?cliente=<id>) sem recarregar a página.
+    const next = new URLSearchParams(searchParams)
+    if (value && value !== ALL_CLIENTS) next.set('cliente', value)
+    else next.delete('cliente')
+    setSearchParams(next, { replace: true })
+  }
+
+  /**
+   * Recorte de exibição sobre os dados já agregados: não altera os cálculos
+   * do serviço, apenas filtra as linhas exibidas/exportadas.
+   */
+  const filteredRows: CompanyHoursRow[] = useMemo(() => {
     const rows = report?.rows || []
+    if (!companyFilter || companyFilter === ALL_CLIENTS) return rows
+    return rows.filter((r) => r.companyId === companyFilter)
+  }, [report, companyFilter])
+
+  const filteredCompany = useMemo(
+    () => companies.find((c) => c.id === companyFilter) || null,
+    [companies, companyFilter],
+  )
+
+  // Sufixo do nome do arquivo quando um cliente específico está filtrado.
+  const csvSuffix = filteredCompany ? `-${slugify(filteredCompany.trade_name)}` : ''
+
+  const totals = useMemo(() => {
+    const rows = filteredRows
     return {
       clients: rows.length,
       contracted: rows.reduce((s, r) => s + r.contractedHours, 0),
       used: rows.reduce((s, r) => s + r.usedHours, 0),
       over: rows.filter((r) => r.balance < 0).length,
     }
-  }, [report])
+  }, [filteredRows])
 
   const chartData = useMemo(
     () =>
       (report?.months || []).map((mk) => ({
         month: getMonthLabel(mk),
         Contratado:
-          report?.rows.reduce((s, r) => s + (r.monthly[mk] ? r.contractedHours / 12 : 0), 0) || 0,
-        Utilizado: report?.rows.reduce((s, r) => s + (r.monthly[mk] || 0), 0) || 0,
+          filteredRows.reduce((s, r) => s + (r.monthly[mk] ? r.contractedHours / 12 : 0), 0) || 0,
+        Utilizado: filteredRows.reduce((s, r) => s + (r.monthly[mk] || 0), 0) || 0,
       })),
-    [report],
+    [report, filteredRows],
   )
 
   const exportTableCsv = () => {
     if (!report) return
+    // CSV exporta o recorte em exibição (cliente filtrado, se houver).
     const headers = [
       'Cliente',
       'Contrato',
@@ -120,9 +181,9 @@ export default function HoursComparisonReportPage() {
       'Situação',
     ]
     downloadCsv(
-      `comparativo-horas-${refMonth || 'atual'}.csv`,
+      `comparativo-horas-${refMonth || 'atual'}${csvSuffix}.csv`,
       headers,
-      report.rows.map((r) => [
+      filteredRows.map((r) => [
         r.companyName,
         r.contractNumber || '—',
         fmtHours(r.contractedHours),
@@ -141,9 +202,9 @@ export default function HoursComparisonReportPage() {
     if (!report) return
     const headers = ['Cliente', 'Contrato', ...report.months.map(getMonthLabel), 'Total utilizado']
     downloadCsv(
-      `comparativo-horas-mensal-${refMonth || 'atual'}.csv`,
+      `comparativo-horas-mensal-${refMonth || 'atual'}${csvSuffix}.csv`,
       headers,
-      report.rows.map((r) => [
+      filteredRows.map((r) => [
         r.companyName,
         r.contractNumber || '—',
         ...report.months.map((mk) => fmtHours(r.monthly[mk] || 0)),
@@ -187,6 +248,22 @@ export default function HoursComparisonReportPage() {
               max={currentMonthKey()}
               onChange={(e) => setRefMonth(e.target.value)}
             />
+          </div>
+          <div className="grid gap-2 md:w-72">
+            <Label htmlFor="hcr-company">Cliente</Label>
+            <Select value={companyFilter || ALL_CLIENTS} onValueChange={handleCompanyFilter}>
+              <SelectTrigger id="hcr-company" aria-label="Filtrar por cliente">
+                <SelectValue placeholder="Todos os clientes" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_CLIENTS}>Todos os clientes</SelectItem>
+                {companies.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.trade_name || c.legal_name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <Button onClick={() => load()} disabled={loading || !refMonth}>
             {loading ? (
@@ -256,10 +333,12 @@ export default function HoursComparisonReportPage() {
             </Card>
           </div>
 
-          {report.rows.length === 0 ? (
+          {filteredRows.length === 0 ? (
             <Card>
               <CardContent className="py-10 text-center text-sm text-muted-foreground">
-                Nenhum cliente cadastrado.
+                {companyFilter && companyFilter !== ALL_CLIENTS
+                  ? 'Nenhum dado para o cliente selecionado.'
+                  : 'Nenhum cliente cadastrado.'}
               </CardContent>
             </Card>
           ) : (
@@ -284,7 +363,7 @@ export default function HoursComparisonReportPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {report.rows.map((r) => (
+                        {filteredRows.map((r) => (
                           <TableRow key={r.companyId}>
                             <TableCell className="font-medium">{r.companyName}</TableCell>
                             <TableCell className="text-xs text-muted-foreground">
@@ -344,7 +423,7 @@ export default function HoursComparisonReportPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {report.rows.map((r) => (
+                        {filteredRows.map((r) => (
                           <TableRow key={r.companyId}>
                             <TableCell className="font-medium">{r.companyName}</TableCell>
                             {report.months.map((mk) => (
@@ -377,7 +456,10 @@ export default function HoursComparisonReportPage() {
                 <Card>
                   <CardHeader className="pb-2">
                     <CardTitle className="text-sm font-medium">
-                      Utilizado × Contratado proporcional por mês (todos os clientes)
+                      Utilizado × Contratado proporcional por mês
+                      {filteredCompany
+                        ? ` (${filteredCompany.trade_name || filteredCompany.legal_name})`
+                        : ' (todos os clientes)'}
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="h-80">
