@@ -8,6 +8,7 @@ import {
   EyeOff,
   History,
   Loader2,
+  Monitor,
   Pencil,
   Plus,
   Power,
@@ -55,15 +56,18 @@ import {
   activateInventoryDevice,
   createInventoryDevice,
   deactivateInventoryDevice,
+  formatLastSeen,
   listInventoryDevices,
   updateInventoryDevice,
 } from '@/services/inventory'
 import { extractSearchTokens } from '@/lib/search-text'
 import InventoryHistoryDialog from '@/components/inventario/InventoryHistoryDialog'
+import InventoryMoonPcCard from '@/components/inventario/InventoryMoonPcCard'
 
 const DEVICE_TYPES: Array<{ value: InventoryDeviceType; label: string }> = [
   { value: 'celular', label: 'Celular' },
   { value: 'camera', label: 'Câmera' },
+  { value: 'computador', label: 'Computador' },
 ]
 
 const DEVICE_STATUSES: Array<{ value: InventoryDeviceStatus; label: string }> = [
@@ -132,6 +136,10 @@ function matchesDeviceSearch(device: InventoryDevice, tokens: string[]): boolean
     device.notes,
     STATUS_STYLES[device.status]?.label,
     DEVICE_TYPES.find((t) => t.value === device.device_type)?.label,
+    device.pc_name,
+    device.pc_mac_address,
+    device.pc_logged_user,
+    device.pc_connection_ip,
   ]
   const haystack = fields.filter(Boolean).join(' ')
   return tokens.every((t) => haystack.includes(t))
@@ -203,6 +211,12 @@ export default function InventoryPage() {
     else if (!showInactive) list = list.filter((d) => d.status !== 'desativado')
     return list.filter((d) => matchesDeviceSearch(d, tokens))
   }, [devices, typeFilter, statusFilter, showInactive, tokens])
+
+  // Computadores reportados pelo agente MoonPC — mesma lógica de filtro da tabela.
+  const moonPcDevices = useMemo(
+    () => visibleDevices.filter((d) => d.device_type === 'computador'),
+    [visibleDevices],
+  )
 
   const openCreate = () => {
     setEditingDevice(null)
@@ -417,6 +431,7 @@ export default function InventoryPage() {
                     <TableHead>Estado</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Responsável</TableHead>
+                    <TableHead>Visto por último</TableHead>
                     <TableHead className="text-right">Ações</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -429,6 +444,8 @@ export default function InventoryPage() {
                           <span className="inline-flex items-center gap-1.5">
                             {device.device_type === 'celular' ? (
                               <Smartphone className="h-4 w-4" aria-hidden="true" />
+                            ) : device.device_type === 'computador' ? (
+                              <Monitor className="h-4 w-4" aria-hidden="true" />
                             ) : (
                               <Camera className="h-4 w-4" aria-hidden="true" />
                             )}
@@ -454,6 +471,27 @@ export default function InventoryPage() {
                           </Badge>
                         </TableCell>
                         <TableCell>{device.assigned_to_name || '—'}</TableCell>
+                        <TableCell>
+                          {device.device_type === 'computador' && device.pc_last_seen ? (
+                            <span className="inline-flex items-center gap-1.5 text-sm">
+                              <span
+                                className={
+                                  Date.now() -
+                                    new Date(device.pc_last_seen.replace(' ', 'T')).getTime() <=
+                                  30 * 60 * 1000
+                                    ? 'h-2 w-2 rounded-full bg-emerald-500'
+                                    : 'h-2 w-2 rounded-full bg-amber-500'
+                                }
+                                aria-hidden="true"
+                              />
+                              {formatLastSeen(device.pc_last_seen)}
+                            </span>
+                          ) : device.device_type === 'computador' ? (
+                            <span className="text-sm text-muted-foreground">Nunca reportado</span>
+                          ) : (
+                            '—'
+                          )}
+                        </TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-2">
                             <Button
@@ -518,6 +556,15 @@ export default function InventoryPage() {
           )}
         </CardContent>
       </Card>
+
+      {moonPcDevices.length > 0 && (
+        <section aria-label="Recursos reportados pelo agente MoonPC" className="space-y-4">
+          <h2 className="text-lg font-semibold tracking-tight">Recursos das máquinas (MoonPC)</h2>
+          {moonPcDevices.map((d) => (
+            <InventoryMoonPcCard key={d.id} device={d} />
+          ))}
+        </section>
+      )}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-w-lg max-h-[85dvh] overflow-y-auto">

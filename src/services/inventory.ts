@@ -2,7 +2,7 @@
 // Padrão do projeto: NUNCA fetch relativo '/backend/...', sempre pb.send('/backend/v1/...').
 import pb from '@/lib/pocketbase/client'
 
-export type InventoryDeviceType = 'celular' | 'camera'
+export type InventoryDeviceType = 'celular' | 'camera' | 'computador'
 export type InventoryDeviceStatus = 'disponivel' | 'em_uso' | 'manutencao' | 'desativado'
 export type InventoryDeviceCondition = 'novo' | 'uso' | ''
 
@@ -20,6 +20,42 @@ export interface InventoryDevice {
   notes: string
   created: string
   updated: string
+  // Leituras reportadas pelo agente MoonPC (rota /backend/v1/moonpc/ingest)
+  pc_mac_address?: string
+  pc_name?: string
+  pc_processor?: string
+  pc_workgroup?: string
+  pc_so?: string
+  pc_antivirus?: string
+  pc_memory_total?: number | null
+  pc_memory_used?: number | null
+  pc_hd_size_total?: number | null
+  pc_hd_size_free?: number | null
+  pc_connection_ip?: string
+  pc_logged_user?: string
+  pc_boot?: string
+  pc_agent_version?: string
+  pc_last_seen?: string
+}
+
+// Texto relativo ("há 5 minutos") a partir do datetime do PocketBase
+// ("2026-12-04 16:18:00.719Z" — espaço em vez de "T", ver migração 0580).
+export function formatLastSeen(value?: string | null): string {
+  if (!value) return ''
+  const iso = value.includes('T') ? value : value.replace(' ', 'T')
+  const then = new Date(iso).getTime()
+  if (isNaN(then)) return ''
+  const diff = Date.now() - then
+  if (diff < 0) return 'agora mesmo'
+  const min = Math.floor(diff / 60000)
+  if (min < 1) return 'agora mesmo'
+  if (min < 60) return `há ${min} minuto${min === 1 ? '' : 's'}`
+  const hours = Math.floor(min / 60)
+  if (hours < 24) return `há ${hours} hora${hours === 1 ? '' : 's'}`
+  const days = Math.floor(hours / 24)
+  if (days < 30) return `há ${days} dia${days === 1 ? '' : 's'}`
+  const months = Math.floor(days / 30)
+  return `há ${months} mês${months === 1 ? '' : 'es'}`
 }
 
 export interface InventoryDevicePayload {

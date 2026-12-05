@@ -84,6 +84,22 @@ routerAdd(
         notes: r.getString('notes'),
         created: r.getString('created'),
         updated: r.getString('updated'),
+        // Leituras reportadas pelo agente MoonPC (A0_moonpc_ingest.js)
+        pc_mac_address: r.getString('pc_mac_address'),
+        pc_name: r.getString('pc_name'),
+        pc_processor: r.getString('pc_processor'),
+        pc_workgroup: r.getString('pc_workgroup'),
+        pc_so: r.getString('pc_so'),
+        pc_antivirus: r.getString('pc_antivirus'),
+        pc_connection_ip: r.getString('pc_connection_ip'),
+        pc_logged_user: r.getString('pc_logged_user'),
+        pc_boot: r.getString('pc_boot'),
+        pc_agent_version: r.getString('pc_agent_version'),
+        pc_memory_total: r.getFloat('pc_memory_total'),
+        pc_memory_used: r.getFloat('pc_memory_used'),
+        pc_hd_size_total: r.getFloat('pc_hd_size_total'),
+        pc_hd_size_free: r.getFloat('pc_hd_size_free'),
+        pc_last_seen: r.getDateTimeString('pc_last_seen'),
       })
     }
     return e.json(200, { devices: out })

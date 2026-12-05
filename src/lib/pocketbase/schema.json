@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T02:36:31.849Z",
+  "generatedAt": "2026-12-05T11:38:46.109Z",
   "collections": [
     {
       "name": "users",
@@ -14347,7 +14347,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["celular", "camera"]
+          "selectValues": ["celular", "camera", "computador"]
         },
         {
           "name": "brand",
@@ -14420,6 +14420,96 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "pc_mac_address",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pc_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pc_processor",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pc_workgroup",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pc_so",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pc_antivirus",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pc_connection_ip",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pc_logged_user",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pc_boot",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pc_agent_version",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pc_memory_total",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pc_memory_used",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pc_hd_size_total",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pc_hd_size_free",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pc_last_seen",
+          "type": "date",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -14965,6 +15055,129 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX idx_sla_due_unique ON sla_due_notified (ticket, sla_type, deadline_key)"
+      ]
+    },
+    {
+      "name": "moonpc_readings",
+      "type": "base",
+      "apiRules": {
+        "list": null,
+        "view": null,
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "device",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "inventory_devices"
+        },
+        {
+          "name": "mac_address",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pc_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "processor",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "workgroup",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "so",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "antivirus",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "memory_total",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "memory_used",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "hd_size_total",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "hd_size_free",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "connection_ip",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "logged_user",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "boot",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "agent_version",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "identified",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_moonpc_readings_device ON moonpc_readings (device)",
+        "CREATE INDEX idx_moonpc_readings_mac ON moonpc_readings (mac_address)",
+        "CREATE INDEX idx_moonpc_readings_pcname ON moonpc_readings (pc_name)",
+        "CREATE INDEX idx_moonpc_readings_created ON moonpc_readings (created)"
       ]
     }
   ]
