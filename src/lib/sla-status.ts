@@ -1,4 +1,5 @@
 import { formatSeconds } from '@/lib/duration'
+import { computeSlaClock, type BusinessHoursWeek } from '@/lib/business-hours'
 
 interface SlaTicketData {
   sla_paused?: boolean
@@ -92,14 +93,91 @@ export function computeSlaSolutionStatus(ticket: SlaTicketData): string {
   return 'Crítico'
 }
 
+export interface RemainingTimeResult {
+  /** Texto principal: tempo útil restante ou "Vencido". */
+  text: string | null
+  /** true quando "agora" está fora da janela de expediente (relógio parado). */
+  outsideWindow: boolean
+  /** Texto de retoma ("hoje às 09:00", "em seg 02/12 às 09:00"). */
+  resumesAt: string | null
+  /** Minutos úteis restantes. */
+  remainingMinutes: number
+}
+
+/**
+ * Tempo restante em tempo ÚTIL: percorre a janela de expediente
+ * (company_settings.business_hours, mesma regra do backend) do "agora" até o
+ * deadline, contando só minutos dentro da janela. Quando `week` ainda não
+ * carregou (null), cai no cálculo em tempo corrido (comportamento antigo).
+ */
+export function computeRemainingUsefulTime(
+  deadline: string | undefined,
+  week: BusinessHoursWeek,
+  holidays?: { date: string; name: string }[] | null,
+  nowMs: number = Date.now(),
+): RemainingTimeResult {
+  if (!deadline) {
+    return { text: null, outsideWindow: false, resumesAt: null, remainingMinutes: 0 }
+  }
+  // Datetimes do PocketBase podem chegar com ESPAÇO em vez de "T".
+  const dl = new Date(String(deadline).replace(' ', 'T')).getTime()
+  if (isNaN(dl)) {
+    return { text: null, outsideWindow: false, resumesAt: null, remainingMinutes: 0 }
+  }
+
+  // Expediente ainda não carregado: fallback em tempo corrido.
+  if (!week) {
+    const diff = dl - nowMs
+    const text =
+      diff <= 0
+        ? `Vencido há ${formatSeconds(Math.abs(diff) / 1000)}`
+        : `${formatSeconds(diff / 1000)} restantes`
+    return {
+      text,
+      outsideWindow: false,
+      resumesAt: null,
+      remainingMinutes: Math.ceil(diff / 60000),
+    }
+  }
+
+  const clock = computeSlaClock(deadline, week, holidays, nowMs)
+
+  if (clock.breached) {
+    // O tempo útil disponível até o prazo esgotou. Quando agora já passou do
+    // prazo em tempo corrido, mostra "vencido há X" do tempo corrido; quando
+    // ainda não chegou ao prazo corrido, é vencido em tempo útil apenas.
+    const rawDiff = dl - nowMs
+    const text =
+      rawDiff <= 0
+        ? `Vencido há ${formatSeconds(Math.abs(rawDiff) / 1000)}`
+        : 'Vencido (tempo útil esgotado)'
+    return {
+      text,
+      outsideWindow: clock.outsideWindow,
+      resumesAt: clock.resumesAt,
+      remainingMinutes: 0,
+    }
+  }
+
+  const text = `${formatSeconds(clock.remainingMinutes * 60)} restantes`
+  return {
+    text,
+    outsideWindow: clock.outsideWindow,
+    resumesAt: clock.resumesAt,
+    remainingMinutes: clock.remainingMinutes,
+  }
+}
+
+/**
+ * Compatibilidade: versão em tempo corrido (usada onde o expediente não está
+ * disponível). Mantém a assinatura antiga.
+ */
 export function formatRemainingTime(deadline?: string): string {
   if (!deadline) return 'Não definido'
   const now = Date.now()
-  const dl = new Date(deadline).getTime()
+  const dl = new Date(String(deadline).replace(' ', 'T')).getTime()
   if (isNaN(dl)) return 'Não definido'
-
   const diff = dl - now
-
   if (diff <= 0) {
     return `Vencido há ${formatSeconds(Math.abs(diff) / 1000)}`
   }
@@ -108,7 +186,7 @@ export function formatRemainingTime(deadline?: string): string {
 
 export function formatDeadline(deadline?: string): string {
   if (!deadline) return 'Não definido'
-  const d = new Date(deadline)
+  const d = new Date(String(deadline).replace(' ', 'T'))
   if (isNaN(d.getTime())) return 'Não definido'
   return d.toLocaleString('pt-BR', {
     day: '2-digit',

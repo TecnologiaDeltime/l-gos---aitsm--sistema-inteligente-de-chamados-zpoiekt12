@@ -1,6 +1,8 @@
 import { Clock, PauseCircle, AlertTriangle, CheckCircle2, XCircle, MinusCircle } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { formatRemainingTime, formatDeadline } from '@/lib/sla-status'
+import { formatDeadline, computeRemainingUsefulTime } from '@/lib/sla-status'
+import { useCompanyBusinessHours } from '@/hooks/use-company-business-hours'
+import { useMinuteTick } from '@/hooks/use-minute-tick'
 
 interface SlaStatusBadgeProps {
   type: 'response' | 'solution'
@@ -31,7 +33,7 @@ export const STATUS_CONFIG: Record<
     dot: 'bg-orange-500 shadow-[0_0_6px_rgba(249,115,22,0.8)]',
     text: 'text-orange-700 dark:text-orange-300',
     bg: 'bg-orange-500/10 dark:bg-orange-500/15',
-    border: 'border-orange-300 dark:border-orange-500/40 shadow-xs shadow-orange-500/10',
+    border: 'border-orange-300 dark:border-orange-500/40',
     Icon: AlertTriangle,
   },
   Crítico: {
@@ -69,6 +71,14 @@ export function SlaStatusBadge({ type, status, deadline, completedAt }: SlaStatu
   const { Icon } = config
   const label = type === 'response' ? 'SLA Resposta' : 'SLA Solução'
 
+  // Expediente compartilhado (um único fetch para a app toda) + tick por minuto.
+  const { week, holidays } = useCompanyBusinessHours()
+  const nowMs = useMinuteTick()
+  const remaining =
+    status !== 'Pausado' && status !== 'Não definido'
+      ? computeRemainingUsefulTime(deadline, week, holidays, nowMs)
+      : null
+
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -77,6 +87,12 @@ export function SlaStatusBadge({ type, status, deadline, completedAt }: SlaStatu
         >
           <span className={`h-1.5 w-1.5 rounded-full ${config.dot}`} />
           <Icon className={`h-3 w-3 ${config.text}`} />
+          {remaining?.outsideWindow && (
+            <PauseCircle
+              className={`h-3 w-3 shrink-0 ${config.text} motion-reduce:animate-none`}
+              aria-hidden="true"
+            />
+          )}
         </div>
       </TooltipTrigger>
       <TooltipContent>
@@ -85,8 +101,15 @@ export function SlaStatusBadge({ type, status, deadline, completedAt }: SlaStatu
           <p>Status: {status}</p>
           {deadline && <p>Prazo: {formatDeadline(deadline)}</p>}
           {completedAt && <p>Concluído: {formatDeadline(completedAt)}</p>}
-          {!completedAt && status !== 'Pausado' && status !== 'Não definido' && (
-            <p>{formatRemainingTime(deadline)}</p>
+          {!completedAt && status !== 'Pausado' && status !== 'Não definido' && remaining?.text && (
+            <>
+              <p>{remaining.text}</p>
+              {remaining.outsideWindow && remaining.resumesAt && (
+                <p className="text-amber-600 dark:text-amber-400">
+                  Fora do expediente — contagem retoma {remaining.resumesAt}
+                </p>
+              )}
+            </>
           )}
         </div>
       </TooltipContent>

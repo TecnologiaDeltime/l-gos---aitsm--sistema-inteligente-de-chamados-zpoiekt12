@@ -1,165 +1,98 @@
-import { Clock, PauseCircle, AlertTriangle, CheckCircle2, XCircle, MinusCircle } from 'lucide-react'
-import { formatRemainingTime, formatDeadline } from '@/lib/sla-status'
-import { formatSeconds, formatMinutes } from '@/lib/duration'
+import { PauseCircle } from 'lucide-react'
+import { SlaProgressBar } from './SlaProgressBar'
+import { SlaStatusBadge } from './SlaStatusBadge'
+import { formatDeadline, computeRemainingUsefulTime } from '@/lib/sla-status'
+import { useCompanyBusinessHours } from '@/hooks/use-company-business-hours'
+import { useMinuteTick } from '@/hooks/use-minute-tick'
 
 interface SlaDetailBlockProps {
   type: 'response' | 'solution'
   status: string
   deadline?: string
+  respondedAt?: string
   completedAt?: string
-  startedAt?: string
   createdAt?: string
-  totalPauseMinutes?: number
   responseTimeSeconds?: number
-  compliance?: 'Em conformidade' | 'Fora de conformidade' | string
-}
-
-const STATUS_CONFIG: Record<
-  string,
-  { percent: number; barColor: string; text: string; Icon: typeof Clock }
-> = {
-  'Dentro do Prazo': {
-    percent: 35,
-    barColor: 'bg-emerald-500',
-    text: 'text-green-600',
-    Icon: CheckCircle2,
-  },
-  Atenção: {
-    percent: 65,
-    barColor: 'bg-slate-500 dark:bg-amber-500',
-    text: 'text-slate-600 dark:text-amber-600',
-    Icon: Clock,
-  },
-  Risco: {
-    percent: 82,
-    barColor: 'bg-orange-500',
-    text: 'text-orange-600',
-    Icon: AlertTriangle,
-  },
-  Crítico: {
-    percent: 95,
-    barColor: 'bg-red-500 animate-pulse',
-    text: 'text-red-600',
-    Icon: AlertTriangle,
-  },
-  Violado: {
-    percent: 100,
-    barColor: 'bg-red-700',
-    text: 'text-red-800',
-    Icon: XCircle,
-  },
-  Pausado: {
-    percent: 0,
-    barColor: 'bg-slate-400 dark:bg-amber-400 opacity-60',
-    text: 'text-slate-500',
-    Icon: PauseCircle,
-  },
-  'Não definido': {
-    percent: 0,
-    barColor: 'bg-slate-300',
-    text: 'text-slate-400',
-    Icon: MinusCircle,
-  },
+  compliance?: number | string
+  pausedAt?: string
+  pauseTotalMinutes?: number
+  totalPauseMinutes?: number
 }
 
 export function SlaDetailBlock({
   type,
   status,
   deadline,
+  respondedAt,
   completedAt,
-  startedAt,
-  createdAt,
-  totalPauseMinutes = 0,
-  responseTimeSeconds,
-  compliance,
+  createdAt: _createdAt,
+  responseTimeSeconds: _responseTimeSeconds,
+  compliance: _compliance,
+  pausedAt,
+  pauseTotalMinutes,
+  totalPauseMinutes,
 }: SlaDetailBlockProps) {
-  const config = STATUS_CONFIG[status] || STATUS_CONFIG['Não definido']
-  const { Icon } = config
-  const label = type === 'response' ? 'SLA Resposta' : 'SLA Solução'
-
-  // Cálculo de percentual em tempo real
-  let computedPercent = config.percent
-  if (deadline && createdAt && status !== 'Pausado' && status !== 'Não definido') {
-    const startMs = new Date(createdAt).getTime()
-    const deadlineMs = new Date(deadline).getTime()
-    const endMs = completedAt ? new Date(completedAt).getTime() : Date.now()
-    const totalMs = deadlineMs - startMs
-    if (totalMs > 0) {
-      const elapsedMs = Math.max(0, endMs - startMs)
-      computedPercent = Math.min(100, Math.max(5, Math.round((elapsedMs / totalMs) * 100)))
-    }
-  }
-
-  const barWidth = status === 'Pausado' || status === 'Não definido' ? 100 : computedPercent
-
-  // Cálculo do tempo decorrido
-  let elapsedText = ''
-  if (type === 'response' && responseTimeSeconds !== undefined && responseTimeSeconds > 0) {
-    // Padrão do sistema: HH:MM:SS
-    elapsedText = `Tempo de Resposta: ${formatSeconds(responseTimeSeconds)}`
-  } else if (createdAt) {
-    const startMs = new Date(createdAt).getTime()
-    const endMs = completedAt ? new Date(completedAt).getTime() : Date.now()
-    const grossMinutes = Math.max(0, Math.floor((endMs - startMs) / 60000))
-    const netMinutes =
-      type === 'solution' ? Math.max(0, grossMinutes - (totalPauseMinutes || 0)) : grossMinutes
-    elapsedText = `${formatMinutes(netMinutes)} decorridos`
-  }
+  const label = type === 'response' ? 'Resposta' : 'Solução'
+  const { week, holidays } = useCompanyBusinessHours()
+  const nowMs = useMinuteTick()
+  const remaining =
+    status !== 'Pausado' && status !== 'Não definido' && !completedAt
+      ? computeRemainingUsefulTime(deadline, week, holidays, nowMs)
+      : null
 
   return (
-    <div className="rounded-lg border p-3 space-y-2 dark:border-slate-700 bg-card">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">{label}</span>
-          {type === 'response' && compliance && (
-            <span
-              className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold border ${
-                compliance === 'Em conformidade'
-                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
-                  : 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30'
-              }`}
-            >
-              {compliance}
-            </span>
-          )}
-        </div>
-        <span className={`flex items-center gap-1 text-xs font-medium ${config.text}`}>
-          <Icon className="h-3.5 w-3.5" />
-          {status}
-        </span>
-      </div>
-      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-        <div
-          className={`h-full transition-all duration-500 ${config.barColor}`}
-          style={{ width: `${barWidth}%` }}
+    <div className="space-y-1.5 rounded-md border p-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium">SLA {label}</span>
+        <SlaStatusBadge
+          type={type}
+          status={status}
+          deadline={deadline}
+          completedAt={completedAt || respondedAt}
         />
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-slate-500">
-        <span>Prazo: {formatDeadline(deadline)}</span>
-        {completedAt ? (
-          <span className="text-slate-400 font-medium">
-            Concluído: {formatDeadline(completedAt)}
-          </span>
-        ) : status === 'Pausado' ? (
-          <span className="text-amber-600 font-medium">SLA Pausado</span>
-        ) : (
-          <span className={config.text}>{formatRemainingTime(deadline)}</span>
-        )}
-      </div>
-      {(elapsedText || startedAt) && (
-        <div className="flex flex-wrap items-center justify-between gap-1 pt-1 border-t border-slate-100 dark:border-slate-800 text-[11px] text-muted-foreground">
-          {startedAt ? (
-            <span>Início: {formatDeadline(startedAt)}</span>
-          ) : (
-            <span>{elapsedText}</span>
+      <SlaProgressBar deadline={deadline} paused={status === 'Pausado'} />
+      {deadline && (
+        <p className="text-xs text-muted-foreground">
+          Prazo: <span className="font-medium">{formatDeadline(deadline)}</span>
+          {pauseTotalMinutes || totalPauseMinutes
+            ? ` · ${pauseTotalMinutes || totalPauseMinutes} min pausado`
+            : ''}
+        </p>
+      )}
+      {respondedAt && (
+        <p className="text-xs text-muted-foreground">
+          Respondido: <span className="font-medium">{formatDeadline(respondedAt)}</span>
+        </p>
+      )}
+      {completedAt && (
+        <p className="text-xs text-muted-foreground">
+          Concluído: <span className="font-medium">{formatDeadline(completedAt)}</span>
+        </p>
+      )}
+      {pausedAt && status === 'Pausado' && (
+        <p className="text-xs text-muted-foreground">
+          SLA pausado — prazo congelado {pausedAt ? `em ${formatDeadline(pausedAt)}` : ''}
+        </p>
+      )}
+      {!completedAt && status !== 'Pausado' && status !== 'Não definido' && remaining?.text && (
+        <p className="flex items-center gap-1 text-xs font-medium">
+          {remaining.outsideWindow && (
+            <PauseCircle
+              className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400"
+              aria-hidden="true"
+            />
           )}
-          {type === 'solution' && totalPauseMinutes > 0 && (
-            <span className="text-amber-600/90 font-medium">
-              Pausas: {formatMinutes(totalPauseMinutes)}
+          <span>{remaining.text}</span>
+          {remaining.outsideWindow && remaining.resumesAt && (
+            <span className="text-amber-600 dark:text-amber-400">
+              — contagem retoma {remaining.resumesAt}
             </span>
           )}
-          {startedAt && elapsedText && <span>{elapsedText}</span>}
-        </div>
+        </p>
+      )}
+      {status === 'Pausado' && (
+        <p className="text-xs text-slate-500 dark:text-slate-400">SLA pausado — prazo congelado</p>
       )}
     </div>
   )
