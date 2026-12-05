@@ -1,150 +1,86 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Loader2, RefreshCw } from 'lucide-react'
-import pb from '@/lib/pocketbase/client'
+import {
+  getHoursComparisonReport,
+  getMonthLabel,
+  type CompanyHoursRow,
+  type HoursComparisonReport,
+} from '@/services/hours-comparison-report'
+import { downloadCsv } from '@/services/hours-integrity-reports'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  AlertTriangle,
+  BarChart3,
+  CalendarRange,
+  Download,
+  Loader2,
+  RefreshCw,
+  Users,
+} from 'lucide-react'
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts'
 
-const PER_PAGE = 250
-
-export interface ClientRecord {
-  id: string
-  name: string
-  active?: boolean
+function fmtHours(v: number): string {
+  return v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
-export interface ContractRecord {
-  id: string
-  company: string
-  monthly_hours: number
-  monthly_hour_limit: number
-  accumulative_hours: boolean
-  status: string
+/** Mês de referência padrão = mês corrente ("YYYY-MM"). */
+function currentMonthKey(): string {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
 }
 
-export interface CompanyContractHours {
-  contractedHours: number
-  hasContract: boolean
-}
-
-export interface MonthlyHours {
-  [monthKey: string]: number
-}
-
-export interface CompanyHoursRow {
-  companyId: string
-  companyName: string
-  contractNumber: string
-  contractedHours: number
-  usedHours: number
-  balance: number
-  hasContract: boolean
-  monthly: MonthlyHours
-}
-
-const pad2 = (n: number) => String(n).padStart(2, '0')
-
-export function monthKeyOf(date: Date): string {
-  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}`
-}
-
-/** Lista de "YYYY-MM" dos últimos 12 meses, incluindo o mês corrente. */
-export function last12MonthKeys(now = new Date()): string[] {
-  const keys: string[] = []
-  for (let i = 11; i >= 0; i--) {
+/** Opções do seletor: 24 meses para trás a partir do mês corrente. */
+function refMonthOptions(): string[] {
+  const now = new Date()
+  const opts: string[] = []
+  for (let i = 0; i < 24; i++) {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
-    keys.push(monthKeyOf(d))
+    opts.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`)
   }
-  return keys
+  return opts
 }
 
-export function buildMonthFilter(fromKey: string, toKey: string): string {
-  const [fy, fm] = fromKey.split('-')
-  const [ty, tm] = toKey.split('-')
-  const lastDay = new Date(Number(ty), Number(tm), 0).getDate()
-  return (
-    `created >= "${fy}-${fm}-01 00:00:00.000Z" && ` +
-    `created <= "${ty}-${tm}-${pad2(lastDay)} 23:59:59.999Z"`
-  )
-}
-
-const num = (v: unknown): number => {
-  const n = Number(v)
-  return Number.isFinite(n) ? n : 0
-}
-
-export function useHoursComparisonReport() {
-  const [clients, setClients] = useState<ClientRecord[]>([])
-  const [contracts, setContracts] = useState<ContractRecord[]>([])
-  const [usedSecondsByCompany, setUsedSecondsByCompany] = useState<Map<string, number>>(new Map())
-  const [usedSecondsByCompanyMonth, setUsedSecondsByCompanyMonth] = useState<
-    Map<string, Map<string, number>>
-  >(new Map())
-  const [loading, setLoading] = useState(true)
+export default function HoursComparisonReportPage() {
+  const [refMonth, setRefMonth] = useState(currentMonthKey())
+  const [report, setReport] = useState<HoursComparisonReport | null>(null)
+  const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState<string | null>(null)
 
-  const load = async () => {
+  const load = async (month = refMonth) => {
     setLoading(true)
     setError(null)
-    const months = last12MonthKeys()
-    const fromKey = months[0]
-    const toKey = months[months.length - 1]
-
-    // Cada bloco é tolerante a falha: um bloco que quebra não derruba a página.
     try {
-      const cl = await pb.collection('companies').getFullList<ClientRecord>({
-        filter: 'id != ""',
-        sort: 'name',
-        $autoCancel: pb.autoCancellation(false),
-      } as never)
-      setClients(cl)
+      setReport(await getHoursComparisonReport(month || undefined))
     } catch (err) {
-      console.error('Erro ao carregar clientes', err)
-      setError('Não foi possível carregar a lista de clientes.')
+      const message = err instanceof Error ? err.message : 'Falha ao carregar relatório'
+      setError(message)
+    } finally {
+      setLoading(false)
     }
-
-    try {
-      const ct = await pb.collection('contracts').getFullList<ContractRecord>({
-        filter: 'id != ""',
-        $autoCancel: pb.autoCancellation(false),
-      } as never)
-      setContracts(ct)
-    } catch (err) {
-      console.error('Erro ao carregar contratos', err)
-    }
-
-    // Horas utilizadas: soma de operator_worked_seconds dos chamados por empresa,
-    // agrupada por mês de criação do chamado. Chamados excluídos não existem mais
-    // na coleção (A0_ticket_delete apaga de verdade), logo não são contabilizados.
-    const byCompany = new Map<string, number>()
-    const byCompanyMonth = new Map<string, Map<string, number>>()
-    try {
-      const tickets = await pb.collection('tickets').getFullList<{
-        id: string
-        company: string
-        created: string
-        operator_worked_seconds: number
-      }>({
-        filter: 'operator_worked_seconds > 0 && ' + buildMonthFilter(fromKey, toKey),
-        sort: '-created',
-        batch: 100,
-        $autoCancel: pb.autoCancellation(false),
-      } as never)
-      for (const t of tickets) {
-        if (!t.company) continue
-        const seconds = num(t.operator_worked_seconds)
-        if (seconds <= 0) continue
-        const mk = (t.created || '').slice(0, 7)
-        byCompany.set(t.company, (byCompany.get(t.company) || 0) + seconds)
-        if (!byCompanyMonth.has(t.company)) byCompanyMonth.set(t.company, new Map())
-        const inner = byCompanyMonth.get(t.company)!
-        inner.set(mk, (inner.get(mk) || 0) + seconds)
-      }
-    } catch (err) {
-      console.error('Erro ao somar horas utilizadas', err)
-      setError((prev) => prev ?? 'Não foi possível somar as horas utilizadas.')
-    }
-
-    setUsedSecondsByCompany(byCompany)
-    setUsedSecondsByCompanyMonth(byCompanyMonth)
-    setLoading(false)
   }
 
   useEffect(() => {
@@ -152,45 +88,352 @@ export function useHoursComparisonReport() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const contractedHoursByCompany = useMemo(() => {
-    const map = new Map<string, CompanyContractHours>()
-    for (const c of contracts) {
-      const monthly = num(c.monthly_hours) || num(c.monthly_hour_limit)
-      if (monthly <= 0) continue
-      const prev = map.get(c.company)
-      map.set(c.company, {
-        contractedHours: (prev?.contractedHours || 0) + monthly,
-        hasContract: true,
-      })
+  const totals = useMemo(() => {
+    const rows = report?.rows || []
+    return {
+      clients: rows.length,
+      contracted: rows.reduce((s, r) => s + r.contractedHours, 0),
+      used: rows.reduce((s, r) => s + r.usedHours, 0),
+      over: rows.filter((r) => r.balance < 0).length,
     }
-    return map
-  }, [contracts])
+  }, [report])
 
-  const rows = useMemo<CompanyHoursRow[]>(() => {
-    return clients.map((cl) => {
-      const contractInfo = contractedHoursByCompany.get(cl.id)
-      const contractedHours = contractInfo?.contractedHours ?? 0
-      const usedSeconds = usedSecondsByCompany.get(cl.id) || 0
-      const usedHours = usedSeconds / 3600
-      const monthly: MonthlyHours = {}
-      const inner = usedSecondsByCompanyMonth.get(cl.id)
-      if (inner) {
-        for (const [mk, sec] of inner) monthly[mk] = sec / 3600
-      }
-      return {
-        companyId: cl.id,
-        companyName: cl.name,
-        contractNumber: '',
-        contractedHours,
-        usedHours,
-        balance: contractedHours - usedHours,
-        hasContract: !!contractInfo,
-        monthly,
-      }
-    })
-  }, [clients, contractedHoursByCompany, usedSecondsByCompany, usedSecondsByCompanyMonth])
+  const chartData = useMemo(
+    () =>
+      (report?.months || []).map((mk) => ({
+        month: getMonthLabel(mk),
+        Contratado:
+          report?.rows.reduce((s, r) => s + (r.monthly[mk] ? r.contractedHours / 12 : 0), 0) || 0,
+        Utilizado: report?.rows.reduce((s, r) => s + (r.monthly[mk] || 0), 0) || 0,
+      })),
+    [report],
+  )
 
-  const months = useMemo(() => last12MonthKeys(), [])
+  const exportTableCsv = () => {
+    if (!report) return
+    const headers = [
+      'Cliente',
+      'Contrato',
+      'Horas contratadas',
+      'Horas utilizadas',
+      'Saldo',
+      'Situação',
+    ]
+    downloadCsv(
+      `comparativo-horas-${refMonth || 'atual'}.csv`,
+      headers,
+      report.rows.map((r) => [
+        r.companyName,
+        r.contractNumber || '—',
+        fmtHours(r.contractedHours),
+        fmtHours(r.usedHours),
+        fmtHours(r.balance),
+        r.contractedHours <= 0
+          ? 'Sem contrato ativo'
+          : r.balance < 0
+            ? 'Saldo negativo'
+            : 'Dentro do contrato',
+      ]),
+    )
+  }
 
-  return { rows, months, loading, error, reload: load }
+  const exportDetailCsv = () => {
+    if (!report) return
+    const headers = ['Cliente', 'Contrato', ...report.months.map(getMonthLabel), 'Total utilizado']
+    downloadCsv(
+      `comparativo-horas-mensal-${refMonth || 'atual'}.csv`,
+      headers,
+      report.rows.map((r) => [
+        r.companyName,
+        r.contractNumber || '—',
+        ...report.months.map((mk) => fmtHours(r.monthly[mk] || 0)),
+        fmtHours(r.usedHours),
+      ]),
+    )
+  }
+
+  return (
+    <div className="space-y-6 p-4 md:p-6">
+      <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
+            <BarChart3 className="h-6 w-6 text-amber-600" />
+            Comparativo de Horas
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            Todos os clientes × horas contratadas × horas utilizadas nos últimos 12 meses.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={() => load()} disabled={loading}>
+            <RefreshCw className={'mr-2 h-4 w-4' + (loading ? ' animate-spin' : '')} />
+            Atualizar
+          </Button>
+          <Button onClick={exportTableCsv} disabled={loading || !report?.rows.length}>
+            <Download className="mr-2 h-4 w-4" />
+            Exportar CSV
+          </Button>
+        </div>
+      </div>
+
+      <Card>
+        <CardContent className="flex flex-col gap-4 pt-6 md:flex-row md:items-end">
+          <div className="grid gap-2">
+            <Label htmlFor="hcr-refmonth">Mês de referência</Label>
+            <Input
+              id="hcr-refmonth"
+              type="month"
+              value={refMonth}
+              max={currentMonthKey()}
+              onChange={(e) => setRefMonth(e.target.value)}
+            />
+          </div>
+          <Button onClick={() => load()} disabled={loading || !refMonth}>
+            {loading ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <CalendarRange className="mr-2 h-4 w-4" />
+            )}
+            Aplicar
+          </Button>
+          <p className="text-xs text-muted-foreground md:ml-2">
+            Cobertura:{' '}
+            {report
+              ? `${getMonthLabel(report.months[0])} a ${getMonthLabel(report.months[report.months.length - 1])}`
+              : '—'}{' '}
+            (12 meses)
+          </p>
+        </CardContent>
+      </Card>
+
+      {error && (
+        <Alert variant="destructive">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertTitle>Erro</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+
+      {report && (
+        <>
+          <div className="grid gap-4 md:grid-cols-4">
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium">Clientes</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="flex items-center gap-2 text-2xl font-bold">
+                  <Users className="h-5 w-5 text-muted-foreground" />
+                  {totals.clients}
+                </div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium">Horas contratadas (vigente)</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{fmtHours(totals.contracted)}h</div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium">Horas utilizadas (12 meses)</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{fmtHours(totals.used)}h</div>
+              </CardContent>
+            </Card>
+            <Card className="border-red-200/60 bg-red-50/60 dark:border-red-900/40 dark:bg-red-950/20">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium">Clientes com saldo negativo</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold text-red-700 dark:text-red-400">
+                  {totals.over}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {report.rows.length === 0 ? (
+            <Card>
+              <CardContent className="py-10 text-center text-sm text-muted-foreground">
+                Nenhum cliente cadastrado.
+              </CardContent>
+            </Card>
+          ) : (
+            <Tabs defaultValue="table">
+              <TabsList>
+                <TabsTrigger value="table">Tabela</TabsTrigger>
+                <TabsTrigger value="monthly">Detalhe mensal</TabsTrigger>
+                <TabsTrigger value="chart">Gráfico</TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="table">
+                <Card>
+                  <CardContent className="p-0">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Cliente</TableHead>
+                          <TableHead>Contrato</TableHead>
+                          <TableHead className="text-right">Horas contratadas</TableHead>
+                          <TableHead className="text-right">Horas utilizadas</TableHead>
+                          <TableHead className="text-right">Saldo</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {report.rows.map((r) => (
+                          <TableRow key={r.companyId}>
+                            <TableCell className="font-medium">{r.companyName}</TableCell>
+                            <TableCell className="text-xs text-muted-foreground">
+                              {r.contractNumber || (r.hasContract ? '—' : 'Sem contrato')}
+                            </TableCell>
+                            <TableCell className="text-right font-mono">
+                              {r.contractedHours > 0 ? fmtHours(r.contractedHours) : '—'}
+                            </TableCell>
+                            <TableCell className="text-right font-mono">
+                              {fmtHours(r.usedHours)}
+                            </TableCell>
+                            <TableCell
+                              className={
+                                'text-right font-mono font-semibold' +
+                                (r.contractedHours > 0 && r.balance < 0
+                                  ? ' text-red-600 dark:text-red-400'
+                                  : '')
+                              }
+                            >
+                              {r.contractedHours > 0 ? fmtHours(r.balance) : '—'}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                        <TableRow>
+                          <TableCell className="font-semibold" colSpan={2}>
+                            Total
+                          </TableCell>
+                          <TableCell className="text-right font-mono font-semibold">
+                            {fmtHours(totals.contracted)}
+                          </TableCell>
+                          <TableCell className="text-right font-mono font-semibold">
+                            {fmtHours(totals.used)}
+                          </TableCell>
+                          <TableCell className="text-right font-mono font-semibold">
+                            {fmtHours(totals.contracted - totals.used)}
+                          </TableCell>
+                        </TableRow>
+                      </TableBody>
+                    </Table>
+                  </CardContent>
+                </Card>
+              </TabsContent>
+
+              <TabsContent value="monthly">
+                <Card>
+                  <CardContent className="p-0">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Cliente</TableHead>
+                          {report.months.map((mk) => (
+                            <TableHead key={mk} className="text-right">
+                              {getMonthLabel(mk)}
+                            </TableHead>
+                          ))}
+                          <TableHead className="text-right">Total</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {report.rows.map((r) => (
+                          <TableRow key={r.companyId}>
+                            <TableCell className="font-medium">{r.companyName}</TableCell>
+                            {report.months.map((mk) => (
+                              <TableCell key={mk} className="text-right font-mono text-xs">
+                                {r.monthly[mk] ? fmtHours(r.monthly[mk]) : '—'}
+                              </TableCell>
+                            ))}
+                            <TableCell className="text-right font-mono font-semibold">
+                              {fmtHours(r.usedHours)}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </CardContent>
+                </Card>
+                <div className="mt-3 flex justify-end">
+                  <Button
+                    variant="outline"
+                    onClick={exportDetailCsv}
+                    disabled={!report.rows.length}
+                  >
+                    <Download className="mr-2 h-4 w-4" />
+                    Exportar detalhe mensal (CSV)
+                  </Button>
+                </div>
+              </TabsContent>
+
+              <TabsContent value="chart">
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm font-medium">
+                      Utilizado × Contratado proporcional por mês (todos os clientes)
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="h-80">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart
+                        data={chartData}
+                        margin={{ top: 8, right: 16, bottom: 0, left: 8 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+                        <XAxis dataKey="month" fontSize={11} tickLine={false} />
+                        <YAxis fontSize={11} tickLine={false} axisLine={false} />
+                        <Tooltip formatter={(v: number) => `${fmtHours(Number(v))}h`} />
+                        <Legend />
+                        <Line
+                          type="monotone"
+                          dataKey="Contratado"
+                          stroke="#d97706"
+                          strokeWidth={2}
+                          dot={false}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="Utilizado"
+                          stroke="#2563eb"
+                          strokeWidth={2}
+                          dot={false}
+                        />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </CardContent>
+                </Card>
+              </TabsContent>
+            </Tabs>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+// Barra mensal por cliente (usada na visão expandida futura, mantida p/ referência)
+export function MonthlyBarPreview({ row }: { row: CompanyHoursRow }) {
+  return (
+    <div className="h-32">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart
+          data={Object.entries(row.monthly).map(([mk, v]) => ({
+            month: getMonthLabel(mk),
+            horas: v,
+          }))}
+        >
+          <XAxis dataKey="month" fontSize={10} />
+          <Tooltip formatter={(v: number) => `${fmtHours(Number(v))}h`} />
+          <Bar dataKey="horas" fill="#d97706" />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  )
 }

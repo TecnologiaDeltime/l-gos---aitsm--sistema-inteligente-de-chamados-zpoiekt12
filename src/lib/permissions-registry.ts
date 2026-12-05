@@ -922,6 +922,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
           'Medida de retrabalho: horas lançadas que foram editadas depois do lançamento, com valor antigo→novo, quem editou e quando',
         path: '/reports/horas-alteradas',
       },
+      {
+        key: 'rep_hours_comparison',
+        label: 'Comparativo de Horas',
+        description:
+          'Comparativo por cliente de horas contratadas (contratos) × utilizadas (chamados) nos últimos 12 meses, com saldo mensal e destaque de saldo negativo',
+        path: '/reports/comparativo-horas',
+      },
     ],
   },
 
