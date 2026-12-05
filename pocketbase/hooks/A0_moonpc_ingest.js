@@ -12,9 +12,13 @@
 //      inventário (inventory_devices.pc_mac_address / pc_name, comparação
 //      normalizada — lowercase, sem ":" "-").
 //   2. Achou → atualiza as leituras de recursos do aparelho + pc_last_seen.
-//   3. NÃO achou → NUNCA cria aparelho automaticamente. A leitura é registrada
-//      na coleção moonpc_readings com identified=false ("não identificada"),
-//      para auditoria — o cadastro no inventário continua sendo decisão humana.
+//   3. NÃO achou → CADASTRA AUTOMATICAMENTE o computador no inventário
+//      (device_type 'computador') com os dados coletados já preenchendo os
+//      campos pc_* e pc_last_seen, para que as leituras seguintes casem
+//      normalmente com o aparelho criado (sem duplicação). A leitura que gerou
+//      o cadastro também vai para moonpc_readings com identified=true ligada
+//      ao aparelho (auditoria); se o cadastro falhar, cai no comportamento
+//      antigo (leitura órfã identified=false) — nunca derruba a rota.
 //      Leituras CASADAS não geram linha nova no histórico (o aparelho já guarda
 //      a leitura mais recente; evita crescimento ilimitado com agente periódico).
 //   4. Resposta SEMPRE texto simples "true;OK" (200) — inclusive em erro. O agente
@@ -153,12 +157,62 @@ routerAdd('POST', '/backend/v1/moonpc/ingest', (e) => {
         $app.logger().error('[A0_moonpc_ingest] erro ao salvar aparelho', 'error', sErr.message)
       }
     } else {
-      // ---- sem correspondência: registra como NÃO IDENTIFICADA ----
-      // Nunca cria aparelho no inventário automaticamente. A leitura fica na
-      // coleção moonpc_readings (identified=false) para auditoria/decisão humana.
+      // ---- sem correspondência: CADASTRA AUTOMATICAMENTE o computador ----
+      // Cria o aparelho no inventário (device_type 'computador') com os dados
+      // coletados já nos campos pc_* e pc_last_seen, para que as leituras
+      // seguintes casem normalmente (sem duplicação). Se o cadastro falhar,
+      // registra a leitura como órfã (identified=false) — nunca derruba a rota.
+      var createdDevice = null
+      try {
+        var devCollection = $app.findCollectionByNameOrId('inventory_devices')
+        createdDevice = new Record(devCollection)
+        createdDevice.set('device_type', 'computador')
+        createdDevice.set('brand', 'MoonPC')
+        createdDevice.set('model', pcName || readings.mac_address || 'Máquina não identificada')
+        createdDevice.set('status', 'em_uso')
+        if (readings.mac_address) createdDevice.set('pc_mac_address', readings.mac_address)
+        if (readings.pc_name) createdDevice.set('pc_name', readings.pc_name)
+        createdDevice.set('pc_processor', readings.processor)
+        createdDevice.set('pc_workgroup', readings.workgroup)
+        createdDevice.set('pc_so', readings.so)
+        createdDevice.set('pc_antivirus', readings.antivirus)
+        if (readings.memory_total !== null)
+          createdDevice.set('pc_memory_total', readings.memory_total)
+        if (readings.memory_used !== null) createdDevice.set('pc_memory_used', readings.memory_used)
+        if (readings.hd_size_total !== null)
+          createdDevice.set('pc_hd_size_total', readings.hd_size_total)
+        if (readings.hd_size_free !== null)
+          createdDevice.set('pc_hd_size_free', readings.hd_size_free)
+        createdDevice.set('pc_connection_ip', readings.connection_ip)
+        createdDevice.set('pc_logged_user', readings.logged_user)
+        createdDevice.set('pc_boot', readings.boot)
+        if (readings.agent_version) createdDevice.set('pc_agent_version', readings.agent_version)
+        createdDevice.set('pc_last_seen', now)
+        $app.save(createdDevice)
+        $app
+          .logger()
+          .info(
+            '[A0_moonpc_ingest] máquina não identificada cadastrada automaticamente',
+            'device_id',
+            createdDevice.id,
+            'pc_name',
+            readings.pc_name,
+          )
+      } catch (cErr) {
+        createdDevice = null
+        $app
+          .logger()
+          .error(
+            '[A0_moonpc_ingest] erro ao cadastrar aparelho automaticamente',
+            'error',
+            cErr.message,
+          )
+      }
+
       try {
         var col = $app.findCollectionByNameOrId('moonpc_readings')
         var rec = new Record(col)
+        if (createdDevice) rec.set('device', createdDevice.id)
         rec.set('mac_address', readings.mac_address)
         rec.set('pc_name', readings.pc_name)
         rec.set('processor', readings.processor)
@@ -173,7 +227,7 @@ routerAdd('POST', '/backend/v1/moonpc/ingest', (e) => {
         rec.set('logged_user', readings.logged_user)
         rec.set('boot', readings.boot)
         rec.set('agent_version', readings.agent_version)
-        rec.set('identified', false)
+        rec.set('identified', !!createdDevice)
         $app.save(rec)
       } catch (oErr) {
         $app
