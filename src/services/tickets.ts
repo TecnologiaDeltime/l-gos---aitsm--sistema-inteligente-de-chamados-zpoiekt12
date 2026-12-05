@@ -113,15 +113,22 @@ export const getTicketsWithLastInteraction = async (
   if (!tickets.length) return tickets
 
   const lastMap = new Map<string, string>()
-  const chunkSize = 30
+  const chunkSize = 20
   for (let i = 0; i < tickets.length; i += chunkSize) {
     const chunk = tickets.slice(i, i + chunkSize)
     const flt = chunk.map((t) => `ticket = '${t.id}'`).join(' || ')
-    const list = await pb
-      .collection('ticket_interactions')
-      .getList<TicketInteractionRecord>(1, 500, { filter: flt, sort: '-created' })
-    for (const it of list.items) {
-      if (!lastMap.has(it.ticket)) lastMap.set(it.ticket, it.created)
+    try {
+      const list = await pb
+        .collection('ticket_interactions')
+        .getList<TicketInteractionRecord>(1, 500, { filter: flt, sort: '-created' })
+      for (const it of list.items) {
+        if (!lastMap.has(it.ticket)) lastMap.set(it.ticket, it.created)
+      }
+    } catch (err) {
+      // Bloco de interações falhou (ex.: filtro longo demais → 400 do backend):
+      // não derruba o carregamento da fila — os chamados seguem sem
+      // last_interaction_at e o bloco será reconsultado na próxima atualização.
+      console.warn('[getTicketsWithLastInteraction] bloco de interações falhou', err)
     }
   }
   return tickets.map((t) => ({ ...t, last_interaction_at: lastMap.get(t.id) }))
