@@ -141,7 +141,8 @@ onRecordCreate((e) => {
     // sem cadastro => calendário contínuo 24x7 (comportamento atual).
     var createdMs = now.getTime()
     try {
-      var createdStr = e.record.getString('created')
+      var createdStr = e.record.getString('created').trim().replace(' ', 'T')
+      if (createdStr && !/[Zz]|[+-]\d{2}:?\d{2}$/.test(createdStr)) createdStr += 'Z'
       if (createdStr) {
         var cMs = new Date(createdStr).getTime()
         if (!isNaN(cMs)) createdMs = cMs

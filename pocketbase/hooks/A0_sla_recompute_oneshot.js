@@ -419,9 +419,183 @@ cronAdd('sla_recompute_oneshot', '* * * * *', function () {
     }
   }
 
+  /** SLA de resposta/captura (minutos): subatividade > atividade > empresa > contrato; padrão 30 (igual à criação). */
+  function resolveResponseMinutes(rec) {
+    var resp = 0
+    var subId = rec.getString('subcategory') || ''
+    var catId = rec.getString('category') || ''
+    if (subId) {
+      try {
+        var sub = $app.findRecordById('tkt_categories', subId)
+        if (sub && !sub.getBool('deleted') && sub.getBool('active') !== false) {
+          resp = sub.getInt('sla_response_minutes') || 0
+        }
+      } catch (_) {}
+    }
+    if (catId && resp <= 0) {
+      try {
+        var main = $app.findRecordById('tkt_categories', catId)
+        if (main && !main.getBool('deleted') && main.getBool('active') !== false) {
+          resp = main.getInt('sla_response_minutes') || 0
+        }
+      } catch (_) {}
+    }
+    if (resp <= 0) {
+      var compId = rec.getString('company') || ''
+      if (compId) {
+        try {
+          var comp = $app.findRecordById('companies', compId)
+          if (comp) resp = comp.getInt('sla_response_minutes') || 0
+        } catch (_) {}
+      }
+    }
+    if (resp <= 0) {
+      var ctr2Id = rec.getString('contract') || ''
+      if (ctr2Id) {
+        try {
+          var ctr2 = $app.findRecordById('contracts', ctr2Id)
+          if (ctr2) resp = ctr2.getInt('sla_response_time') || 0
+        } catch (_) {}
+      }
+    }
+    return resp > 0 ? resp : 30
+  }
+
+  /**
+   * Recálculo one-shot do prazo de CAPTURA (sla_response_deadline) pelo MESMO
+   * expediente da solução. Guarda própria (key distinta) para não reexecutar
+   * o recálculo de solução. Mesma regra: só estende, nunca encurta.
+   */
+  function runResponseRecomputeOnce() {
+    var GUARD = 'sla_response_recompute_oneshot'
+    var existingR = null
+    try {
+      existingR = $app.findFirstRecordByFilter('system_settings', 'key = "' + GUARD + '"')
+    } catch (_) {
+      existingR = null
+    }
+    if (existingR) return
+
+    var csR = null
+    try {
+      var rowsR = $app.findRecordsByFilter('company_settings', 'id != ""', '', 1, 0)
+      if (rowsR && rowsR.length > 0) csR = rowsR[0]
+    } catch (_) {}
+    if (!csR) return
+
+    var weekR = buildWeek(csR.get('business_hours'))
+    if (!weekR) {
+      console.log(TAG + ' [captura] sem expediente configurado — nada a recalcular')
+      return
+    }
+    var holidaysR = buildHolidays(csR.get('holidays'))
+    var offsetR = -180
+    var tzR = csR.getString('timezone') || ''
+    if (tzR && tzR !== 'America/Sao_Paulo') {
+      var offR = parseInt(tzR, 10)
+      if (!isNaN(offR)) offsetR = offR * 60
+    }
+
+    var BATCH_R = 200
+    var MAX_R = 20000
+    var procR = 0
+    var updR = 0
+    var keptR = 0
+    var errR = 0
+    var offR2 = 0
+
+    while (offR2 < MAX_R) {
+      var batchR = []
+      try {
+        batchR = $app.findRecordsByFilter(
+          'tickets',
+          "id != \"\" && status != 'Resolvido' && status != 'Encerrado' && status != 'Cancelado' && sla_response_deadline != ''",
+          '-created',
+          BATCH_R,
+          offR2,
+        )
+      } catch (qErrR) {
+        console.error(TAG + ' [captura] falha na consulta paginada: ' + qErrR)
+        break
+      }
+      if (!batchR || batchR.length === 0) break
+
+      for (var j = 0; j < batchR.length; j++) {
+        var recR = batchR[j]
+        procR++
+        try {
+          var curRStr = recR.getString('sla_response_deadline') || ''
+          var curRMs = parsePbDate(curRStr)
+          if (isNaN(curRMs)) continue
+          var createdRMs = parsePbDate(recR.getString('created'))
+          if (isNaN(createdRMs)) continue
+          var respMin = resolveResponseMinutes(recR)
+          var pauseR = recR.getInt('sla_pause_total_minutes') || 0
+          var newR = addBusinessMinutes(createdRMs, respMin + pauseR, weekR, holidaysR, offsetR)
+          if (!newR) {
+            console.log(
+              TAG +
+                ' [captura] guard estourado (nada gravado): #' +
+                (recR.getString('number') || recR.id),
+            )
+            continue
+          }
+          if (new Date(newR).getTime() > curRMs) {
+            recR.set('sla_response_deadline', newR)
+            $app.save(recR)
+            updR++
+            console.log(
+              TAG +
+                ' [captura] prazo estendido: #' +
+                (recR.getString('number') || recR.id) +
+                ' | ' +
+                curRStr +
+                ' -> ' +
+                newR,
+            )
+          } else {
+            keptR++
+          }
+        } catch (errRec) {
+          errR++
+          console.error(TAG + ' [captura] erro no chamado ' + recR.id + ': ' + errRec)
+        }
+      }
+      offR2 += batchR.length
+      if (batchR.length < BATCH_R) break
+    }
+
+    console.log(
+      TAG +
+        ' [captura] concluído: ' +
+        procR +
+        ' processado(s), ' +
+        updR +
+        ' atualizado(s), ' +
+        keptR +
+        ' em conformidade, ' +
+        errR +
+        ' erro(s) — nenhum prazo encurtado',
+    )
+
+    try {
+      var settingsColR = $app.findCollectionByNameOrId('system_settings')
+      var markR = new Record(settingsColR)
+      markR.set('key', GUARD)
+      $app.save(markR)
+    } catch (gErrR) {
+      console.error(TAG + ' [captura] falha ao gravar guard: ' + gErrR)
+    }
+  }
+
   try {
     runRecomputeOnce()
   } catch (e) {
     console.error(TAG + ' falha no tick: ' + e)
+  }
+  try {
+    runResponseRecomputeOnce()
+  } catch (eR) {
+    console.error(TAG + ' [captura] falha no tick: ' + eR)
   }
 })
