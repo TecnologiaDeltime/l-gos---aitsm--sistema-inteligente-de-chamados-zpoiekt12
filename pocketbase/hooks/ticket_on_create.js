@@ -161,10 +161,11 @@ onRecordCreate((e) => {
         if (rows && rows.length > 0) cs = rows[0]
       } catch (_) {}
       if (!cs) return null
-      var raw = cs.get('business_hours')
+      // JSVM: cs.get() em campo JSON devolve objeto Goja — acesso a propriedades
+      // falha em silêncio; JSON.parse(String(raw)) devolve o JSON cru (comprovado).
       var parsed = null
       try {
-        parsed = typeof raw === 'object' ? raw : JSON.parse(raw)
+        parsed = JSON.parse(String(cs.get('business_hours')))
       } catch (_) {}
       if (!parsed) return null
       var hhmm = function (s) {
@@ -897,27 +898,24 @@ onRecordAfterCreateSuccess((e) => {
           if (!isNaN(op)) offsetMin = op * 60
         }
         var hol = null
-        var hRaw = cs.get('holidays')
-        if (hRaw) {
-          try {
-            var hp = typeof hRaw === 'object' ? hRaw : JSON.parse(hRaw)
-            if (hp && hp.length) {
-              hol = {}
-              for (var hi = 0; hi < hp.length; hi++) {
-                var it = hp[hi]
-                if (!it) continue
-                var ds = typeof it === 'string' ? it : String(it.date || '')
-                var ymd = ds.match(/^(\d{4})-(\d{2})-(\d{2})/)
-                if (ymd) hol[ymd[1] + '-' + ymd[2] + '-' + ymd[3]] = true
-                else {
-                  var dm = ds.match(/^(\d{1,2})\/(\d{1,2})$/)
-                  if (dm) hol['*-' + ('0' + dm[2]).slice(-2) + '-' + ('0' + dm[1]).slice(-2)] = true
-                  else hol[ds] = true
-                }
+        try {
+          var hp = JSON.parse(String(cs.get('holidays')))
+          if (hp && hp.length) {
+            hol = {}
+            for (var hi = 0; hi < hp.length; hi++) {
+              var it = hp[hi]
+              if (!it) continue
+              var ds = typeof it === 'string' ? it : String(it.date || '')
+              var ymd = ds.match(/^(\d{4})-(\d{2})-(\d{2})/)
+              if (ymd) hol[ymd[1] + '-' + ymd[2] + '-' + ymd[3]] = true
+              else {
+                var dm = ds.match(/^(\d{1,2})\/(\d{1,2})$/)
+                if (dm) hol['*-' + ('0' + dm[2]).slice(-2) + '-' + ('0' + dm[1]).slice(-2)] = true
+                else hol[ds] = true
               }
             }
-          } catch (_) {}
-        }
+          }
+        } catch (_) {}
         var dateKeyOf = function (utcMs) {
           var d = new Date(utcMs + offsetMin * 60000)
           return (

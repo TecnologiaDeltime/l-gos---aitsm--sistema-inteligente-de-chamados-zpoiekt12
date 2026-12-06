@@ -117,6 +117,7 @@ export function KanbanCard({
             <span className="truncate">Resolução: {formatDateTime(resolvedAt)}</span>
           </div>
         )}
+        <SlaQueueIndicator ticket={ticket} type="response" />
         <SlaQueueIndicator ticket={ticket} type="solution" />
       </div>
       <div className="mt-1.5 flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-slate-800">

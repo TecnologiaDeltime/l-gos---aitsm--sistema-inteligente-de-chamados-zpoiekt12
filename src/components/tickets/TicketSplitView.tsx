@@ -125,6 +125,7 @@ function SplitRow({
               Não capturado
             </span>
           )}
+          <SlaQueueIndicator ticket={ticket} type="response" />
           <SlaQueueIndicator ticket={ticket} type="solution" />
         </div>
       </button>
