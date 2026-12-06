@@ -69,7 +69,7 @@ export interface SlaClockState {
   outsideWindow: boolean
   /** Texto do momento em que a contagem retoma (ex.: "hoje às 09:00"). */
   resumesAt: string | null
-  /** true quando o prazo já foi ultrapassado (em tempo corrido ou útil). */
+  /** true quando o PRAZO REAL (armazenado) já passou de `nowMs`. */
   breached: boolean
 }
 
@@ -79,8 +79,6 @@ function formatHHMM(mins: number): string {
   const m = mins % 60
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
-
-const DAY_MIN = 1440
 
 function dateKey(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -96,6 +94,10 @@ function startOfDay(ms: number): number {
  * Percorre a janela de expediente do "agora" até o deadline SOMANDO os minutos
  * úteis (interseção de cada janela diária com [agora, prazo]). Feriados
  * (company_settings.holidays) também param o relógio.
+ *
+ * `breached` significa que o PRAZO REAL (armazenado, já calculado pelo backend
+ * em tempo útil) passou — ou seja, `deadline <= agora`. Estar FORA da janela
+ * de expediente NÃO é violação: o relógio está apenas pausado.
  */
 export function computeSlaClock(
   deadline: string | undefined,
@@ -161,7 +163,9 @@ export function computeSlaClock(
           resumeAtText =
             i === 0
               ? `hoje às ${formatHHMM(win.start)}`
-              : `em ${d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })} às ${formatHHMM(win.start)}`
+              : i === 1
+                ? `amanhã às ${formatHHMM(win.start)}`
+                : `em ${d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })} às ${formatHHMM(win.start)}`
           break
         }
       }
@@ -175,8 +179,57 @@ export function computeSlaClock(
     remainingMinutes: Math.max(0, Math.ceil(usefulMs / 60000)),
     outsideWindow,
     resumesAt: resumeAtText,
-    breached: usefulMs <= 0,
+    // Prazo real ainda no futuro => NÃO venceu, mesmo fora da janela
+    // (fora do expediente o relógio só está pausado).
+    breached: false,
   }
+}
+
+/**
+ * Minutos ÚTEIS entre dois instantes: soma das interseções das janelas diárias
+ * com [from, to]. Feriados também não contam. Usado para percentual de SLA por
+ * tempo útil (a barra não avança fora do expediente).
+ */
+export function usefulMinutesBetween(
+  fromMs: number,
+  toMs: number,
+  week: BusinessHoursWeek,
+  holidays?: { date: string; name: string }[] | null,
+): number {
+  if (toMs <= fromMs) return 0
+  const holidaySet = new Set((holidays || []).map((h) => String(h.date).slice(0, 10)))
+  let usefulMs = 0
+  let cursorMs = startOfDay(fromMs)
+  for (let i = 0; i < 62; i++) {
+    if (cursorMs >= toMs) break
+    const d = new Date(cursorMs)
+    const win = windowForDay(week, d.getDay())
+    if (win && !holidaySet.has(dateKey(d))) {
+      const winStartMs = cursorMs + win.start * 60000
+      const winEndMs = cursorMs + win.end * 60000
+      const from = Math.max(fromMs, winStartMs)
+      const to = Math.min(toMs, winEndMs)
+      if (to > from) usefulMs += to - from
+      if (toMs <= winEndMs) break
+    }
+    d.setDate(d.getDate() + 1)
+    cursorMs = d.getTime()
+  }
+  return Math.max(0, Math.ceil(usefulMs / 60000))
+}
+
+/** true quando `nowMs` está DENTRO da janela de expediente (e não é feriado). */
+export function isWithinBusinessWindow(
+  week: BusinessHoursWeek,
+  holidays: { date: string; name: string }[] | null | undefined,
+  nowMs: number = Date.now(),
+): boolean {
+  const holidaySet = new Set((holidays || []).map((h) => String(h.date).slice(0, 10)))
+  const d = new Date(nowMs)
+  const dayStart = startOfDay(nowMs)
+  const win = windowForDay(week, d.getDay())
+  if (!win || holidaySet.has(dateKey(d))) return false
+  return nowMs >= dayStart + win.start * 60000 && nowMs < dayStart + win.end * 60000
 }
 
 /** Próxima abertura de expediente após `nowMs`, como texto curto em pt-BR. */

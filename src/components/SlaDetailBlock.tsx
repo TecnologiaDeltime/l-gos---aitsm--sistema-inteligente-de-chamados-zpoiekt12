@@ -40,6 +40,12 @@ export function SlaDetailBlock({
       ? computeRemainingUsefulTime(deadline, week, holidays, nowMs)
       : null
 
+  // Fora do expediente (janela carregada): relógio PAUSADO, nunca "Vencido".
+  const pausedOutsideWindow = Boolean(remaining?.outsideWindow && week)
+  const resumeText = pausedOutsideWindow
+    ? `SLA pausado — retoma ${remaining!.resumesAt || 'no próximo horário de expediente'}`
+    : null
+
   return (
     <div className="space-y-1.5 rounded-md border p-2.5">
       <div className="flex items-center justify-between gap-2">
@@ -51,7 +57,15 @@ export function SlaDetailBlock({
           completedAt={completedAt || respondedAt}
         />
       </div>
-      <SlaProgressBar deadline={deadline} paused={status === 'Pausado'} />
+      <SlaProgressBar
+        deadline={deadline}
+        createdAt={_createdAt}
+        status={status}
+        paused={pausedOutsideWindow || status === 'Pausado'}
+        pausedResumeText={resumeText}
+        businessHours={week}
+        holidays={holidays}
+      />
       {deadline && (
         <p className="text-xs text-muted-foreground">
           Prazo: <span className="font-medium">{formatDeadline(deadline)}</span>
@@ -70,29 +84,29 @@ export function SlaDetailBlock({
           Concluído: <span className="font-medium">{formatDeadline(completedAt)}</span>
         </p>
       )}
-      {pausedAt && status === 'Pausado' && (
-        <p className="text-xs text-muted-foreground">
-          SLA pausado — prazo congelado {pausedAt ? `em ${formatDeadline(pausedAt)}` : ''}
+      {pausedOutsideWindow ? (
+        <p className="flex items-center gap-1 text-xs font-medium text-amber-600 dark:text-amber-400">
+          <PauseCircle className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{resumeText}</span>
         </p>
-      )}
-      {!completedAt && status !== 'Pausado' && status !== 'Não definido' && remaining?.text && (
-        <p className="flex items-center gap-1 text-xs font-medium">
-          {remaining.outsideWindow && (
-            <PauseCircle
-              className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400"
-              aria-hidden="true"
-            />
+      ) : (
+        <>
+          {pausedAt && status === 'Pausado' && (
+            <p className="text-xs text-muted-foreground">
+              SLA pausado — prazo congelado {pausedAt ? `em ${formatDeadline(pausedAt)}` : ''}
+            </p>
           )}
-          <span>{remaining.text}</span>
-          {remaining.outsideWindow && remaining.resumesAt && (
-            <span className="text-amber-600 dark:text-amber-400">
-              — contagem retoma {remaining.resumesAt}
-            </span>
+          {status === 'Pausado' && (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              SLA pausado — prazo congelado
+            </p>
           )}
-        </p>
-      )}
-      {status === 'Pausado' && (
-        <p className="text-xs text-slate-500 dark:text-slate-400">SLA pausado — prazo congelado</p>
+          {!completedAt && status !== 'Pausado' && status !== 'Não definido' && remaining?.text && (
+            <p className="flex items-center gap-1 text-xs font-medium">
+              <span>{remaining.text}</span>
+            </p>
+          )}
+        </>
       )}
     </div>
   )

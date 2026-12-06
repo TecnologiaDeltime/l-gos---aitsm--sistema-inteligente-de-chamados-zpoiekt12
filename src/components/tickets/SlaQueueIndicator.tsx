@@ -6,6 +6,7 @@ import {
   computeRemainingUsefulTime,
   computeSlaResponseStatus,
   computeSlaSolutionStatus,
+  type SlaBusinessHours,
 } from '@/lib/sla-status'
 import { useCompanyBusinessHours } from '@/hooks/use-company-business-hours'
 import { useMinuteTick } from '@/hooks/use-minute-tick'
@@ -18,14 +19,21 @@ interface SlaQueueIndicatorProps {
 
 /**
  * Indicador compacto de SLA usado na Fila (colunas "SLA Resposta"/"SLA
- * Solução"), na Tela Dividida e no KanbanCard. O tempo restante conta apenas
- * minutos ÚTEIS (janela business_hours de company_settings, mesma regra do
- * backend); fora do expediente o cronômetro aparece parado, com ícone de pausa
- * e texto "contagem retoma ...".
+ * Solução"), na Tela Dividida e no KanbanCard. Mesma mecânica da ficha:
+ * - tempo restante conta só minutos ÚTEIS (business_hours de company_settings);
+ * - fora do expediente o status é "Pausado" (nunca "Vencido"), com ícone de
+ *   pausa e texto "SLA pausado — retoma ...";
+ * - "Vencido" só quando o prazo REAL passou.
  */
 export function SlaQueueIndicator({ ticket, type }: SlaQueueIndicatorProps) {
+  const { week, holidays } = useCompanyBusinessHours()
+  const nowMs = useMinuteTick()
+  const bh: SlaBusinessHours = { week, holidays }
+
   const status =
-    type === 'response' ? computeSlaResponseStatus(ticket) : computeSlaSolutionStatus(ticket)
+    type === 'response'
+      ? computeSlaResponseStatus(ticket, bh, nowMs)
+      : computeSlaSolutionStatus(ticket, bh, nowMs)
   const completedAt =
     type === 'response'
       ? ticket.sla_response_at || ticket.sla_response_start
@@ -36,12 +44,12 @@ export function SlaQueueIndicator({ ticket, type }: SlaQueueIndicatorProps) {
   const { Icon } = config
   const label = type === 'response' ? 'SLA Resposta' : 'SLA Solução'
 
-  const { week, holidays } = useCompanyBusinessHours()
-  const nowMs = useMinuteTick()
   const remaining =
     status !== 'Pausado' && status !== 'Não definido' && !completedAt
       ? computeRemainingUsefulTime(deadline, week, holidays, nowMs)
       : null
+  // Fora da janela (expediente carregado): relógio pausado, não vencido.
+  const pausedOutsideWindow = Boolean(remaining?.outsideWindow && week)
 
   return (
     <Tooltip>
@@ -51,11 +59,13 @@ export function SlaQueueIndicator({ ticket, type }: SlaQueueIndicatorProps) {
         >
           <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${config.dot}`} />
           <Icon className={`h-3 w-3 shrink-0 ${config.text}`} />
-          {remaining?.outsideWindow && (
+          {pausedOutsideWindow && (
             <PauseCircle className={`h-3 w-3 shrink-0 ${config.text}`} aria-hidden="true" />
           )}
           <span className={`truncate ${config.text}`}>
-            {remaining?.text ?? (status === 'Pausado' ? 'Pausado' : status)}
+            {pausedOutsideWindow
+              ? 'Pausado'
+              : (remaining?.text ?? (status === 'Pausado' ? 'Pausado' : status))}
           </span>
         </span>
       </TooltipTrigger>
@@ -64,17 +74,19 @@ export function SlaQueueIndicator({ ticket, type }: SlaQueueIndicatorProps) {
           <p className="font-semibold">{label}</p>
           <p>Status: {status}</p>
           {deadline && <p>Prazo: {formatDeadline(deadline)}</p>}
-          {!completedAt && status !== 'Pausado' && status !== 'Não definido' && remaining?.text && (
-            <>
-              <p>{remaining.text}</p>
-              {remaining.outsideWindow && remaining.resumesAt && (
-                <p className="text-amber-600 dark:text-amber-400">
-                  Fora do expediente — contagem retoma {remaining.resumesAt}
-                </p>
-              )}
-            </>
+          {pausedOutsideWindow ? (
+            <p className="text-amber-600 dark:text-amber-400">
+              SLA pausado — retoma {remaining!.resumesAt || 'no próximo horário de expediente'}
+            </p>
+          ) : (
+            !completedAt &&
+            status !== 'Pausado' &&
+            status !== 'Não definido' &&
+            remaining?.text && <p>{remaining.text}</p>
           )}
-          {status === 'Pausado' && <p className="text-slate-400">SLA pausado — prazo congelado</p>}
+          {status === 'Pausado' && !pausedOutsideWindow && (
+            <p className="text-slate-400">SLA pausado — prazo congelado</p>
+          )}
         </div>
       </TooltipContent>
     </Tooltip>

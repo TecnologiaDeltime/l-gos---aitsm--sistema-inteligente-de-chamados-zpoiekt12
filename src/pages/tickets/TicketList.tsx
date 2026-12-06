@@ -55,7 +55,6 @@ import { PriorityBadge } from '@/components/PriorityBadge'
 import { SlaQueueIndicator } from '@/components/tickets/SlaQueueIndicator'
 import { StaleBadge } from '@/components/StaleBadge'
 import { isStaleClosed, computeLastActivityMs } from '@/lib/stale-time'
-import { computeSlaResponseStatus } from '@/lib/sla-status'
 import { formatDateTime, formatTicketAge } from '@/lib/date-format'
 import { cn } from '@/lib/utils'
 

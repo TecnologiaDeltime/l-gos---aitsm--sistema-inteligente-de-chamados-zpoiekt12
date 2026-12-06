@@ -66,6 +66,16 @@ export const STATUS_CONFIG: Record<
   },
 }
 
+/**
+ * Texto de retomada quando o relógio de SLA está parado fora do expediente:
+ * "SLA pausado — retoma seg., 07/12 às 09:00". Nunca usa "Vencido" — fora da
+ * janela o prazo ainda não expirou, o relógio só está pausado.
+ */
+function pausedResumeText(remaining: NonNullable<ReturnType<typeof computeRemainingUsefulTime>>) {
+  const retomada = remaining.resumesAt || 'no próximo horário de expediente'
+  return `SLA pausado — retoma ${retomada}`
+}
+
 export function SlaStatusBadge({ type, status, deadline, completedAt }: SlaStatusBadgeProps) {
   const config = STATUS_CONFIG[status] || STATUS_CONFIG['Não definido']
   const { Icon } = config
@@ -79,6 +89,11 @@ export function SlaStatusBadge({ type, status, deadline, completedAt }: SlaStatu
       ? computeRemainingUsefulTime(deadline, week, holidays, nowMs)
       : null
 
+  // Fora do expediente (janela carregada) o relógio está pausado — mostra o
+  // texto de retomada, não o tempo restante nem "Vencido".
+  const pausedOutsideWindow = Boolean(remaining?.outsideWindow && week)
+  const pausedText = pausedOutsideWindow ? pausedResumeText(remaining!) : null
+
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -87,7 +102,7 @@ export function SlaStatusBadge({ type, status, deadline, completedAt }: SlaStatu
         >
           <span className={`h-1.5 w-1.5 rounded-full ${config.dot}`} />
           <Icon className={`h-3 w-3 ${config.text}`} />
-          {remaining?.outsideWindow && (
+          {pausedOutsideWindow && (
             <PauseCircle
               className={`h-3 w-3 shrink-0 ${config.text} motion-reduce:animate-none`}
               aria-hidden="true"
@@ -101,15 +116,13 @@ export function SlaStatusBadge({ type, status, deadline, completedAt }: SlaStatu
           <p>Status: {status}</p>
           {deadline && <p>Prazo: {formatDeadline(deadline)}</p>}
           {completedAt && <p>Concluído: {formatDeadline(completedAt)}</p>}
-          {!completedAt && status !== 'Pausado' && status !== 'Não definido' && remaining?.text && (
-            <>
-              <p>{remaining.text}</p>
-              {remaining.outsideWindow && remaining.resumesAt && (
-                <p className="text-amber-600 dark:text-amber-400">
-                  Fora do expediente — contagem retoma {remaining.resumesAt}
-                </p>
-              )}
-            </>
+          {pausedOutsideWindow ? (
+            <p className="text-amber-600 dark:text-amber-400">{pausedText}</p>
+          ) : (
+            !completedAt &&
+            status !== 'Pausado' &&
+            status !== 'Não definido' &&
+            remaining?.text && <p>{remaining.text}</p>
           )}
         </div>
       </TooltipContent>

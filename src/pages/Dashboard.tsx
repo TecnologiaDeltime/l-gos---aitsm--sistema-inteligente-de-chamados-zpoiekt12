@@ -354,7 +354,12 @@ export default function Dashboard() {
                         <StatusBadge status={t.status} />
                       </td>
                       <td className="px-4 py-3 w-36">
-                        <SlaProgressBar slaStatus={t.sla_status} paused={t.sla_paused} />
+                        <SlaProgressBar
+                          status={t.sla_status || 'Não definido'}
+                          paused={t.sla_paused}
+                          deadline={t.sla_solution_deadline}
+                          createdAt={t.created}
+                        />
                       </td>
                     </tr>
                   ))
