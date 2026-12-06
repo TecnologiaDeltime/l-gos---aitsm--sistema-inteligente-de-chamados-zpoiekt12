@@ -827,10 +827,12 @@ export default function OperatorsPage() {
                           className={`text-[11px] font-normal ${
                             op.type === 'Externo'
                               ? 'bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300'
-                              : 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-300'
+                              : op.type === 'Misto'
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                : 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-300'
                           }`}
                         >
-                          {op.type || 'Interno'}
+                          {op.type || 'Misto'}
                         </Badge>
                       </TableCell>
 
@@ -1062,7 +1064,7 @@ export default function OperatorsPage() {
 
                     <div>
                       <span className="text-muted-foreground text-[10px]">Atendimento:</span>
-                      <p className="font-medium text-foreground mt-0.5">{op.type || 'Interno'}</p>
+                      <p className="font-medium text-foreground mt-0.5">{op.type || 'Misto'}</p>
                     </div>
 
                     <div>

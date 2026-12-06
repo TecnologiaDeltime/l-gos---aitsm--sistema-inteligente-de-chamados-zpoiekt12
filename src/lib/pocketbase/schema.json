@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T14:23:27.400Z",
+  "generatedAt": "2026-12-06T14:31:32.621Z",
   "collections": [
     {
       "name": "users",
@@ -107,7 +107,7 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["Interno", "Externo"]
+          "selectValues": ["Interno", "Externo", "Misto"]
         },
         {
           "name": "extension",

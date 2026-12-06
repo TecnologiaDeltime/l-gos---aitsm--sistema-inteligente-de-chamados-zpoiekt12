@@ -1,7 +1,7 @@
 import { UserRecord } from '@/hooks/use-auth'
 import { ProfileRecord } from '@/types/profiles'
 
-export type OperatorType = 'Interno' | 'Externo'
+export type OperatorType = 'Interno' | 'Externo' | 'Misto'
 
 export interface OperatorItem extends UserRecord {
   first_name?: string

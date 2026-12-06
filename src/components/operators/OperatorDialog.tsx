@@ -57,7 +57,9 @@ export function OperatorDialog({
   const [email, setEmail] = useState('')
   const [team, setTeam] = useState('')
   const [customTeam, setCustomTeam] = useState('')
-  const [type, setType] = useState<OperatorType>('Interno')
+  // Padrão do cadastro: 'Misto' (operadores que atendem interno e externo).
+  // Edição: o valor gravado no operador; legados sem valor caem em 'Misto'.
+  const [type, setType] = useState<OperatorType>('Misto')
   const [extension, setExtension] = useState('')
   const [mobile, setMobile] = useState('')
   const [profileId, setProfileId] = useState('')
@@ -102,7 +104,7 @@ export function OperatorDialog({
         setCustomTeam('')
       }
 
-      setType(operator.type || 'Interno')
+      setType(operator.type || 'Misto')
       setExtension(operator.extension || '')
       setMobile(operator.mobile || operator.phone || '')
       setProfileId(operator.profile_id || '')
@@ -114,7 +116,7 @@ export function OperatorDialog({
       setEmail('')
       setTeam(teams[0] || 'Suporte N1')
       setCustomTeam('')
-      setType('Interno')
+      setType('Misto')
       setExtension('')
       setMobile('')
       // Pick default profile (e.g. Técnico N1 or first non-admin)
@@ -472,6 +474,7 @@ export function OperatorDialog({
                     <SelectContent>
                       <SelectItem value="Interno">Interno (Service Desk / Mesa)</SelectItem>
                       <SelectItem value="Externo">Externo (Campo / Visitas Técnicas)</SelectItem>
+                      <SelectItem value="Misto">Misto (Interno + Externo)</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>

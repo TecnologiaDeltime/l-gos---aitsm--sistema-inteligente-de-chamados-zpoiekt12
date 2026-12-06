@@ -92,7 +92,10 @@ export const createOperator = async (data: CreateOperatorData): Promise<CreateOp
     'auditor',
   ]
   const role = data.role && validRoles.includes(data.role) ? data.role : 'tecnico'
-  const type = data.type === 'Externo' ? 'Externo' : 'Interno'
+  // Aceita qualquer opção válida do select (Interno | Externo | Misto);
+  // valores ausentes ou fora do catálogo voltam ao padrão 'Interno'.
+  const validTypes = ['Interno', 'Externo', 'Misto']
+  const type = validTypes.includes(data.type as string) ? data.type : 'Interno'
 
   const rawPayload: Record<string, any> = {
     ...data,
