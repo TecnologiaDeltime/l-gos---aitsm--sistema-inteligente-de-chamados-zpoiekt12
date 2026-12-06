@@ -125,18 +125,10 @@ routerAdd(
         }
       } catch (_) {}
 
-      var appUrl = 'https://logos-itsm.deltime.com.br'
-      try {
-        var origin = c.request.header.get('origin') || c.request.header.get('referer') || ''
-        if (origin) {
-          var parts = origin.split('/')
-          if (parts.length >= 3) {
-            appUrl = parts[0] + '//' + parts[2]
-          }
-        }
-      } catch (_) {}
-
-      var loginUrl = appUrl + '/login'
+      // v0.0.660 — link fixo do domínio de produção (pedido do usuário):
+      // o header Origin/Referer apontava para o domínio de preview e
+      // sobrescrevia o domínio real no link do e-mail.
+      var loginUrl = 'https://logos-itsm.deltime.com.br/login'
 
       var subject = 'Lógos AITSM — Credenciais de Primeiro Acesso'
       var htmlBody =
@@ -769,18 +761,10 @@ routerAdd(
           }
         } catch (_) {}
 
-        var resetAppUrl = 'https://logos-itsm.deltime.com.br'
-        try {
-          var origin2 = c.request.header.get('origin') || c.request.header.get('referer') || ''
-          if (origin2) {
-            var parts2 = origin2.split('/')
-            if (parts2.length >= 3) {
-              resetAppUrl = parts2[0] + '//' + parts2[2]
-            }
-          }
-        } catch (_) {}
-
-        var resetLoginUrl = resetAppUrl + '/login'
+        // v0.0.660 — link fixo do domínio de produção (pedido do usuário):
+        // o header Origin/Referer apontava para o domínio de preview e
+        // sobrescrevia o domínio real no link do e-mail.
+        var resetLoginUrl = 'https://logos-itsm.deltime.com.br/login'
         var resetSubject = 'Lógos AITSM — Redefinição de senha de acesso'
         var resetHtml =
           '<div style="font-family: Segoe UI, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; color: #1e293b; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">' +
