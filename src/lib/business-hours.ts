@@ -73,6 +73,13 @@ export interface SlaClockState {
   breached: boolean
 }
 
+/** Minutos desde a meia-noite -> "HH:MM" legível (540 -> "09:00"). */
+function formatHHMM(mins: number): string {
+  const h = Math.floor(mins / 60) % 24
+  const m = mins % 60
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+}
+
 const DAY_MIN = 1440
 
 function dateKey(d: Date): string {
@@ -153,8 +160,8 @@ export function computeSlaClock(
         if (winStartMs > nowMs) {
           resumeAtText =
             i === 0
-              ? `hoje às ${win.start}`
-              : `em ${d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })} às ${win.start}`
+              ? `hoje às ${formatHHMM(win.start)}`
+              : `em ${d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })} às ${formatHHMM(win.start)}`
           break
         }
       }
@@ -181,11 +188,11 @@ export function nextWindowStartText(week: BusinessHoursWeek, nowMs: number = Dat
     if (win) {
       const winStartMs = cursorMs + win.start * 60000
       if (winStartMs > nowMs) {
-        const hora = win.start
+        const hora = formatHHMM(win.start)
         return i === 0
           ? `hoje às ${hora}`
           : i === 1
-            ? 'amanhã'
+            ? `amanhã às ${hora}`
             : `em ${d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })} às ${hora}`
       }
     }
