@@ -342,6 +342,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         path: '/contracts',
       },
       {
+        key: 'clients_status_toggle',
+        label: 'Ativar/Inativar Clientes e Contratos',
+        description:
+          'Permite alternar o status Ativo/Inativo de clientes e contratos. Cliente inativo deixa de aparecer nas listas de seleção e no Comparativo de Horas; contrato inativado tem suas horas contratadas retiradas do total a consumir',
+        path: '/clients',
+      },
+      {
         key: 'clients_horas',
         label: 'Horas Clientes',
         description: 'Histórico e conciliação de horas consumidas',
