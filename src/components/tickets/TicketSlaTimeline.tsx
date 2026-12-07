@@ -1,5 +1,4 @@
-import { useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
   CalendarClock,
@@ -96,7 +95,8 @@ const EVENT_CONFIG: Record<
 function eventTitle(ev: TicketSlaEvent): string {
   const cfg = EVENT_CONFIG[ev.event_type] ?? EVENT_CONFIG.created
   if (ev.event_type === 'captured') {
-    return ev.note.includes('estourado')
+    // note é opcional no schema — ausente/vazio = captura dentro do prazo.
+    return (ev.note || '').includes('estourado')
       ? 'Captura — SLA Resposta estourado'
       : 'Captura — SLA Resposta cumprido'
   }
@@ -120,10 +120,26 @@ interface TicketSlaTimelineProps {
 }
 
 export function TicketSlaTimeline({ ticketId, className }: TicketSlaTimelineProps) {
-  const { data: events, isLoading } = useQuery({
-    queryKey: ['ticket-sla-events', ticketId],
-    queryFn: () => getTicketSlaEvents(ticketId),
-  })
+  // Carregamento local (useEffect + estado) — o app não tem QueryClientProvider,
+  // e um useQuery aqui derrubava a ficha inteira com "No QueryClient set".
+  const [events, setEvents] = useState<TicketSlaEvent[] | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    setEvents(null)
+    getTicketSlaEvents(ticketId)
+      .then((list) => {
+        if (!cancelled) setEvents(list)
+      })
+      .catch(() => {
+        if (!cancelled) setEvents([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [ticketId])
+
+  const isLoading = events === null
 
   const ordered = useMemo(
     () =>
