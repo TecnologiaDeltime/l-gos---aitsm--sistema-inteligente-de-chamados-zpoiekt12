@@ -229,6 +229,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         path: '/tickets',
       },
       {
+        key: 'tickets_sla_historico',
+        label: 'Histórico Visual do SLA',
+        description:
+          'Exibe a linha do tempo do SLA na ficha do chamado: criação dos prazos, captura, recálculos por expediente, pausas (manual e fora do expediente) e violações — perfil Administrador e Qualidade',
+        path: '/tickets',
+      },
+      {
         key: 'tickets_work_cycle_pause',
         label: 'Pausa do Ciclo de Trabalho',
         description:

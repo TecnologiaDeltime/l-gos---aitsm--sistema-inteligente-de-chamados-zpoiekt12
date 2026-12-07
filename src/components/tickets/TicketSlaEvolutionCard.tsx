@@ -1,12 +1,16 @@
+import { useMemo } from 'react'
 import { Clock } from 'lucide-react'
 import { SlaDetailBlock } from '@/components/SlaDetailBlock'
 import { ContextTip } from '@/components/ContextTip'
 import { TicketSheetCard } from '@/components/tickets/TicketSheetCard'
+import { TicketSlaTimeline } from '@/components/tickets/TicketSlaTimeline'
 import { computeSlaResponseStatus, computeSlaSolutionStatus } from '@/lib/sla-status'
 import type { TicketRecord } from '@/services/tickets'
 
 interface TicketSlaEvolutionCardProps {
   ticket: TicketRecord
+  /** Catálogo de permissões: item 'tickets_sla_historico' (Administrador/Qualidade). */
+  canViewHistory?: boolean
 }
 
 /**
@@ -15,7 +19,12 @@ interface TicketSlaEvolutionCardProps {
  * do SLA Resposta e do SLA Solução — reintroduzida via SlaDetailBlock.
  * Usa apenas tokens do tema + acentos semânticos já usados na ficha.
  */
-export function TicketSlaEvolutionCard({ ticket }: TicketSlaEvolutionCardProps) {
+export function TicketSlaEvolutionCard({
+  ticket,
+  canViewHistory = false,
+}: TicketSlaEvolutionCardProps) {
+  const showTimeline = useMemo(() => canViewHistory, [canViewHistory])
+
   return (
     <TicketSheetCard
       title={
@@ -48,6 +57,14 @@ export function TicketSlaEvolutionCard({ ticket }: TicketSlaEvolutionCardProps) 
         createdAt={ticket.created}
         totalPauseMinutes={ticket.sla_pause_total_minutes || 0}
       />
+      {showTimeline && (
+        <div className="border-t pt-3">
+          <p className="mb-2.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            Histórico do SLA
+          </p>
+          <TicketSlaTimeline ticketId={ticket.id} />
+        </div>
+      )}
     </TicketSheetCard>
   )
 }

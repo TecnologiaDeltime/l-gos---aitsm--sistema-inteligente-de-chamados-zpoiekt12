@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-07T13:39:16.336Z",
+  "generatedAt": "2026-12-07T14:11:16.101Z",
   "collections": [
     {
       "name": "users",
@@ -15179,6 +15179,84 @@
         "CREATE INDEX idx_moonpc_readings_pcname ON moonpc_readings (pc_name)",
         "CREATE INDEX idx_moonpc_readings_created ON moonpc_readings (created)"
       ]
+    },
+    {
+      "name": "ticket_sla_events",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "ticket",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "tickets"
+        },
+        {
+          "name": "event_type",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": [
+            "created",
+            "response_deadline_changed",
+            "solution_deadline_changed",
+            "captured",
+            "sla_paused",
+            "sla_resumed",
+            "paused_out_of_hours",
+            "resumed_from_out_of_hours",
+            "sla_violated",
+            "resolved"
+          ]
+        },
+        {
+          "name": "sla_type",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["response", "solution"]
+        },
+        {
+          "name": "old_deadline",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "new_deadline",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "note",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onUpdate"]
+        }
+      ],
+      "indexes": ["CREATE INDEX idx_sla_events_ticket ON ticket_sla_events (ticket, created)"]
     }
   ]
 }

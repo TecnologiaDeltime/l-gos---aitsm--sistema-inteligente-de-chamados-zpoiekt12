@@ -135,6 +135,8 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
   const canEditHours = canAccessItem('tickets', 'admin_accompaniment_hours_edit')
   // Seção "Quem viu" — item 'ticket_viewers' do catálogo (Administrador e Qualidade).
   const canViewTicketViewers = canAccessItem('tickets', 'ticket_viewers')
+  // HISTÓRICO VISUAL DO SLA — item 'tickets_sla_historico' do catálogo (Administrador e Qualidade).
+  const canViewSlaHistory = canAccessItem('tickets', 'tickets_sla_historico')
   // Último lançamento de log (origin != Cronômetro) editável pela correção de
   // horas — a lista vem em ordem crescente de created, então procuramos do fim.
   const lastLoggedInteraction =
@@ -600,6 +602,7 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
           onCategoryUpdated={refreshTicket}
           onReclassified={refreshTicket}
           canViewTicketViewers={canViewTicketViewers}
+          canViewSlaHistory={canViewSlaHistory}
         />
       </div>
 

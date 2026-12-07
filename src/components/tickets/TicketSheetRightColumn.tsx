@@ -28,6 +28,8 @@ interface TicketSheetRightColumnProps {
   canEditCategory: boolean
   canViewTriageHistory: boolean
   canLaunchAccompaniment: boolean
+  /** Histórico Visual do SLA — item 'tickets_sla_historico' do catálogo. */
+  canViewSlaHistory?: boolean
   canEditHours?: boolean
   isClosed: boolean
   cyclePaused: boolean
@@ -65,6 +67,7 @@ export function TicketSheetRightColumn({
   canViewTriageHistory,
   canLaunchAccompaniment,
   canViewTicketViewers,
+  canViewSlaHistory,
   canEditHours,
   isClosed,
   cyclePaused,
@@ -95,7 +98,7 @@ export function TicketSheetRightColumn({
   return (
     <div className="space-y-5">
       {/* Evolução do SLA — barras de progresso de Resposta e Solução (restaurado) */}
-      <TicketSlaEvolutionCard ticket={ticket} />
+      <TicketSlaEvolutionCard ticket={ticket} canViewHistory={canViewSlaHistory} />
 
       {/* Ciclo de Trabalho — botões Play/Pause ACIMA do card (única ocorrência
           na ficha: o Play duplicado do cabeçalho foi removido e a dica "?"
