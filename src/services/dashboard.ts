@@ -1,7 +1,7 @@
 import pb from '@/lib/pocketbase/client'
 import { getTickets, TicketRecord } from '@/services/tickets'
 import { getVisits, TechnicalVisitRecord } from '@/services/technical-visits'
-import { getContracts, ContractRecord } from '@/services/contracts'
+import { getContracts, isContractActive, ContractRecord } from '@/services/contracts'
 import { getContractPeriods, ContractPeriodRecord } from '@/services/contract-periods'
 import { getUsers, UserItem } from '@/services/users'
 import { getCategories, CategoryRecord } from '@/services/categories'
@@ -145,11 +145,25 @@ export async function loadDashboardData(filters: DashboardFilterState): Promise<
     filters.endDate ? `${filters.endDate} 23:59:59` : undefined,
   )
 
+  // Regra de horas: só período 'Ativo' de contrato 'Ativo' de empresa 'Ativa'
+  // entra no consumível. O histórico de períodos não é apagado — o filtro vale
+  // apenas para as métricas do dashboard.
+  const activeContractIds = new Set(contracts.filter(isContractActive).map((c) => c.id))
+  const activeCompanyIds = new Set(
+    companies.filter((c) => (c.status || 'Ativo') === 'Ativo').map((c) => c.id),
+  )
+  const contractCompany = new Map(contracts.map((c) => [c.id, c.company]))
+  const consumablePeriods = periods.filter((p) => {
+    if (p.status !== 'Ativo') return false
+    if (!activeContractIds.has(p.contract)) return false
+    return activeCompanyIds.has(contractCompany.get(p.contract) || '')
+  })
+
   return {
     tickets,
     visits,
     contracts,
-    periods,
+    periods: consumablePeriods,
     users,
     categories,
     queues,

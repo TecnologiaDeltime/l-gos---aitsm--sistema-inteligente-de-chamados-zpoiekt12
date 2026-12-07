@@ -1,6 +1,6 @@
 import pb from '@/lib/pocketbase/client'
 import { getCompanies, CompanyRecord } from '@/services/companies'
-import { getContracts } from '@/services/contracts'
+import { getContracts, isContractActive } from '@/services/contracts'
 import { getContractPeriods } from '@/services/contract-periods'
 import { parseDurationToSeconds } from '@/lib/duration'
 
@@ -82,6 +82,13 @@ export async function getClientHoursData(monthKey?: string): Promise<ClientHours
     getContractPeriods(),
   ])
 
+  // Mapa company_id -> contrato ATIVO da empresa: um contrato "Inativo" (ou
+  // Expirado/Cancelado) não entra no total de horas a consumir. O histórico
+  // de períodos permanece intacto — a regra vale só para a contabilidade.
+  const activeContractsByCompany = new Set<string>()
+  contracts.forEach((c) => {
+    if (isContractActive(c)) activeContractsByCompany.add(c.id)
+  })
   const contractCompanyMap = new Map<string, string>()
   contracts.forEach((c) => contractCompanyMap.set(c.id, c.company))
 
@@ -108,8 +115,13 @@ export async function getClientHoursData(monthKey?: string): Promise<ClientHours
       if (Number.isNaN(ps) || ps < startMs || ps > endMs) return
     }
 
+    // Contrato inativo: horas contratadas fora do consumível.
+    if (!activeContractsByCompany.has(p.contract)) return
+
     const companyId = contractCompanyMap.get(p.contract)
     if (!companyId) return
+    // Empresa inativa: cliente sai do comparativo por completo.
+    if (companies.find((co) => co.id === companyId)?.status !== 'Ativo') return
 
     const existing = companyMap.get(companyId) || { contractedSec: 0, consumedSec: 0 }
     existing.contractedSec += parseDurationToSeconds(p.contracted_hours) ?? 0

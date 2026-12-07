@@ -11,7 +11,7 @@ import {
   ContractRecord,
   CONTRACT_HOURS_LEVELS,
 } from '@/services/contracts'
-import { StatusBadge } from '@/components/StatusBadge'
+import { ContractStatusBadge } from '@/components/contracts/ContractStatusBadge'
 import { exportContractPdf } from '@/lib/pdf-export'
 import { formatHours, formatMinutes, formatSeconds } from '@/lib/duration'
 import { PeriodFilter, usePeriodFilter } from '@/components/contracts/PeriodFilter'
@@ -161,7 +161,10 @@ export default function ContractView() {
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>
-            <h2 className="text-xl font-bold">{contract.number}</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-xl font-bold">{contract.number}</h2>
+              <ContractStatusBadge status={contract.status || 'Ativo'} />
+            </div>
             <p className="text-sm text-slate-500">{company?.trade_name || 'N/A'}</p>
           </div>
         </div>

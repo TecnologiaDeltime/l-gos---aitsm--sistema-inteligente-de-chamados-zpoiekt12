@@ -6,7 +6,7 @@ import { getChanges, type ChangeRecord } from '@/services/changes'
 import { getProblems, type ProblemRecord } from '@/services/problems'
 import { getCompanies } from '@/services/companies'
 import { getContractPeriods } from '@/services/contract-periods'
-import { getContracts } from '@/services/contracts'
+import { getContracts, isContractActive } from '@/services/contracts'
 import { parseDurationToSeconds } from '@/lib/duration'
 import {
   computeKpis,
@@ -523,10 +523,18 @@ export async function fetchClientHoursSummary(
 
   const companyMap = new Map<string, { contractedSec: number; consumedSec: number }>()
 
+  // Mesma regra do Comparativo de Horas: só período 'Ativo' de contrato 'Ativo'
+  // de empresa 'Ativa' entra no consumível. Histórico permanece intacto.
+  const activeContractIds = new Set(contracts.filter(isContractActive).map((c) => c.id))
+  const activeCompanyIds = new Set(
+    companies.filter((c) => (c.status || 'Ativo') === 'Ativo').map((c) => c.id),
+  )
+
   periods.forEach((p) => {
     if (p.status !== 'Ativo') return
+    if (!activeContractIds.has(p.contract)) return
     const companyId = contractCompanyMap.get(p.contract)
-    if (!companyId) return
+    if (!companyId || !activeCompanyIds.has(companyId)) return
     const entry = companyMap.get(companyId) || { contractedSec: 0, consumedSec: 0 }
     entry.contractedSec += parseDurationToSeconds(p.contracted_hours) ?? 0
     companyMap.set(companyId, entry)
