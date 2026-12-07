@@ -69,13 +69,30 @@ routerAdd(
     var deletedChildren = 0
     var backupCol = $app.findCollectionByNameOrId('production_reset_backups')
     var saveChunk = function (collectionName, records, chunkIndex) {
-      var chunk = new Record(backupCol)
+      // IDEMPOTENTE: o índice único (batch_id, collection, chunk_index) fazia uma
+      // 2ª tentativa de exclusão do mesmo chamado falhar SEMPRE (backup já
+      // gravado pela 1ª tentativa) — o chamado ficava impossível de excluir.
+      // Aqui atualizamos o chunk existente em vez de violar o índice.
+      var payload = JSON.stringify(records)
+      var existing = null
+      try {
+        existing = $app.findFirstRecordByFilter(
+          'production_reset_backups',
+          'batch_id = "' +
+            backupCollection +
+            '" && collection = "' +
+            collectionName +
+            '" && chunk_index = ' +
+            chunkIndex,
+        )
+      } catch (_) {}
+      var chunk = existing ? existing : new Record(backupCol)
       chunk.set('batch_id', backupCollection)
       chunk.set('collection', collectionName)
       chunk.set('chunk_index', chunkIndex)
       chunk.set('chunk_total', 1)
       chunk.set('record_count', records.length)
-      chunk.set('payload', JSON.stringify(records))
+      chunk.set('payload', payload)
       chunk.set('created_by', userId)
       chunk.set('created_by_name', actorName)
       $app.save(chunk)
@@ -122,6 +139,11 @@ routerAdd(
       { collection: 'approvals', filter: 'ticket = "' + id + '"' },
       { collection: 'notifications', filter: 'ticket = "' + id + '"' },
       { collection: 'operator_chat_messages', filter: 'ticket = "' + id + '"' },
+      // Eventos de SLA e marcações de alerta já disparados — sem eles, linhas
+      // órfãs de um chamado excluído ficavam para trás (sla_due_notified tem
+      // UNIQUE implícito por ticket+tipo+prazo usado como idempotência).
+      { collection: 'ticket_sla_events', filter: 'ticket = "' + id + '"' },
+      { collection: 'sla_due_notified', filter: 'ticket = "' + id + '"' },
     ]
 
     for (var t = 0; t < cascadeTargets.length; t++) {
@@ -172,7 +194,22 @@ routerAdd(
     }
 
     // ---------- EXCLUI O CHAMADO ----------
-    $app.delete(ticket)
+    // Erro legível em vez de 500 genérico: sem isso o frontend só tinha o ID.
+    try {
+      $app.delete(ticket)
+    } catch (delTicketErr) {
+      $app
+        .logger()
+        .error('ticket_delete: falha ao excluir o chamado', 'error', delTicketErr.message)
+      return e.json(500, {
+        error:
+          'Não foi possível excluir o chamado ' +
+          ticketNumber +
+          ' (' +
+          delTicketErr.message +
+          '). Tente novamente — se persistir, verifique os vínculos do chamado.',
+      })
+    }
 
     // ---------- AUDITORIA (escrita somente-servidor em audit_logs) ----------
     try {
