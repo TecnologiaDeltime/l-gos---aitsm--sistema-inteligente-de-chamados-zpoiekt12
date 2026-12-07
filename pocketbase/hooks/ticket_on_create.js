@@ -200,8 +200,10 @@ onRecordCreate((e) => {
       var hol = null
       var hRaw = cs.get('holidays')
       if (hRaw) {
+        // Mesma regra do business_hours: objeto Goja falha em silêncio —
+        // JSON.parse(String(raw)) é o único caminho confiável na JSVM.
         try {
-          var hp = typeof hRaw === 'object' ? hRaw : JSON.parse(hRaw)
+          var hp = JSON.parse(String(hRaw))
           if (hp && hp.length) {
             hol = {}
             for (var hi = 0; hi < hp.length; hi++) {
@@ -864,8 +866,12 @@ onRecordAfterCreateSuccess((e) => {
         if (!cs) return null
         var raw = cs.get('business_hours')
         var parsed = null
+        // JSON em campo do JSVM: objeto Goja falha em silêncio ao acessar
+        // propriedades (hasAny ficava false => fallback contínuo, caso
+        // CLI-001 - 00002 gravado fora da janela). JSON.parse(String(raw))
+        // devolve o JSON cru e é o único caminho confiável.
         try {
-          parsed = typeof raw === 'object' ? raw : JSON.parse(raw)
+          parsed = JSON.parse(String(raw))
         } catch (_) {}
         if (!parsed) return null
         var hhmm = function (s) {
@@ -1022,7 +1028,15 @@ onRecordAfterCreateSuccess((e) => {
           validCategory ? validCategory.id : '',
           validSubcategory ? validSubcategory.id : '',
         )
-        if (!freshTicket.getString('sla_response_at')) {
+        // Fail-safe: NUNCA encurtar prazo de RESPOSTA já gravado (recálculo
+        // só estende — chamados reclassificados depois de já abertos).
+        var curRespDlMs = freshTicket.getString('sla_response_deadline')
+          ? new Date(
+              String(freshTicket.getString('sla_response_deadline')).replace(' ', 'T'),
+            ).getTime()
+          : 0
+        var newRespDlMs = new Date(slaResult.respDl).getTime()
+        if (!curRespDlMs || isNaN(curRespDlMs) || newRespDlMs > curRespDlMs) {
           freshTicket.set('sla_response_deadline', slaResult.respDl)
         }
         // Fail-safe: NUNCA encurtar prazo de solução já gravado (protege

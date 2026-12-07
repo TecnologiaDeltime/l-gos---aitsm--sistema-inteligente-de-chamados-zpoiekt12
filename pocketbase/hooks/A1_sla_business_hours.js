@@ -38,9 +38,12 @@
 
   function bhParseJsonSafe(raw) {
     if (!raw) return null
-    if (typeof raw === 'object') return raw
+    // JSVM: cs.get() em campo JSON devolve objeto Goja — acesso a propriedades
+    // falha em silêncio (bhBuildWeek recebia lixo e devolvia null => calendário
+    // contínuo, caso CLI-001 - 00002/00006). String() do JSONMap devolve o JSON
+    // cru; JSON.parse(String(raw)) é o único caminho confiável.
     try {
-      return JSON.parse(raw)
+      return JSON.parse(String(raw))
     } catch (_) {
       return null
     }

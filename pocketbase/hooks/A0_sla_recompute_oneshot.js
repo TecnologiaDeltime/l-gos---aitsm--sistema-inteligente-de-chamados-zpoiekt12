@@ -45,6 +45,12 @@
  */
 
 cronAdd('sla_recompute_oneshot', '* * * * *', function () {
+  // Guard v2: a rodada v1 rodou ANTES da correção do parse de JSON na JSVM —
+  // chamados criados nessa janela (ex.: CLI-001 - 00002, aberto domingo com
+  // prazo gravado em tempo corrido) ficaram fora do recálculo. Versão nova
+  // força reexecução com o parse JSON.parse(String(raw)) corrigido.
+  var GUARD_KEY = 'sla_recompute_oneshot_v2'
+  var GUARD_KEY_RESPONSE = 'sla_response_recompute_oneshot_v2'
   var TAG = '[A0_sla_recompute_oneshot]'
 
   function parsePbDate(s) {
@@ -251,7 +257,7 @@ cronAdd('sla_recompute_oneshot', '* * * * *', function () {
   function runRecomputeOnce() {
     var existing = null
     try {
-      existing = $app.findFirstRecordByFilter('system_settings', 'key = "sla_recompute_oneshot"')
+      existing = $app.findFirstRecordByFilter('system_settings', 'key = "' + GUARD_KEY + '"')
     } catch (_) {
       existing = null
     }
@@ -412,7 +418,7 @@ cronAdd('sla_recompute_oneshot', '* * * * *', function () {
     try {
       var settingsCol = $app.findCollectionByNameOrId('system_settings')
       var mark = new Record(settingsCol)
-      mark.set('key', 'sla_recompute_oneshot')
+      mark.set('key', GUARD_KEY)
       $app.save(mark)
     } catch (gErr) {
       console.error(TAG + ' falha ao gravar guard (reexecutará no próximo tick): ' + gErr)
@@ -467,7 +473,7 @@ cronAdd('sla_recompute_oneshot', '* * * * *', function () {
    * o recálculo de solução. Mesma regra: só estende, nunca encurta.
    */
   function runResponseRecomputeOnce() {
-    var GUARD = 'sla_response_recompute_oneshot'
+    var GUARD = GUARD_KEY_RESPONSE
     var existingR = null
     try {
       existingR = $app.findFirstRecordByFilter('system_settings', 'key = "' + GUARD + '"')

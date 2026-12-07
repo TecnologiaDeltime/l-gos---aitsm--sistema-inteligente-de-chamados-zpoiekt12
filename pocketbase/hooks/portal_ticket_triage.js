@@ -636,7 +636,13 @@ routerAdd(
           validCategory ? validCategory.id : '',
           validSubcategory ? validSubcategory.id : '',
         )
-        if (!ticket.getString('sla_response_at')) {
+        // Fail-safe: NUNCA encurtar prazo de RESPOSTA já gravado (recálculo
+        // só estende — chamados reclassificados depois de já abertos).
+        const curRespDlMs = ticket.getString('sla_response_deadline')
+          ? new Date(String(ticket.getString('sla_response_deadline')).replace(' ', 'T')).getTime()
+          : 0
+        const newRespDlMs = new Date(sla.respDl).getTime()
+        if (!curRespDlMs || isNaN(curRespDlMs) || newRespDlMs > curRespDlMs) {
           ticket.set('sla_response_deadline', sla.respDl)
         }
         // Fail-safe: NUNCA encurtar prazo de solução já gravado (protege
