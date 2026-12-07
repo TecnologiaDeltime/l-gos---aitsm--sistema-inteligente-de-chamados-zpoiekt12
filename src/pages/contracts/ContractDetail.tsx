@@ -20,7 +20,6 @@ import {
   type CustomAgreementEntry,
 } from '@/services/contracts'
 import { getActiveCompanies, CompanyRecord } from '@/services/companies'
-import { usePermissions } from '@/hooks/use-permissions'
 import { HoursBalanceBar } from '@/components/contracts/HoursBalance'
 import { useToast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
@@ -51,9 +50,8 @@ export default function ContractDetail() {
   // Toggle de alocação por acordo de atendimento (novo contrato começa desligado).
   const [hasAgreements, setHasAgreements] = useState(false)
 
-  // Clientes inativos ficam fora da lista de escolha de empresa do novo contrato.
-  const { canManageContracts } = usePermissions()
-
+  // Clientes inativos ficam fora da lista de escolha de empresa do novo contrato
+  // (getActiveCompanies já devolve apenas empresas com status "Ativo").
   // Soma em tempo real (em SEGUNDOS) das horas distribuídas nos acordos
   // (níveis + personalizados). Os campos do formulário estão em HH:MM:SS.
   const allocatedHours = useMemo(() => {

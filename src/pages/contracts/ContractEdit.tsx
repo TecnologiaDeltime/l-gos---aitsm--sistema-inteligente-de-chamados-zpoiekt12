@@ -52,7 +52,10 @@ export default function ContractEdit() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { toast } = useToast()
-  const { canManageContracts } = usePermissions()
+  const { canManageContracts, canAccessItem } = usePermissions()
+  // Mudar status (Ativo/Inativo/...) exige a permissão clients_status_toggle —
+  // mesma usada para ativar/inativar clientes.
+  const statusToggleAllowed = canAccessItem('clients', 'clients_status_toggle', 'edit')
 
   const [contract, setContract] = useState<ContractRecord | null>(null)
   const [companies, setCompanies] = useState<CompanyRecord[]>([])
@@ -395,7 +398,11 @@ export default function ContractEdit() {
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Status *</Label>
-              <Select value={form.status || ''} onValueChange={(v) => set('status', v)}>
+              <Select
+                value={form.status || ''}
+                onValueChange={(v) => set('status', v)}
+                disabled={!statusToggleAllowed}
+              >
                 <SelectTrigger className={inputCls}>
                   <SelectValue />
                 </SelectTrigger>

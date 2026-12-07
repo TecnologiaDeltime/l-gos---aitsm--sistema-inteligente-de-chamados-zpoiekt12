@@ -9,11 +9,22 @@ import {
   ShieldCheck,
   Eye,
   BarChart3,
+  Trash2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { getContracts, ContractRecord } from '@/services/contracts'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { getContracts, deleteContractWithCheck, ContractRecord } from '@/services/contracts'
 import { useRealtime } from '@/hooks/use-realtime'
+import { usePermissions } from '@/hooks/use-permissions'
+import { useToast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
 import { formatHours, formatMinutes } from '@/lib/duration'
 
@@ -26,6 +37,11 @@ const statusColor: Record<string, string> = {
 
 export default function ContractList() {
   const [contracts, setContracts] = useState<ContractRecord[]>([])
+  const [deleteTarget, setDeleteTarget] = useState<ContractRecord | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const { canAccessItem } = usePermissions()
+  const { toast } = useToast()
+  const canDeleteContracts = canAccessItem('clients', 'contracts_delete', 'edit')
 
   const loadData = async () => {
     try {
@@ -33,6 +49,30 @@ export default function ContractList() {
       setContracts(items)
     } catch {
       /* ignore */
+    }
+  }
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget) return
+    setDeleting(true)
+    const result = await deleteContractWithCheck(deleteTarget.id)
+    setDeleting(false)
+    if (result.success) {
+      toast({
+        title: 'Contrato excluído',
+        description: `Contrato ${deleteTarget.number} removido com sucesso.`,
+      })
+      setDeleteTarget(null)
+      loadData()
+    } else {
+      // Bloqueio por vínculos (409) ou falha: o servidor devolve a mensagem
+      // completa — inclusive a sugestão de inativar o contrato.
+      toast({
+        title: 'Não foi possível excluir',
+        description: result.error,
+        variant: 'destructive',
+      })
+      if (result.blocked) setDeleteTarget(null)
     }
   }
 

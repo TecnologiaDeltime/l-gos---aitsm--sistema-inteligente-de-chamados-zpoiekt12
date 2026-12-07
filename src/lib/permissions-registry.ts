@@ -349,6 +349,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         path: '/clients',
       },
       {
+        key: 'contracts_delete',
+        label: 'Excluir Contratos',
+        description:
+          'Permite excluir definitivamente um contrato. Bloqueado quando o contrato tem chamados ou períodos de horas vinculados — nesses casos, inative o contrato',
+        path: '/contracts',
+      },
+      {
         key: 'clients_horas',
         label: 'Horas Clientes',
         description: 'Histórico e conciliação de horas consumidas',

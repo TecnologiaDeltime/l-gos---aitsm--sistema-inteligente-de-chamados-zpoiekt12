@@ -174,6 +174,31 @@ export const updateContract = (id: string, data: Partial<ContractRecord>) =>
 
 export const deleteContract = (id: string) => pb.collection('contracts').delete(id)
 
+/**
+ * Exclusão de contrato com checagem de vínculos no servidor
+ * (A0_contract_delete → /backend/v1/contracts/{id}/delete-with-check).
+ * - 200: excluído (com backup e auditoria server-side).
+ * - 409: bloqueado por vínculos (chamados/lançamentos de horas) — a mensagem
+ *   do servidor já sugere inativar o contrato em vez de excluir.
+ * - 403: sem permissão 'contracts_delete'.
+ */
+export const deleteContractWithCheck = async (
+  id: string,
+): Promise<{ success: true } | { success: false; blocked?: boolean; error: string }> => {
+  try {
+    await pb.send('/backend/v1/contracts/' + id + '/delete-with-check', { method: 'DELETE' })
+    return { success: true }
+  } catch (err: any) {
+    const data = err?.response?.data ?? err?.data
+    const message =
+      data?.error ||
+      (err?.status === 403
+        ? 'Você não tem permissão para excluir contratos.'
+        : 'Não foi possível excluir o contrato. Tente novamente.')
+    return { success: false, blocked: data?.blocked === true, error: message }
+  }
+}
+
 export const getActiveContracts = () =>
   pb.collection('contracts').getFullList<ContractRecord>({
     filter: 'status = "Ativo"',
