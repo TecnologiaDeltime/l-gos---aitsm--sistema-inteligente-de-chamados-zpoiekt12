@@ -44,6 +44,8 @@ export function useBulkTicketActions(): UseBulkTicketActionsResult {
     ): Promise<BulkActionResult> => {
       const okIds: string[] = []
       const failedIds: string[] = []
+      /** Motivo legível por chamado que falhou (ex.: 'CH-0012: motivo do backend'). */
+      const failureReasons: string[] = []
       if (ids.length === 0) return { success: 0, failed: 0, okIds, failedIds }
       setApplying(true)
       try {
@@ -51,16 +53,20 @@ export function useBulkTicketActions(): UseBulkTicketActionsResult {
           try {
             await fn(id)
             okIds.push(id)
-          } catch {
+          } catch (err) {
             failedIds.push(id)
+            // O motivo devolvido pelo backend (deleteTicket já rejeita com a
+            // mensagem do hook) é exibido por chamado — nunca só o ID cru.
+            const reason = err instanceof Error && err.message ? err.message : 'motivo desconhecido'
+            failureReasons.push(`${id}: ${reason}`)
           }
         }
         if (failedIds.length === 0) {
           toast.success(messages.successAll)
         } else {
           toast.warning(
-            `${messages.successPartial(okIds.length, failedIds.length)} ` +
-              `${failedIds.length === 1 ? 'ID que falhou' : 'IDs que falharam'}: ${failedIds.join(', ')}`,
+            `${messages.successPartial(okIds.length, failedIds.length)} Motivo — ${failureReasons.join('; ')}`,
+            { duration: 10000 },
           )
         }
         return { success: okIds.length, failed: failedIds.length, okIds, failedIds }

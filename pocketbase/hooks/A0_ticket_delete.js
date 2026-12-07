@@ -144,7 +144,53 @@ routerAdd(
       // UNIQUE implícito por ticket+tipo+prazo usado como idempotência).
       { collection: 'ticket_sla_events', filter: 'ticket = "' + id + '"' },
       { collection: 'sla_due_notified', filter: 'ticket = "' + id + '"' },
+      // Vínculos restantes do chamado — problem_incidents tem relation
+      // REQUIRED a tickets (schema) e travava o delete com FK/validação;
+      // os demais eram deixados como órfãos apontando para chamado inexistente.
+      { collection: 'custom_field_values', filter: 'ticket = "' + id + '"' },
+      { collection: 'satisfaction_surveys', filter: 'ticket = "' + id + '"' },
+      { collection: 'problem_incidents', filter: 'ticket = "' + id + '"' },
+      { collection: 'technical_visits', filter: 'ticket = "' + id + '"' },
+      { collection: 'service_orders', filter: 'ticket = "' + id + '"' },
+      { collection: 'moonpc_readings', filter: 'ticket = "' + id + '"' },
+      { collection: 'project_tasks', filter: 'ticket = "' + id + '"' },
+      { collection: 'project_work_logs', filter: 'ticket = "' + id + '"' },
+      { collection: 'workflow_executions', filter: 'ticket = "' + id + '"' },
+      { collection: 'workflow_tasks', filter: 'ticket = "' + id + '"' },
+      { collection: 'travel_entries', filter: 'ticket = "' + id + '"' },
+      { collection: 'expenses', filter: 'ticket = "' + id + '"' },
+      { collection: 'retained_tickets', filter: 'ticket = "' + id + '"' },
+      // technician_locations.current_ticket aponta para o chamado em atendimento
+      // (relation opcional): limpa para não deixar referência a registro apagado.
+      { collection: 'technician_locations', filter: 'current_ticket = "' + id + '"' },
+      // blocked_attempts e alert_audit_logs referenciam o chamado (opcional):
+      // HISTÓRICO — não são excluídos, apenas desconectados (relation vira vazio).
     ]
+    // Coleções cuja referência ao chamado é OPCIONAL e representa HISTÓRICO:
+    // não apagamos o registro (perderia histórico/auditoria), apenas limpamos o
+    // vínculo para o delete do chamado não falhar nem deixar órfão quebrado.
+    var unlinkTargets = [
+      { collection: 'blocked_attempts', field: 'ticket_created' },
+      { collection: 'alert_audit_logs', field: 'ticket' },
+    ]
+    for (var u = 0; u < unlinkTargets.length; u++) {
+      var ut = unlinkTargets[u]
+      try {
+        var linkRows = $app.findRecordsByFilter(
+          ut.collection,
+          ut.field + ' = "' + id + '"',
+          '',
+          0,
+          0,
+        )
+        for (var l = 0; l < linkRows.length; l++) {
+          try {
+            linkRows[l].set(ut.field, '')
+            $app.save(linkRows[l])
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
 
     for (var t = 0; t < cascadeTargets.length; t++) {
       var target = cascadeTargets[t]

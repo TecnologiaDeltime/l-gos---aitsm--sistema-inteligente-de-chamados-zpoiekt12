@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { getErrorMessage, getServerValidationMessage } from '@/lib/pocketbase/errors'
 
 export interface TicketRecord {
   id: string
@@ -262,16 +263,25 @@ export const captureTicket = (id: string) =>
  * filhos em cascata, com backup prévio em production_reset_backups e entrada
  * no Log de Auditoria. Requer a permissão 'ticket_delete' (Administrador ou
  * Qualidade) — validada também no backend (dupla barreira).
+ * Em caso de falha, extrai o MOTIVO legível devolvido pelo hook
+ * ({ error: "..." }) e rejeita com Error contendo essa mensagem — sem ela, o
+ * aviso da fila só conseguia mostrar o ID cru do chamado.
  */
-export const deleteTicket = (id: string) =>
-  pb.send<{
-    success: boolean
-    deleted_id: string
-    ticket_number: string
-    deleted_children: number
-    backup_batch: string
-    error?: string
-  }>(`/backend/v1/tickets/${id}/delete`, { method: 'POST' })
+export const deleteTicket = async (id: string) => {
+  try {
+    return await pb.send<{
+      success: boolean
+      deleted_id: string
+      ticket_number: string
+      deleted_children: number
+      backup_batch: string
+      error?: string
+    }>(`/backend/v1/tickets/${id}/delete`, { method: 'POST' })
+  } catch (err) {
+    const serverMsg = getServerValidationMessage(err) || getErrorMessage(err)
+    throw new Error(serverMsg || `Falha ao excluir o chamado ${id}.`)
+  }
+}
 
 export const resumeOperatorWorkCycle = (id: string) =>
   pb.send<{

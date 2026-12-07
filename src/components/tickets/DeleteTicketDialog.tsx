@@ -52,7 +52,12 @@ export function DeleteTicketDialog({
     } catch (err) {
       toast({
         title: 'Erro ao excluir chamado',
-        description: getServerValidationMessage(err) || getErrorMessage(err),
+        // Motivo legível devolvido pelo hook A0_ticket_delete ({ error: "..." })
+        // — deleteTicket já o extrai e rejeita com Error(message).
+        description:
+          err instanceof Error && err.message
+            ? err.message
+            : getServerValidationMessage(err) || getErrorMessage(err),
         variant: 'destructive',
       })
     } finally {
