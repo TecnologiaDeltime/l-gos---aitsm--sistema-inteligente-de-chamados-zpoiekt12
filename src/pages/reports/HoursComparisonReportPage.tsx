@@ -7,7 +7,7 @@ import {
   type HoursComparisonReport,
 } from '@/services/hours-comparison-report'
 import { downloadCsv } from '@/services/hours-integrity-reports'
-import { getCompanies, type CompanyRecord } from '@/services/companies'
+import { getActiveCompanies, type CompanyRecord } from '@/services/companies'
 import {
   Select,
   SelectContent,
@@ -116,7 +116,8 @@ export default function HoursComparisonReportPage() {
 
   useEffect(() => {
     // Lista de clientes para o filtro; falha silenciosa não derruba o relatório.
-    getCompanies()
+    // Só clientes ATIVOS entram no filtro (clientes inativos ficam de fora das seleções).
+    getActiveCompanies()
       .then(setCompanies)
       .catch(() => setCompanies([]))
   }, [])

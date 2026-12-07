@@ -1,6 +1,6 @@
 import pb from '@/lib/pocketbase/client'
 import { getCompanies } from '@/services/companies'
-import { getContracts } from '@/services/contracts'
+import { getContracts, isContractActive } from '@/services/contracts'
 import { getContractPeriods } from '@/services/contract-periods'
 
 // Relatório "Comparativo de Horas": todos os clientes × horas contratadas ×
@@ -149,12 +149,15 @@ export async function getHoursComparisonReport(refMonth?: string): Promise<Hours
     console.error('[hours-comparison] Erro ao carregar períodos de contrato', err)
   }
 
+  const contractById = new Map(contracts.map((c) => [c.id, c]))
   const contractCompanyMap = new Map<string, string>()
   const contractNumbersByCompany = new Map<string, string[]>()
   const hasContractByCompany = new Set<string>()
   contracts.forEach((c) => {
     contractCompanyMap.set(c.id, c.company)
-    hasContractByCompany.add(c.company)
+    // Só contratos ATIVOS compõem o total de horas a consumir; o histórico do
+    // contrato inativo permanece intacto (nada é apagado).
+    if (isContractActive(c)) hasContractByCompany.add(c.company)
     if (c.number) {
       const list = contractNumbersByCompany.get(c.company) || []
       if (!list.includes(c.number)) list.push(c.number)
@@ -162,11 +165,20 @@ export async function getHoursComparisonReport(refMonth?: string): Promise<Hours
     }
   })
 
+  // Clientes inativos não têm horas consumíveis: os períodos de seus contratos
+  // saem do total (histórico preservado).
+  const activeCompanyIds = new Set(
+    companies.filter((c) => (c.status || 'Ativo') === 'Ativo').map((c) => c.id),
+  )
+
   const contractedHoursByCompany = new Map<string, number>()
   periods.forEach((p) => {
     if (p.status !== 'Ativo') return
     const companyId = contractCompanyMap.get(p.contract)
     if (!companyId) return
+    const contract = contractById.get(p.contract)
+    if (!contract || !isContractActive(contract)) return
+    if (!activeCompanyIds.has(companyId)) return
     const hours = toHours(p.contracted_hours)
     if (hours <= 0) return
     contractedHoursByCompany.set(companyId, (contractedHoursByCompany.get(companyId) || 0) + hours)

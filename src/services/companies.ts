@@ -27,6 +27,17 @@ export interface CompanyRecord {
 export const getCompanies = (filter?: string) =>
   pb.collection('companies').getFullList<CompanyRecord>({ filter, sort: 'trade_name' })
 
+/**
+ * Empresas elegíveis para seleção/filtros: somente clientes ATIVOS. Clientes
+ * inativos somem das listas de escolha (contrato, filtros de relatório),
+ * mas o histórico deles não é apagado.
+ */
+export const getActiveCompanies = () =>
+  pb.collection('companies').getFullList<CompanyRecord>({
+    filter: 'status = "Ativo"',
+    sort: 'trade_name',
+  })
+
 export const getCompany = (id: string) => pb.collection('companies').getOne<CompanyRecord>(id)
 
 export const createCompany = (data: Partial<CompanyRecord>) =>

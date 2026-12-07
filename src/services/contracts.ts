@@ -70,7 +70,15 @@ export const CONTRACT_TYPES = [
   'Híbrido',
 ]
 
-export const CONTRACT_STATUSES = ['Ativo', 'Expirado', 'Cancelado']
+export const CONTRACT_STATUSES = ['Ativo', 'Inativo', 'Expirado', 'Cancelado']
+
+/**
+ * Um contrato só conta horas contratadas (períodos consumíveis) quando está
+ * "Ativo". "Inativo" (e Expirado/Cancelado) sai do total de horas a consumir,
+ * sem apagar o histórico do contrato.
+ */
+export const isContractActive = (c: Pick<ContractRecord, 'status'>): boolean =>
+  (c.status || 'Ativo') === 'Ativo'
 
 export const SERVICE_DAYS = ['Seg-Sex', 'Seg-Sáb', 'Todos', 'Personalizado']
 
