@@ -181,11 +181,45 @@ export default function ContractList() {
                     <Pencil className="mr-1.5 h-3.5 w-3.5" /> Editar
                   </Button>
                 </Link>
+                {canDeleteContracts && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={`Excluir contrato ${ct.number}`}
+                    className="text-red-600 dark:text-red-400 border-red-200 hover:bg-red-50 hover:text-red-700 dark:border-red-900/50 dark:hover:bg-red-950/40"
+                    onClick={() => setDeleteTarget(ct)}
+                  >
+                    <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Excluir
+                  </Button>
+                )}
               </div>
             </div>
           ))}
         </div>
       )}
+
+      <Dialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Excluir contrato</DialogTitle>
+            <DialogDescription>
+              Deseja realmente excluir o contrato{' '}
+              <span className="font-semibold">{deleteTarget?.number}</span>? Esta ação é permanente
+              e o contrato não poderá ser recuperado pela aplicação. Se o contrato tiver chamados ou
+              lançamentos de horas vinculados, a exclusão será bloqueada — nesses casos, prefira
+              inativá-lo.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" disabled={deleting} onClick={() => setDeleteTarget(null)}>
+              Cancelar
+            </Button>
+            <Button variant="destructive" disabled={deleting} onClick={handleDeleteConfirm}>
+              {deleting ? 'Excluindo…' : 'Excluir definitivamente'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

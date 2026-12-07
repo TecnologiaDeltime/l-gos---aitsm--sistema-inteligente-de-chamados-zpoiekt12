@@ -182,9 +182,13 @@ export const deleteContract = (id: string) => pb.collection('contracts').delete(
  *   do servidor já sugere inativar o contrato em vez de excluir.
  * - 403: sem permissão 'contracts_delete'.
  */
-export const deleteContractWithCheck = async (
-  id: string,
-): Promise<{ success: true } | { success: false; blocked?: boolean; error: string }> => {
+export interface DeleteContractResult {
+  success: boolean
+  blocked?: boolean
+  error?: string
+}
+
+export const deleteContractWithCheck = async (id: string): Promise<DeleteContractResult> => {
   try {
     await pb.send('/backend/v1/contracts/' + id + '/delete-with-check', { method: 'DELETE' })
     return { success: true }

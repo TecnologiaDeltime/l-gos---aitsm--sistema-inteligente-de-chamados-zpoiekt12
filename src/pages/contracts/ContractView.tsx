@@ -12,6 +12,7 @@ import {
   CONTRACT_HOURS_LEVELS,
 } from '@/services/contracts'
 import { ContractStatusBadge } from '@/components/contracts/ContractStatusBadge'
+import { StatusBadge } from '@/components/StatusBadge'
 import { exportContractPdf } from '@/lib/pdf-export'
 import { formatHours, formatMinutes, formatSeconds } from '@/lib/duration'
 import { PeriodFilter, usePeriodFilter } from '@/components/contracts/PeriodFilter'
