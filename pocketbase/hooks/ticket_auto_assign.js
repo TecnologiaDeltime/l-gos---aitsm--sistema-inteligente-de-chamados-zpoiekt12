@@ -42,9 +42,42 @@ onRecordCreate((e) => {
         var queue = $app.findRecordById('queues', queueId)
         var members = queue.get('members') || []
 
-        // Fallback quando a fila não tem members: operadores internos ativos
-        // cujo campo team corresponde ao nome da fila.
+        // Fallback quando a fila não tem members: (a) operadores com vínculo
+        // multi-equipe em operator_team_links (active) e (b) operadores internos
+        // ativos cujo campo team corresponde ao nome da fila.
         if (!members || members.length === 0) {
+          var teamIds = []
+          try {
+            var linkCands = $app.findRecordsByFilter(
+              'operator_team_links',
+              'team = "' +
+                queueId.replace(/"/g, '\\"') +
+                '" && active = true && operator.active = true',
+              '-created',
+              50,
+              0,
+            )
+            for (var li = 0; li < linkCands.length; li++) {
+              if (teamIds.indexOf(linkCands[li].getString('operator')) === -1) {
+                teamIds.push(linkCands[li].getString('operator'))
+              }
+            }
+            if (teamIds.length > 0) {
+              $app
+                .logger()
+                .info(
+                  'auto_assign: fila sem members, candidatos via operator_team_links',
+                  'queue',
+                  queue.getString('name'),
+                  'found',
+                  teamIds.length,
+                )
+            }
+          } catch (linkErr) {
+            $app
+              .logger()
+              .warn('auto_assign: fallback operator_team_links falhou', 'error', linkErr.message)
+          }
           try {
             var teamFallback = $app.findRecordsByFilter(
               'users',
@@ -53,8 +86,9 @@ onRecordCreate((e) => {
               50,
               0,
             )
-            var teamIds = []
-            for (var tf = 0; tf < teamFallback.length; tf++) teamIds.push(teamFallback[tf].id)
+            for (var tf = 0; tf < teamFallback.length; tf++) {
+              if (teamIds.indexOf(teamFallback[tf].id) === -1) teamIds.push(teamFallback[tf].id)
+            }
             if (teamIds.length > 0) {
               $app
                 .logger()
@@ -66,10 +100,10 @@ onRecordCreate((e) => {
                   teamIds.length,
                 )
             }
-            members = teamIds
           } catch (tfErr) {
             $app.logger().warn('auto_assign: fallback por team falhou', 'error', tfErr.message)
           }
+          members = teamIds
         }
 
         if (members && members.length > 0) {
@@ -315,6 +349,20 @@ cronAdd('ticket_auto_assign_cron', '* * * * *', () => {
 
           // Fallback por team quando a fila não tem members
           if (!mList || mList.length === 0) {
+            mList = []
+            try {
+              var linkCands2 = $app.findRecordsByFilter(
+                'operator_team_links',
+                'team = "' + qId.replace(/"/g, '\\"') + '" && active = true',
+                '-created',
+                50,
+                0,
+              )
+              for (var lc2 = 0; lc2 < linkCands2.length; lc2++) {
+                var lop2 = linkCands2[lc2].getString('operator')
+                if (mList.indexOf(lop2) === -1) mList.push(lop2)
+              }
+            } catch (_) {}
             try {
               var teamUsers = $app.findRecordsByFilter(
                 'users',
@@ -323,9 +371,9 @@ cronAdd('ticket_auto_assign_cron', '* * * * *', () => {
                 50,
                 0,
               )
-              mList = teamUsers.map(function (u) {
-                return u.id
-              })
+              for (var tu2 = 0; tu2 < teamUsers.length; tu2++) {
+                if (mList.indexOf(teamUsers[tu2].id) === -1) mList.push(teamUsers[tu2].id)
+              }
             } catch (_) {}
           }
 
@@ -525,8 +573,23 @@ routerAdd(
             var queueRecord = $app.findRecordById('queues', qId2)
             var mems = queueRecord.get('members') || []
 
-            // Fallback por team quando a fila não tem members
+            // Fallback quando a fila não tem members: operator_team_links
+            // (multi-equipe) + users.team
             if (!mems || mems.length === 0) {
+              mems = []
+              try {
+                var linkCands3 = $app.findRecordsByFilter(
+                  'operator_team_links',
+                  'team = "' + qId2.replace(/"/g, '\\"') + '" && active = true',
+                  '-created',
+                  50,
+                  0,
+                )
+                for (var lc3 = 0; lc3 < linkCands3.length; lc3++) {
+                  var lop3 = linkCands3[lc3].getString('operator')
+                  if (mems.indexOf(lop3) === -1) mems.push(lop3)
+                }
+              } catch (_) {}
               try {
                 var tfUsers = $app.findRecordsByFilter(
                   'users',
@@ -537,9 +600,9 @@ routerAdd(
                   50,
                   0,
                 )
-                mems = tfUsers.map(function (u) {
-                  return u.id
-                })
+                for (var tu3 = 0; tu3 < tfUsers.length; tu3++) {
+                  if (mems.indexOf(tfUsers[tu3].id) === -1) mems.push(tfUsers[tu3].id)
+                }
               } catch (_) {}
             }
 

@@ -1,9 +1,13 @@
 import pb from '@/lib/pocketbase/client'
 
-// v0.0.690 — vínculo operador ↔ equipes (muitos-para-muitos).
-// A coleção operator_team_links já existe no backend (migração 0672);
-// users.team continua sendo a equipe PRINCIPAL (fallback) para não quebrar
-// os hooks de auto-atribuição e leitores existentes.
+// v0.0.692 — vínculo operador ↔ equipes (muitos-para-muitos).
+// A coleção operator_team_links existe no backend (migração 0672) e é
+// SOMENTE LEITURA pela API (createRule/updateRule/deleteRule = null): a escrita
+// acontece pela rota dedicada POST /backend/v1/operators/{id}/teams
+// (hook operator_team_links.js), que valida a permissão admin_operator_teams,
+// faz o upsert (is_primary na primeira) e sincroniza users.team com a equipe
+// principal. users.team continua sendo a equipe principal (fallback) para não
+// quebrar os hooks de auto-atribuição e leitores existentes.
 
 export interface OperatorTeamLink {
   id: string
@@ -32,60 +36,46 @@ export const getOperatorTeamLinksByOperator = (operatorId: string) =>
     expand: 'team',
   })
 
-export const createOperatorTeamLink = (data: Partial<OperatorTeamLink>) =>
-  pb.collection(COLL).create<OperatorTeamLink>(data)
-
-export const updateOperatorTeamLink = (id: string, data: Partial<OperatorTeamLink>) =>
-  pb.collection(COLL).update<OperatorTeamLink>(id, data)
-
-export const deleteOperatorTeamLink = (id: string) => pb.collection(COLL).delete(id)
+export interface OperatorTeamsSyncResult {
+  success: boolean
+  operator: string
+  primary_team: string
+  links: Array<{
+    id: string
+    team: string
+    team_name: string
+    is_primary: boolean
+    active: boolean
+  }>
+}
 
 /**
- * Sincroniza as equipes de um operador com a lista de NOMES desejada.
- * Resolve nomes → ids na coleção queues, desativa vínculos removidos e cria
- * os novos. Idempotente: nomes desconhecidos (sem fila correspondente) são
- * ignorados e o vínculo com users.team (equipe principal) continua intocado.
+ * Sincroniza as equipes de um operador com a lista de NOMES desejada, via rota
+ * dedicada do backend. Nomes desconhecidos (sem fila correspondente) são
+ * ignorados no servidor; se nenhum nome casar com uma fila existente, a chamada
+ * nem acontece (o users.team/equipe principal continua intocado, como antes).
  */
-export const syncOperatorTeams = async (operatorId: string, teamNames: string[]) => {
+export const syncOperatorTeams = async (
+  operatorId: string,
+  teamNames: string[],
+): Promise<OperatorTeamsSyncResult | null> => {
+  if (!operatorId) return null
+
   const wanted = Array.from(new Set(teamNames.map((n) => n.trim()).filter(Boolean)))
-  if (!operatorId) return
+  if (wanted.length === 0) return null
 
+  // Filtra para nomes que correspondem a filas existentes: evita um 400 do
+  // backend quando o gestor digitou uma equipe "custom" fora do catálogo.
   const queues = await pb.collection('queues').getFullList<{ id: string; name: string }>({})
-  const idByName = new Map(queues.map((q) => [q.name, q.id]))
+  const nameSet = new Set(queues.map((q) => q.name))
+  const valid = wanted.filter((n) => nameSet.has(n))
+  if (valid.length === 0) return null
 
-  const existing = await pb.collection(COLL).getFullList<OperatorTeamLink>({
-    filter: `operator = "${operatorId}"`,
-  })
-
-  const existingNames = new Set<string>()
-  for (const link of existing) {
-    const name = idByName.get(link.team)
-    if (name) existingNames.add(name)
-    // Remove (desativa) vínculos que saíram da lista desejada
-    if (!name || !wanted.includes(name)) {
-      await pb.collection(COLL).update(link.id, { active: false, is_primary: false })
-    }
-  }
-
-  // Cria os vínculos que faltam
-  let primarySet = false
-  for (const name of wanted) {
-    const teamId = idByName.get(name)
-    if (!teamId) continue
-    if (existingNames.has(name)) {
-      // Reativa vínculo desativado anteriormente, se houver
-      const dormant = existing.find((l) => l.team === teamId)
-      if (dormant && dormant.active === false) {
-        await pb.collection(COLL).update(dormant.id, { active: true })
-      }
-      continue
-    }
-    await pb.collection(COLL).create({
-      operator: operatorId,
-      team: teamId,
-      active: true,
-      is_primary: !primarySet,
-    })
-    primarySet = true
-  }
+  return await pb.send<OperatorTeamsSyncResult>(
+    `/backend/v1/operators/${encodeURIComponent(operatorId)}/teams`,
+    {
+      method: 'POST',
+      body: { teams: valid },
+    },
+  )
 }

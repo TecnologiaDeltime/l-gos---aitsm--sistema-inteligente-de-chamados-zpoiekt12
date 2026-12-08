@@ -40,7 +40,6 @@ import { ProfileRecord } from '@/types/profiles'
 import { Badge } from '@/components/ui/badge'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { usePermissions } from '@/hooks/use-permissions'
-import { canAccessItem } from '@/hooks/use-permissions'
 import { getSupervisorTeamLinksBySupervisor } from '@/services/supervisor-team-links'
 import { getOperatorTeamLinksByOperator, syncOperatorTeams } from '@/services/operator-team-links'
 
