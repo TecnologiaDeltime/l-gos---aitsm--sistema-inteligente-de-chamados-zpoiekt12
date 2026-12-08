@@ -674,6 +674,7 @@ function renderChrome(
   companyLabel: string,
   periodLabel: string,
   isCover: boolean,
+  headerLabel = 'RELATÓRIO MENSAL DE ATENDIMENTO',
 ) {
   if (isCover) {
     // Rodapé discreto na capa escura
@@ -687,7 +688,7 @@ function renderChrome(
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(8)
   doc.setTextColor(217, 119, 6)
-  doc.text('RELATÓRIO MENSAL DE ATENDIMENTO', M_LEFT, M_TOP + 3)
+  doc.text(headerLabel, M_LEFT, M_TOP + 3)
   doc.setFont('helvetica', 'normal')
   doc.setTextColor(23, 24, 28)
   doc.setFontSize(7.5)
@@ -854,6 +855,76 @@ function slugify(text: string): string {
     .slice(0, 60)
 }
 
+/**
+ * Exportação ABNT GENÉRICA por blocos — usada pelo Relatório Individual do
+ * Fechamento de Período (period-closing-pdf.ts). Recebe os blocos já
+ * compostos (mesmo esquema do relatório mensal), roda o MESMO motor de
+ * layout/paginação (v0.0.491) e o mesmo desenho de capa da marca, sem cards
+ * de KPI nem gráficos.
+ */
+export interface AbntBlocksPdfOptions {
+  title: string
+  subject: string
+  /** Rótulo fixo do cabeçalho nas páginas de conteúdo. */
+  headerLabel: string
+  fileStem: string
+  /** Partes do nome do arquivo, higienizadas e unidas por "-". */
+  fileParts: string[]
+}
+
+export async function exportAbntBlocksPdf(
+  blocksInput: Block[],
+  options: AbntBlocksPdfOptions,
+): Promise<string> {
+  if (!window.jspdf?.jsPDF) await loadScript(CDN_JSPDF)
+  const JsPdfCtor = window.jspdf?.jsPDF
+  if (!JsPdfCtor) {
+    throw new Error(
+      'Não foi possível carregar a biblioteca de geração de PDF (CDN indisponível). Verifique sua conexão e tente novamente.',
+    )
+  }
+
+  // Logotipo da gestão de logotipos (mesmo pipeline do relatório mensal);
+  // se falhar ou não existir, a capa é gerada normalmente sem imagem.
+  const coverLogo = await loadCoverLogo()
+  const blocks = sanitizeBlocks(blocksInput)
+
+  const doc = new JsPdfCtor({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true })
+  const pages = layout(doc, blocks, [], {})
+  if (pages.length === 0) throw new Error('Falha ao montar as páginas do PDF.')
+
+  doc.setProperties({
+    title: options.title,
+    subject: options.subject,
+    creator: 'LÓGOS AITSM',
+  })
+
+  const totalPages = pages.length
+  pages.forEach((page, i) => {
+    if (i > 0) doc.addPage()
+    if (page.isCover) {
+      const cover = blocks.find((b) => b.type === 'cover') as
+        | { type: 'cover'; lines: CoverLine[] }
+        | undefined
+      if (cover) renderBrandCover(doc, cover.lines, CONTENT_W, coverLogo)
+    } else {
+      renderPageItems(doc, page)
+    }
+    renderChrome(doc, i, totalPages, '', '', page.isCover, options.headerLabel)
+  })
+
+  const safe = (t: string) =>
+    t
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .toLowerCase()
+  const fileName = [options.fileStem, ...options.fileParts.map(safe)].filter(Boolean).join('-')
+  doc.save(`${fileName}.pdf`)
+  return fileName
+}
+
 export async function exportMonthlyClientTextPdf(
   options: ExportMonthlyClientTextPdfOptions,
 ): Promise<string> {
@@ -941,4 +1012,4 @@ export async function exportMonthlyClientTextPdf(
   }
 }
 
-export { AMBER, GRAPHITE }
+export { AMBER, GRAPHITE, loadScript }
