@@ -116,7 +116,7 @@ export const getMyPortalClosingReport = (): Promise<CollaboratorClosingReport | 
   if (!token) return Promise.resolve(null)
   return pb
     .send<{ report: CollaboratorClosingReport | null }>(
-      `/backend/v1/collaborator/period-closing-report?token=${encodeURIComponent(token)}`,
+      `/backend/v1/period-closing/my-portal-report?token=${encodeURIComponent(token)}`,
     )
     .then((res) => res?.report ?? null)
     .catch(() => null)

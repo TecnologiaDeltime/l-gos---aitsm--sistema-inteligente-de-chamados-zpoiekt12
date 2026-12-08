@@ -95,7 +95,7 @@ export function useCollaboratorAuth() {
     // token normal (localStorage) — o painel mostra exatamente o que o
     // colaborador vê, via o mesmo token do portal.
     const imp = readImpersonation()
-    const token = imp ? imp.token : readToken()
+    const token = imp ? imp.token : readCollaboratorToken()
     if (!token) {
       setLoading(false)
       return
@@ -138,7 +138,7 @@ export function useCollaboratorAuth() {
   )
 
   const logout = useCallback(async () => {
-    const token = readToken()
+    const token = readCollaboratorToken()
     if (token) {
       try {
         await collaboratorApi('/logout', { method: 'POST', body: { token } })
