@@ -5,168 +5,113 @@
 //   period_closings  — um fechamento por data de corte (cutoff_date)
 //   period_closing_approvals — aceite da qualidade por (closing, operator)
 //
-// Regras:
-//   - Lançamentos de horas/logs com data ANTERIOR à data de fechamento vigente
-//     são bloqueados (POST /backend/v1/period-closing/guard ou onRecordCreate
-//     direto em ticket_interactions).
-//   - Reabertura permitida APENAS enquanto houver aceite da qualidade
-//     (após o aceite, o período fecha de vez).
-//   - Aceite por operador: após o aceite do ÚLTIMO operador, o período entra
-//     'Aceito' e o relatório individual é publicado no Portal Colaborador.
+// IMPORTANTE (runtime Goja/PocketBase): cada callback (rota ou onRecord*)
+// roda numa POOL DE VM SEPARADA — nada de funções top-level ou globalThis.
+// TODA a lógica vive INLINE dentro de cada callback (padrão A2).
+//
+// Rotas:
+//   GET  /backend/v1/period-closing/guard      → data de corte vigente (bloqueio)
+//   POST /backend/v1/period-closing/start      → dispara fechamento (Admin/Qualidade)
+//   GET  /backend/v1/period-closing/current    → fechamento + métricas + aceites
+//   GET  /backend/v1/period-closing/list       → histórico de fechamentos
+//   POST /backend/v1/period-closing/{id}/reopen          → só antes do aceite
+//   POST /backend/v1/period-closing/{id}/approve-operator → aceite por operador
+//   GET  /backend/v1/period-closing/my-report  → relatório individual (Portal)
 // ============================================================================
 
-// ---------- helpers inline (JSVM: cada callback tem escopo próprio) ----------
-
-function pcParseJson(raw) {
-  if (raw === undefined || raw === null || raw === '') return null
-  var t = typeof raw
-  if (t === 'object') return raw
+// ---------- Guard público (data mínima de lançamento) ----------
+routerAdd('GET', '/backend/v1/period-closing/guard', (e) => {
+  var blockedBefore = null
+  var closingId = null
+  var status = null
   try {
-    return JSON.parse(String(raw))
-  } catch (_) {
-    return null
-  }
-}
-
-// Fecha "agora" no fuso America/Sao_Paulo → 'YYYY-MM-DD'
-function pcTodaySP() {
-  var parts = new Date()
-    .toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' })
-    .match(/(\d+)\/(\d+)\/(\d+)/) // en-US: M/D/Y
-  if (!parts) {
-    return new Date().toISOString().substring(0, 10)
-  }
-  var m = parts[1]
-  var d = parts[2]
-  var y = parts[3]
-  if (m.length < 2) m = '0' + m
-  if (d.length < 2) d = '0' + d
-  return y + '-' + m + '-' + d
-}
-
-function pcYm(isoDate) {
-  return String(isoDate || '').substring(0, 7) // 'YYYY-MM'
-}
-
-// Mês anterior (YYYY-MM) — dia 1º garantido via Date.UTC
-function pcPrevYm(ym) {
-  var p = String(ym || '').split('-')
-  if (p.length < 2) return ''
-  var y = parseInt(p[0], 10)
-  var m = parseInt(p[1], 10)
-  m -= 1
-  if (m < 1) {
-    m = 12
-    y -= 1
-  }
-  return y + '-' + (m < 10 ? '0' + m : m)
-}
-
-// 'YYYY-MM-DD' (local) → 'YYYY-MM-DD 00:00:00.000Z' (menor instante UTC; os
-// datetimes do banco são gravados em UTC — memória do projeto)
-function pcIso(dateOnly) {
-  return String(dateOnly || '').substring(0, 10) + ' 00:00:00.000Z'
-}
-
-function pcHasAnyPermission(e, itemKeys) {
-  var auth = e.auth
-  if (!auth) return false
-  if (auth.getString('role') === 'admin') return true
-  var profId = auth.getString('profile_id')
-  if (!profId) return false
-  try {
+    var today = new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' })
+    var mp = today.match(/(\d+)\/(\d+)\/(\d+)/)
+    var todayIso = ''
+    if (mp) {
+      var mm = mp[1]
+      var dd = mp[2]
+      var yy = mp[3]
+      if (mm.length < 2) mm = '0' + mm
+      if (dd.length < 2) dd = '0' + dd
+      todayIso = yy + '-' + mm + '-' + dd
+    } else {
+      todayIso = new Date().toISOString().substring(0, 10)
+    }
     var rows = $app.findRecordsByFilter(
-      'profile_permissions',
-      'profile = "' +
-        profId +
-        '" && granted = true && (module_key = "reports" || module_key = "clients") && (' +
-        itemKeys
-          .map(function (k) {
-            return 'item_key = "' + k + '"'
-          })
-          .join(' || ') +
-        ')',
-      '',
+      'period_closings',
+      'cutoff_date <= "' + todayIso + '" && status != "Reaberto"',
+      '-cutoff_date',
       1,
       0,
     )
-    return rows.length > 0
-  } catch (_) {
-    return false
-  }
-}
-
-// Fechamento vigente: mais recente cujo corte já passou e que esteja fechado
-function pcGetActiveClosing() {
-  var today = pcTodaySP()
-  var rows = $app.findRecordsByFilter(
-    'period_closings',
-    'cutoff_date <= "' + today + '" && status != "Reaberto"',
-    '-cutoff_date',
-    1,
-    0,
-  )
-  return rows.length > 0 ? rows[0] : null
-}
-
-function pcGetApprovedOperatorIds(closingId) {
-  var out = {}
-  try {
-    var rows = $app.findRecordsByFilter(
-      'period_closing_approvals',
-      'closing = "' + closingId + '" && approved = true',
-      '',
-      0,
-      0,
-    )
-    for (var i = 0; i < rows.length; i++) {
-      out[rows[i].getString('operator')] = true
+    if (rows.length > 0) {
+      blockedBefore = rows[0].getString('cutoff_date')
+      closingId = rows[0].id
+      status = rows[0].getString('status')
     }
-  } catch (_) {}
-  return out
-}
-
-function pcAllApproved(rec, closingId) {
-  var approved = pcGetApprovedOperatorIds(closingId)
-  var required = pcParseJson(rec.get('required_operators')) || []
-  var list = []
-  for (var i = 0; i < required.length; i++) {
-    var id = String(required[i] || '')
-    if (id && !approved[id]) return false
-    if (id) list.push(id)
+  } catch (err) {
+    $app.logger().error('period-closing/guard', 'error', String(err && err.message))
   }
-  return list.length > 0
-}
+  return e.json(200, { blocked_before: blockedBefore, closing_id: closingId, status: status })
+})
 
-function pcLoadOperatorNames() {
-  var map = {}
-  try {
-    var rows = $app.findRecordsByFilter('operators', 'id != ""', '', 0, 0)
-    for (var i = 0; i < rows.length; i++) {
-      map[rows[i].id] = rows[i].getString('name')
-    }
-  } catch (_) {}
-  return map
-}
-
-// ---------- rotas de gestão (Admin + Qualidade) ----------
-
+// ---------- Disparo do fechamento (Admin + Qualidade: period_closing_manage) ----------
 routerAdd(
   'POST',
   '/backend/v1/period-closing/start',
   (e) => {
     var auth = e.auth
     if (!auth) return e.unauthorizedError('Autenticação obrigatória')
-    if (!pcHasAnyPermission(e, ['period_closing_manage'])) {
+
+    var canManage = false
+    if (auth.getString('role') === 'admin') {
+      canManage = true
+    } else {
+      try {
+        var profId = auth.getString('profile_id')
+        if (profId) {
+          var perms = $app.findRecordsByFilter(
+            'profile_permissions',
+            'profile = "' +
+              profId +
+              '" && granted = true && module_key = "reports" && item_key = "period_closing_manage"',
+            '',
+            1,
+            0,
+          )
+          canManage = perms.length > 0
+        }
+      } catch (_) {
+        canManage = false
+      }
+    }
+    if (!canManage) {
       return e.forbiddenError('Sem permissão para disparar o fechamento de período')
     }
+
     var body = e.requestInfo().body || {}
     var cutoff = String(body.cutoff_date || '').trim()
     if (!/^\d{4}-\d{2}-\d{2}$/.test(cutoff)) {
       return e.badRequestError('Informe a data de corte no formato AAAA-MM-DD')
     }
-    if (cutoff >= pcTodaySP()) {
-      return e.badRequestError('A data de corte deve ser anterior a hoje (' + pcTodaySP() + ')')
+
+    // hoje em America/Sao_Paulo
+    var todayIso
+    try {
+      var s = new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' })
+      var pp = s.match(/(\d+)\/(\d+)\/(\d+)/)
+      var m1 = pp[1]
+      var d1 = pp[2]
+      var y1 = pp[3]
+      if (m1.length < 2) m1 = '0' + m1
+      if (d1.length < 2) d1 = '0' + d1
+      todayIso = y1 + '-' + m1 + '-' + d1
+    } catch (_) {
+      todayIso = new Date().toISOString().substring(0, 10)
+    }
+    if (cutoff >= todayIso) {
+      return e.badRequestError('A data de corte deve ser anterior a hoje (' + todayIso + ').')
     }
 
     // Já existe fechamento com esta data de corte?
@@ -183,9 +128,7 @@ routerAdd(
       })
     }
 
-    // Não pode haver fechamento em aberto (não aceito) com corte anterior —
-    // fecha o anterior antes de abrir outro.
-    var today = pcTodaySP()
+    // Não pode haver fechamento em aberto (não aceito) anterior — conclua/reabra antes.
     var openPrev = $app.findRecordsByFilter(
       'period_closings',
       'cutoff_date < "' + cutoff + '" && status = "Aberto"',
@@ -202,68 +145,491 @@ routerAdd(
       })
     }
 
+    // Operadores ativos (required_operators = quem precisa dar aceite)
+    var operatorIds = []
+    try {
+      var ops = $app.findRecordsByFilter(
+        'users',
+        'active = true && role != "cliente_gestor" && role != "cliente_solicitante" && role != "auditor"',
+        '',
+        0,
+        0,
+      )
+      for (var oi = 0; oi < ops.length; oi++) {
+        operatorIds.push(ops[oi].id)
+      }
+    } catch (err) {
+      $app.logger().error('period-closing/start operators', 'error', String(err && err.message))
+    }
+
     var col = $app.findCollectionByNameOrId('period_closings')
     var rec = new Record(col)
     rec.set('cutoff_date', cutoff)
     rec.set('status', 'Aberto')
-    rec.set('required_operators', JSON.stringify(pcActiveOperatorIds()))
-    rec.set('period_ym', pcYm(cutoff))
+    rec.set('required_operators', JSON.stringify(operatorIds))
+    rec.set('period_ym', cutoff.substring(0, 7))
     rec.set('started_by', auth.id)
+    rec.set('started_by_name', auth.getString('name'))
     rec.set('started_at', new Date().toISOString())
     try {
       $app.save(rec)
     } catch (err) {
-      $app.logger().error('period-closing/start save', 'error', err.message)
-      return e.json(500, { error: 'Erro ao criar o fechamento: ' + err.message })
+      $app.logger().error('period-closing/start save', 'error', String(err && err.message))
+      return e.json(500, { error: 'Erro ao criar o fechamento: ' + (err && err.message) })
     }
-    return e.json(200, { success: true, closing: rec })
+    return e.json(200, {
+      success: true,
+      closing: {
+        id: rec.id,
+        cutoff_date: cutoff,
+        status: rec.getString('status'),
+        period_ym: rec.getString('period_ym'),
+      },
+    })
   },
   $apis.requireAuth(),
 )
 
+// ---------- Consulta do fechamento vigente + métricas + aceites ----------
 routerAdd(
   'GET',
   '/backend/v1/period-closing/current',
   (e) => {
     var auth = e.auth
     if (!auth) return e.unauthorizedError('Autenticação obrigatória')
-    if (!pcHasAnyPermission(e, ['period_closing_manage', 'period_closing_report'])) {
+
+    // permissão: period_closing_manage || period_closing_report
+    var canSee = false
+    if (auth.getString('role') === 'admin') {
+      canSee = true
+    } else {
+      try {
+        var profId = auth.getString('profile_id')
+        if (profId) {
+          var perms = $app.findRecordsByFilter(
+            'profile_permissions',
+            'profile = "' +
+              profId +
+              '" && granted = true && module_key = "reports" && (item_key = "period_closing_manage" || item_key = "period_closing_report")',
+            '',
+            1,
+            0,
+          )
+          canSee = perms.length > 0
+        }
+      } catch (_) {
+        canSee = false
+      }
+    }
+    if (!canSee) {
       return e.forbiddenError('Sem permissão para consultar o fechamento de período')
     }
-    var rec = pcGetActiveClosing()
-    if (!rec) {
-      return e.json(200, { closing: null, operator_metrics: [] })
+
+    // fechamento vigente
+    var todayIso
+    try {
+      var s0 = new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' })
+      var p0 = s0.match(/(\d+)\/(\d+)\/(\d+)/)
+      var m0 = p0[1]
+      var d0 = p0[2]
+      var y0 = p0[3]
+      if (m0.length < 2) m0 = '0' + m0
+      if (d0.length < 2) d0 = '0' + d0
+      todayIso = y0 + '-' + m0 + '-' + d0
+    } catch (_) {
+      todayIso = new Date().toISOString().substring(0, 10)
     }
+    var actives = $app.findRecordsByFilter(
+      'period_closings',
+      'cutoff_date <= "' + todayIso + '" && status != "Reaberto"',
+      '-cutoff_date',
+      1,
+      0,
+    )
+    if (actives.length === 0) {
+      return e.json(200, { closing: null, operator_metrics: [], approvals: [] })
+    }
+    var rec = actives[0]
     var closingId = rec.id
     var cutoff = rec.getString('cutoff_date')
-    var periodStart = pcIso(pcYm(cutoff) + '-01')
-    var cutoffIso = pcIso(cutoff)
+    var ym = cutoff.substring(0, 7)
+    var periodStart = ym + '-01 00:00:00.000Z'
+    var cutoffIso = cutoff + ' 00:00:00.000Z'
+    // mês anterior
+    var py = parseInt(ym.substring(0, 4), 10)
+    var pm = parseInt(ym.substring(5, 7), 10) - 1
+    if (pm < 1) {
+      pm = 12
+      py -= 1
+    }
+    var prevYm = py + '-' + (pm < 10 ? '0' + pm : pm)
+    var prevStart = prevYm + '-01 00:00:00.000Z'
+    var prevEnd = cutoffIso
 
-    // Métricas do período por operador (comparativo com o mês anterior)
-    var prevStart = pcIso(pcPrevYm(pcYm(cutoff)) + '-01')
-    var prevEnd = pcIso(cutoff)
+    var operatorMetrics = []
+    var operatorNames = {}
+    var operatorEmails = {}
+    try {
+      var opsAll = $app.findRecordsByFilter('users', 'id != ""', '', 0, 0)
+      for (var nI = 0; nI < opsAll.length; nI++) {
+        operatorNames[opsAll[nI].id] = opsAll[nI].getString('name')
+        operatorEmails[opsAll[nI].id] = opsAll[nI].getString('email')
+      }
+    } catch (_) {}
 
-    var operatorMetrics = pcComputeOperatorMetrics(periodStart, cutoffIso, prevStart, prevEnd)
+    var operators = {}
+    function bucket(opId) {
+      if (!operators[opId]) {
+        operators[opId] = {
+          operator: opId,
+          operator_name: operatorNames[opId] || opId,
+          operator_email: operatorEmails[opId] || '',
+          current: {
+            worked_hours: 0,
+            log_hours: 0,
+            project_hours: 0,
+            project_count: 0,
+            corrected_hours: 0,
+            deleted_hours: 0,
+          },
+          previous: {
+            worked_hours: 0,
+            log_hours: 0,
+            project_hours: 0,
+            project_count: 0,
+            corrected_hours: 0,
+            deleted_hours: 0,
+          },
+        }
+      }
+      return operators[opId]
+    }
+
+    // 1. Horas trabalhadas (ciclos do operador: tickets.operator_worked_seconds, updated no período)
+    try {
+      var tkts = $app.findRecordsByFilter(
+        'tickets',
+        'operator_worked_seconds > 0 && updated >= "' +
+          periodStart +
+          '" && updated < "' +
+          cutoffIso +
+          '"',
+        '',
+        0,
+        0,
+      )
+      for (var tI = 0; tI < tkts.length; tI++) {
+        var t = tkts[tI]
+        var opId = t.getString('operator_cycle_user') || t.getString('assigned_to')
+        if (!opId) continue
+        var sec = t.getInt('operator_worked_seconds') || 0
+        if (sec <= 0) continue
+        bucket(opId).current.worked_hours += sec / 3600
+      }
+    } catch (err) {
+      $app.logger().error('period-closing/current tickets', 'error', String(err && err.message))
+    }
+
+    // 2. Horas de log (ticket_interactions.duration_minutes)
+    try {
+      var inters = $app.findRecordsByFilter(
+        'ticket_interactions',
+        'duration_minutes > 0 && created >= "' + periodStart + '" && created < "' + cutoffIso + '"',
+        '',
+        0,
+        0,
+      )
+      for (var iI = 0; iI < inters.length; iI++) {
+        var it = inters[iI]
+        var author = it.getString('author')
+        if (!author) continue
+        var mins = it.getFloat('duration_minutes') || 0
+        if (mins > 0) bucket(author).current.log_hours += mins / 60
+      }
+    } catch (err) {
+      $app
+        .logger()
+        .error('period-closing/current interactions', 'error', String(err && err.message))
+    }
+
+    // 3. Horas em projetos + nº de projetos distintos
+    var curProjectSet = {}
+    try {
+      var plogs = $app.findRecordsByFilter(
+        'project_work_logs',
+        'logged_at >= "' + periodStart + '" && logged_at < "' + cutoffIso + '"',
+        '',
+        0,
+        0,
+      )
+      for (var pI = 0; pI < plogs.length; pI++) {
+        var pl = plogs[pI]
+        var u = pl.getString('user')
+        if (!u) continue
+        var b = bucket(u)
+        b.current.project_hours += (pl.getFloat('duration_seconds') || 0) / 3600
+        if (!curProjectSet[u]) curProjectSet[u] = {}
+        curProjectSet[u][pl.getString('project')] = true
+      }
+    } catch (err) {
+      $app
+        .logger()
+        .error('period-closing/current project logs', 'error', String(err && err.message))
+    }
+    for (var ck in curProjectSet) {
+      if (curProjectSet.hasOwnProperty(ck)) {
+        var cnt = 0
+        for (var pid in curProjectSet[ck]) {
+          if (curProjectSet[ck].hasOwnProperty(pid)) cnt++
+        }
+        bucket(ck).current.project_count = cnt
+      }
+    }
+
+    // 4. Horas corrigidas/excluídas pela qualidade (audit_logs)
+    try {
+      var audits = $app.findRecordsByFilter(
+        'audit_logs',
+        'created >= "' + periodStart + '" && created < "' + cutoffIso + '"',
+        '',
+        0,
+        0,
+      )
+      for (var aI = 0; aI < audits.length; aI++) {
+        var au = audits[aI]
+        var action = String(au.getString('action') || '')
+        var isCorrection = false
+        var isDeletion = false
+        if (
+          action.indexOf('horas trabalhadas') !== -1 ||
+          action.indexOf('horas de acompanhamento') !== -1
+        )
+          isCorrection = true
+        if (
+          action.indexOf('Exclusão') !== -1 &&
+          (action.indexOf('interação') !== -1 || action.indexOf('horas') !== -1)
+        )
+          isDeletion = true
+        if (!isCorrection && !isDeletion) continue
+
+        var meta = null
+        try {
+          var rawNew = au.get('new_values')
+          if (rawNew !== undefined && rawNew !== null && rawNew !== '') {
+            meta = typeof rawNew === 'object' ? rawNew : JSON.parse(String(rawNew))
+          }
+        } catch (_) {
+          meta = null
+        }
+        var oldMeta = null
+        try {
+          var rawOld = au.get('old_values')
+          if (rawOld !== undefined && rawOld !== null && rawOld !== '') {
+            oldMeta = typeof rawOld === 'object' ? rawOld : JSON.parse(String(rawOld))
+          }
+        } catch (_) {
+          oldMeta = null
+        }
+
+        // resolve o operador dono da hora
+        var targetOp = ''
+        var entityId = au.getString('entity_id')
+        if (action.indexOf('horas trabalhadas') !== -1 && entityId) {
+          try {
+            var tk = $app.findRecordById('tickets', entityId)
+            targetOp = tk.getString('operator_cycle_user') || tk.getString('assigned_to')
+          } catch (_) {
+            targetOp = ''
+          }
+        } else if (entityId) {
+          try {
+            var inter = $app.findRecordById('ticket_interactions', entityId)
+            targetOp = inter.getString('author')
+          } catch (_) {
+            targetOp = ''
+          }
+        }
+        if (!targetOp) targetOp = au.getString('user') || ''
+        if (!targetOp) continue
+
+        var deltaHours = 0
+        var oldDur = Number((oldMeta && oldMeta.duration_minutes) || 0)
+        var newDur = Number((meta && meta.duration_minutes) || 0)
+        var oldSec = Number((oldMeta && oldMeta.operator_worked_seconds) || 0)
+        var newSec = Number((meta && meta.operator_worked_seconds) || 0)
+        if (oldDur || newDur) deltaHours = Math.abs(newDur - oldDur) / 60
+        else if (oldSec || newSec) deltaHours = Math.abs(newSec - oldSec) / 3600
+
+        var b2 = bucket(targetOp)
+        if (isDeletion) b2.current.deleted_hours += deltaHours
+        else b2.current.corrected_hours += deltaHours
+      }
+    } catch (err) {
+      $app.logger().error('period-closing/current audit', 'error', String(err && err.message))
+    }
+
+    // 5. Período anterior (comparativo)
+    try {
+      var prevTkts = $app.findRecordsByFilter(
+        'tickets',
+        'operator_worked_seconds > 0 && updated >= "' +
+          prevStart +
+          '" && updated < "' +
+          prevEnd +
+          '"',
+        '',
+        0,
+        0,
+      )
+      for (var ptI = 0; ptI < prevTkts.length; ptI++) {
+        var ptk = prevTkts[ptI]
+        var popId = ptk.getString('operator_cycle_user') || ptk.getString('assigned_to')
+        if (!popId) continue
+        var pSec = ptk.getInt('operator_worked_seconds') || 0
+        if (pSec > 0) bucket(popId).previous.worked_hours += pSec / 3600
+      }
+
+      var prevInters = $app.findRecordsByFilter(
+        'ticket_interactions',
+        'duration_minutes > 0 && created >= "' + prevStart + '" && created < "' + prevEnd + '"',
+        '',
+        0,
+        0,
+      )
+      for (var piI = 0; piI < prevInters.length; piI++) {
+        var pit = prevInters[piI]
+        var pAuthor = pit.getString('author')
+        if (!pAuthor) continue
+        var pMins = pit.getFloat('duration_minutes') || 0
+        if (pMins > 0) bucket(pAuthor).previous.log_hours += pMins / 60
+      }
+
+      var prevProj = $app.findRecordsByFilter(
+        'project_work_logs',
+        'logged_at >= "' + prevStart + '" && logged_at < "' + prevEnd + '"',
+        '',
+        0,
+        0,
+      )
+      var prevProjSet = {}
+      for (var pjI = 0; pjI < prevProj.length; pjI++) {
+        var ppl = prevProj[pjI]
+        var pu = ppl.getString('user')
+        if (!pu) continue
+        bucket(pu).previous.project_hours += (ppl.getFloat('duration_seconds') || 0) / 3600
+        if (!prevProjSet[pu]) prevProjSet[pu] = {}
+        prevProjSet[pu][ppl.getString('project')] = true
+      }
+      for (var pk in prevProjSet) {
+        if (prevProjSet.hasOwnProperty(pk)) {
+          var c2 = 0
+          for (var p2 in prevProjSet[pk]) {
+            if (prevProjSet[pk].hasOwnProperty(p2)) c2++
+          }
+          bucket(pk).previous.project_count = c2
+        }
+      }
+    } catch (err) {
+      $app.logger().error('period-closing/current previous', 'error', String(err && err.message))
+    }
+
+    for (var fin in operators) {
+      if (operators.hasOwnProperty(fin)) {
+        operatorMetrics.push(operators[fin])
+      }
+    }
+    operatorMetrics.sort(function (x, y) {
+      return y.current.worked_hours - x.current.worked_hours
+    })
+
+    // aceites existentes
+    var approvals = []
+    try {
+      var apRows = $app.findRecordsByFilter(
+        'period_closing_approvals',
+        'closing = "' + closingId + '"',
+        '-approved_at',
+        0,
+        0,
+      )
+      for (var apI = 0; apI < apRows.length; apI++) {
+        var ar = apRows[apI]
+        approvals.push({
+          id: ar.id,
+          operator: ar.getString('operator'),
+          operator_name:
+            ar.getString('operator_name') ||
+            operatorNames[ar.getString('operator')] ||
+            ar.getString('operator'),
+          approved: ar.getBool('approved'),
+          approved_by: ar.getString('approved_by'),
+          approved_by_name: ar.getString('approved_by_name'),
+          approved_at: ar.getString('approved_at'),
+          notes: ar.getString('notes'),
+        })
+      }
+    } catch (_) {}
 
     return e.json(200, {
-      closing: rec,
+      closing: {
+        id: rec.id,
+        cutoff_date: cutoff,
+        status: rec.getString('status'),
+        period_ym: rec.getString('period_ym'),
+        started_by_name: rec.getString('started_by_name'),
+        started_at: rec.getString('started_at'),
+        accepted_by_name: rec.getString('accepted_by_name'),
+        accepted_at: rec.getString('accepted_at'),
+        reopened_by_name: rec.getString('reopened_by_name'),
+        reopened_at: rec.getString('reopened_at'),
+        required_operators: (() => {
+          try {
+            var raw = rec.get('required_operators')
+            if (raw === undefined || raw === null || raw === '') return []
+            if (typeof raw === 'object') return raw
+            return JSON.parse(String(raw))
+          } catch (_) {
+            return []
+          }
+        })(),
+      },
       operator_metrics: operatorMetrics,
-      approvals: pcListApprovals(closingId),
+      approvals: approvals,
     })
   },
   $apis.requireAuth(),
 )
 
-// Lista os fechamentos existentes (histórico)
+// ---------- Histórico de fechamentos ----------
 routerAdd(
   'GET',
   '/backend/v1/period-closing/list',
   (e) => {
     var auth = e.auth
     if (!auth) return e.unauthorizedError('Autenticação obrigatória')
-    if (!pcHasAnyPermission(e, ['period_closing_manage', 'period_closing_report'])) {
-      return e.forbiddenError('Sem permissão para consultar fechamentos')
+    var canSee = false
+    if (auth.getString('role') === 'admin') {
+      canSee = true
+    } else {
+      try {
+        var profId = auth.getString('profile_id')
+        if (profId) {
+          var perms = $app.findRecordsByFilter(
+            'profile_permissions',
+            'profile = "' +
+              profId +
+              '" && granted = true && module_key = "reports" && (item_key = "period_closing_manage" || item_key = "period_closing_report")',
+            '',
+            1,
+            0,
+          )
+          canSee = perms.length > 0
+        }
+      } catch (_) {
+        canSee = false
+      }
     }
+    if (!canSee) return e.forbiddenError('Sem permissão para consultar fechamentos')
     var rows = $app.findRecordsByFilter('period_closings', 'id != ""', '-cutoff_date', 100, 0)
     var out = []
     for (var i = 0; i < rows.length; i++) {
@@ -273,6 +639,7 @@ routerAdd(
         cutoff_date: r.getString('cutoff_date'),
         status: r.getString('status'),
         period_ym: r.getString('period_ym'),
+        started_by_name: r.getString('started_by_name'),
         started_at: r.getString('started_at'),
         accepted_at: r.getString('accepted_at'),
       })
@@ -282,16 +649,37 @@ routerAdd(
   $apis.requireAuth(),
 )
 
-// Reabertura: só quando NENHUM aceite da qualidade foi dado
+// ---------- Reabertura: só quando NENHUM aceite da qualidade foi dado ----------
 routerAdd(
   'POST',
   '/backend/v1/period-closing/{id}/reopen',
   (e) => {
     var auth = e.auth
     if (!auth) return e.unauthorizedError('Autenticação obrigatória')
-    if (!pcHasAnyPermission(e, ['period_closing_manage'])) {
-      return e.forbiddenError('Sem permissão para reabrir o fechamento de período')
+    var canManage = false
+    if (auth.getString('role') === 'admin') {
+      canManage = true
+    } else {
+      try {
+        var profId = auth.getString('profile_id')
+        if (profId) {
+          var perms = $app.findRecordsByFilter(
+            'profile_permissions',
+            'profile = "' +
+              profId +
+              '" && granted = true && module_key = "reports" && item_key = "period_closing_manage"',
+            '',
+            1,
+            0,
+          )
+          canManage = perms.length > 0
+        }
+      } catch (_) {
+        canManage = false
+      }
     }
+    if (!canManage) return e.forbiddenError('Sem permissão para reabrir o fechamento de período')
+
     var id = e.request.pathValue('id')
     var rec
     try {
@@ -301,7 +689,8 @@ routerAdd(
     }
     if (rec.getString('status') === 'Aceito') {
       return e.json(409, {
-        error: 'O aceite da qualidade já foi dado — este período está fechado definitivamente.',
+        error:
+          'O aceite da qualidade já foi dado — este período está fechado definitivamente e não pode ser reaberto.',
       })
     }
     var approvals = $app.findRecordsByFilter(
@@ -313,35 +702,54 @@ routerAdd(
     )
     if (approvals.length > 0) {
       return e.json(409, {
-        error:
-          'Já há aceite da qualidade neste fechamento (operador ' +
-          approvals[0].getString('operator') +
-          '). A reabertura não é mais permitida.',
+        error: 'Já há aceite da qualidade neste fechamento — a reabertura não é mais permitida.',
       })
     }
     rec.set('status', 'Reaberto')
     rec.set('reopened_by', auth.id)
+    rec.set('reopened_by_name', auth.getString('name'))
     rec.set('reopened_at', new Date().toISOString())
     try {
       $app.save(rec)
     } catch (err) {
-      return e.json(500, { error: 'Erro ao reabrir o fechamento: ' + err.message })
+      return e.json(500, { error: 'Erro ao reabrir o fechamento: ' + (err && err.message) })
     }
-    return e.json(200, { success: true, closing: rec })
+    return e.json(200, { success: true, closing: { id: rec.id, status: rec.getString('status') } })
   },
   $apis.requireAuth(),
 )
 
-// Aceite da qualidade por operador
+// ---------- Aceite da qualidade por operador ----------
 routerAdd(
   'POST',
   '/backend/v1/period-closing/{id}/approve-operator',
   (e) => {
     var auth = e.auth
     if (!auth) return e.unauthorizedError('Autenticação obrigatória')
-    if (!pcHasAnyPermission(e, ['period_closing_approve'])) {
-      return e.forbiddenError('Sem permissão para dar o aceite da qualidade')
+    var canApprove = false
+    if (auth.getString('role') === 'admin') {
+      canApprove = true
+    } else {
+      try {
+        var profId = auth.getString('profile_id')
+        if (profId) {
+          var perms = $app.findRecordsByFilter(
+            'profile_permissions',
+            'profile = "' +
+              profId +
+              '" && granted = true && module_key = "reports" && item_key = "period_closing_approve"',
+            '',
+            1,
+            0,
+          )
+          canApprove = perms.length > 0
+        }
+      } catch (_) {
+        canApprove = false
+      }
     }
+    if (!canApprove) return e.forbiddenError('Sem permissão para dar o aceite da qualidade')
+
     var id = e.request.pathValue('id')
     var rec
     try {
@@ -349,10 +757,22 @@ routerAdd(
     } catch (_) {
       return e.notFoundError('Fechamento não encontrado')
     }
+    if (rec.getString('status') === 'Aceito') {
+      return e.json(409, { error: 'O aceite do período já foi dado — não é possível alterá-lo.' })
+    }
     var body = e.requestInfo().body || {}
     var operatorId = String(body.operator || '').trim()
     var approved = body.approved !== false
     if (!operatorId) return e.badRequestError('Informe o operador')
+
+    // resolve nome/e-mail do operador
+    var opName = ''
+    var opEmail = ''
+    try {
+      var opRec = $app.findRecordById('users', operatorId)
+      opName = opRec.getString('name')
+      opEmail = opRec.getString('email')
+    } catch (_) {}
 
     var existing = null
     try {
@@ -372,63 +792,108 @@ routerAdd(
       approvalRec = new Record(col)
       approvalRec.set('closing', id)
       approvalRec.set('operator', operatorId)
+      approvalRec.set('operator_name', opName)
+      approvalRec.set('operator_email', opEmail)
     }
+    approvalRec.set('operator_name', opName)
+    approvalRec.set('operator_email', opEmail)
     approvalRec.set('approved', !!approved)
     approvalRec.set('approved_by', auth.id)
+    approvalRec.set('approved_by_name', auth.getString('name'))
     approvalRec.set('approved_at', new Date().toISOString())
     approvalRec.set('notes', String(body.notes || ''))
     try {
       $app.save(approvalRec)
     } catch (err) {
-      return e.json(500, { error: 'Erro ao registrar o aceite: ' + err.message })
+      return e.json(500, { error: 'Erro ao registrar o aceite: ' + (err && err.message) })
     }
 
     // Aceite do período: quando TODOS os operadores requeridos estiverem OK,
     // o período fecha de vez (reabertura deixa de ser permitida).
-    if (approved && pcAllApproved(rec, id)) {
-      rec.set('status', 'Aceito')
-      rec.set('accepted_by', auth.id)
-      rec.set('accepted_at', new Date().toISOString())
+    var closingStatus = rec.getString('status')
+    if (approved) {
+      var allOk = true
+      var required = []
       try {
-        $app.save(rec)
-      } catch (err) {
-        return e.json(500, { error: 'Erro ao fechar o período: ' + err.message })
+        var rawReq = rec.get('required_operators')
+        if (rawReq !== undefined && rawReq !== null && rawReq !== '') {
+          required = typeof rawReq === 'object' ? rawReq : JSON.parse(String(rawReq))
+        }
+      } catch (_) {
+        required = []
+      }
+      var approvedSet = {}
+      var apRows = $app.findRecordsByFilter(
+        'period_closing_approvals',
+        'closing = "' + id + '" && approved = true',
+        '',
+        0,
+        0,
+      )
+      for (var ai = 0; ai < apRows.length; ai++) {
+        approvedSet[apRows[ai].getString('operator')] = true
+      }
+      var hasAny = false
+      for (var ri = 0; ri < required.length; ri++) {
+        var rid = String(required[ri] || '')
+        if (!rid) continue
+        hasAny = true
+        if (!approvedSet[rid]) {
+          allOk = false
+          break
+        }
+      }
+      if (hasAny && allOk) {
+        rec.set('status', 'Aceito')
+        rec.set('accepted_by', auth.id)
+        rec.set('accepted_by_name', auth.getString('name'))
+        rec.set('accepted_at', new Date().toISOString())
+        try {
+          $app.save(rec)
+          closingStatus = 'Aceito'
+        } catch (err) {
+          return e.json(500, { error: 'Erro ao fechar o período: ' + (err && err.message) })
+        }
       }
     }
     return e.json(200, {
       success: true,
-      approval: approvalRec,
-      closing_status: rec.getString('status'),
+      approval: {
+        id: approvalRec.id,
+        operator: operatorId,
+        operator_name: opName,
+        approved: !!approved,
+        approved_by_name: auth.getString('name'),
+        approved_at: approvalRec.getString('approved_at'),
+        notes: approvalRec.getString('notes'),
+      },
+      closing_status: closingStatus,
     })
   },
   $apis.requireAuth(),
 )
 
 // ---------- Portal Colaborador: relatório individual pós-aceite ----------
-
 routerAdd(
   'GET',
   '/backend/v1/period-closing/my-report',
   (e) => {
     var auth = e.auth
     if (!auth) return e.unauthorizedError('Autenticação obrigatória')
-    // Operador logado no portal (auth do próprio operador)
     var operatorId = auth.id
-    // O vínculo operador ↔ fechamento vive em period_closing_approvals
-    // (um aceite aprovado por operador). O relatório só existe após o aceite.
-    var approvals = $app.findRecordsByFilter(
+    var approvedRows = $app.findRecordsByFilter(
       'period_closing_approvals',
       'operator = "' + operatorId + '" && approved = true',
-      '-created',
+      '-approved_at',
       1,
       0,
     )
-    if (approvals.length === 0) {
+    if (approvedRows.length === 0) {
       return e.json(200, { report: null })
     }
     var rec
     try {
-      rec = $app.findRecordById('period_closings', approvals[0].getString('closing'))
+      rec = $app.findRecordById('period_closings', approvedRows[0].getString('closing'))
     } catch (_) {
       return e.json(200, { report: null })
     }
@@ -436,380 +901,492 @@ routerAdd(
       return e.json(200, { report: null })
     }
     var cutoff = rec.getString('cutoff_date')
-    var periodStart = pcIso(pcYm(cutoff) + '-01')
-    var cutoffIso = pcIso(cutoff)
-    var prevStart = pcIso(pcPrevYm(pcYm(cutoff)) + '-01')
+    var ym = cutoff.substring(0, 7)
+    var periodStart = ym + '-01 00:00:00.000Z'
+    var cutoffIso = cutoff + ' 00:00:00.000Z'
+    var py = parseInt(ym.substring(0, 4), 10)
+    var pm = parseInt(ym.substring(5, 7), 10) - 1
+    if (pm < 1) {
+      pm = 12
+      py -= 1
+    }
+    var prevYm = py + '-' + (pm < 10 ? '0' + pm : pm)
+    var prevStart = prevYm + '-01 00:00:00.000Z'
 
-    var metrics = pcComputeOperatorMetrics(periodStart, cutoffIso, prevStart, cutoffIso)
-    var mine = null
-    for (var i = 0; i < metrics.length; i++) {
-      if (metrics[i].operator === operatorId) {
-        mine = metrics[i]
-        break
-      }
+    var myMetrics = {
+      operator: operatorId,
+      operator_name: auth.getString('name'),
+      operator_email: auth.getString('email'),
+      current: {
+        worked_hours: 0,
+        log_hours: 0,
+        project_hours: 0,
+        project_count: 0,
+        corrected_hours: 0,
+        deleted_hours: 0,
+      },
+      previous: {
+        worked_hours: 0,
+        log_hours: 0,
+        project_hours: 0,
+        project_count: 0,
+        corrected_hours: 0,
+        deleted_hours: 0,
+      },
     }
-    if (!mine) {
-      mine = {
-        operator: operatorId,
-        operator_name: auth.getString('name'),
-        current: {
-          worked_hours: 0,
-          log_hours: 0,
-          project_hours: 0,
-          project_count: 0,
-          corrected_hours: 0,
-          deleted_hours: 0,
-        },
-        previous: {
-          worked_hours: 0,
-          log_hours: 0,
-          project_hours: 0,
-          project_count: 0,
-          corrected_hours: 0,
-          deleted_hours: 0,
-        },
+
+    // Horas trabalhadas (ciclos)
+    try {
+      var tkts = $app.findRecordsByFilter(
+        'tickets',
+        'operator_worked_seconds > 0 && updated >= "' +
+          periodStart +
+          '" && updated < "' +
+          cutoffIso +
+          '" && operator_cycle_user = "' +
+          operatorId +
+          '"',
+        '',
+        0,
+        0,
+      )
+      var sumWorked = 0
+      for (var tI = 0; tI < tkts.length; tI++) {
+        sumWorked += tkts[tI].getInt('operator_worked_seconds') || 0
       }
+      var tkts2 = $app.findRecordsByFilter(
+        'tickets',
+        'operator_worked_seconds > 0 && updated >= "' +
+          periodStart +
+          '" && updated < "' +
+          cutoffIso +
+          '" && assigned_to = "' +
+          operatorId +
+          '" && (operator_cycle_user = "" || operator_cycle_user = null)',
+        '',
+        0,
+        0,
+      )
+      for (var tJ = 0; tJ < tkts2.length; tJ++) {
+        sumWorked += tkts2[tJ].getInt('operator_worked_seconds') || 0
+      }
+      myMetrics.current.worked_hours = sumWorked / 3600
+    } catch (err) {
+      $app.logger().error('period-closing/my-report tickets', 'error', String(err && err.message))
     }
+
+    // Horas de log
+    try {
+      var inters = $app.findRecordsByFilter(
+        'ticket_interactions',
+        'duration_minutes > 0 && created >= "' +
+          periodStart +
+          '" && created < "' +
+          cutoffIso +
+          '" && author = "' +
+          operatorId +
+          '"',
+        '',
+        0,
+        0,
+      )
+      var sumLog = 0
+      for (var iI = 0; iI < inters.length; iI++) {
+        sumLog += inters[iI].getFloat('duration_minutes') || 0
+      }
+      myMetrics.current.log_hours = sumLog / 60
+    } catch (err) {
+      $app
+        .logger()
+        .error('period-closing/my-report interactions', 'error', String(err && err.message))
+    }
+
+    // Projetos: horas + contagem distinta
+    try {
+      var plogs = $app.findRecordsByFilter(
+        'project_work_logs',
+        'logged_at >= "' +
+          periodStart +
+          '" && logged_at < "' +
+          cutoffIso +
+          '" && user = "' +
+          operatorId +
+          '"',
+        '',
+        0,
+        0,
+      )
+      var projSet = {}
+      var sumProj = 0
+      for (var pI = 0; pI < plogs.length; pI++) {
+        var pl = plogs[pI]
+        sumProj += pl.getFloat('duration_seconds') || 0
+        projSet[pl.getString('project')] = true
+      }
+      var cnt = 0
+      for (var pk in projSet) {
+        if (projSet.hasOwnProperty(pk)) cnt++
+      }
+      myMetrics.current.project_hours = sumProj / 3600
+      myMetrics.current.project_count = cnt
+    } catch (err) {
+      $app
+        .logger()
+        .error('period-closing/my-report project logs', 'error', String(err && err.message))
+    }
+
+    // Correções/exclusões da qualidade que tocaram horas deste operador
+    try {
+      var audits = $app.findRecordsByFilter(
+        'audit_logs',
+        'created >= "' + periodStart + '" && created < "' + cutoffIso + '"',
+        '',
+        0,
+        0,
+      )
+      for (var aI = 0; aI < audits.length; aI++) {
+        var au = audits[aI]
+        var action = String(au.getString('action') || '')
+        var isCorrection = false
+        var isDeletion = false
+        if (
+          action.indexOf('horas trabalhadas') !== -1 ||
+          action.indexOf('horas de acompanhamento') !== -1
+        )
+          isCorrection = true
+        if (
+          action.indexOf('Exclusão') !== -1 &&
+          (action.indexOf('interação') !== -1 || action.indexOf('horas') !== -1)
+        )
+          isDeletion = true
+        if (!isCorrection && !isDeletion) continue
+
+        var targetOp = ''
+        var entityId = au.getString('entity_id')
+        if (action.indexOf('horas trabalhadas') !== -1 && entityId) {
+          try {
+            var tk = $app.findRecordById('tickets', entityId)
+            targetOp = tk.getString('operator_cycle_user') || tk.getString('assigned_to')
+          } catch (_) {
+            targetOp = ''
+          }
+        } else if (entityId) {
+          try {
+            var inter = $app.findRecordById('ticket_interactions', entityId)
+            targetOp = inter.getString('author')
+          } catch (_) {
+            targetOp = ''
+          }
+        }
+        if (!targetOp || targetOp !== operatorId) continue
+
+        var meta = null
+        var oldMeta = null
+        try {
+          var rawNew = au.get('new_values')
+          if (rawNew !== undefined && rawNew !== null && rawNew !== '') {
+            meta = typeof rawNew === 'object' ? rawNew : JSON.parse(String(rawNew))
+          }
+          var rawOld = au.get('old_values')
+          if (rawOld !== undefined && rawOld !== null && rawOld !== '') {
+            oldMeta = typeof rawOld === 'object' ? rawOld : JSON.parse(String(rawOld))
+          }
+        } catch (_) {
+          meta = null
+          oldMeta = null
+        }
+        var deltaHours = 0
+        var oldDur = Number((oldMeta && oldMeta.duration_minutes) || 0)
+        var newDur = Number((meta && meta.duration_minutes) || 0)
+        var oldSec = Number((oldMeta && oldMeta.operator_worked_seconds) || 0)
+        var newSec = Number((meta && meta.operator_worked_seconds) || 0)
+        if (oldDur || newDur) deltaHours = Math.abs(newDur - oldDur) / 60
+        else if (oldSec || newSec) deltaHours = Math.abs(newSec - oldSec) / 3600
+
+        if (isDeletion) myMetrics.current.deleted_hours += deltaHours
+        else myMetrics.current.corrected_hours += deltaHours
+      }
+    } catch (err) {
+      $app.logger().error('period-closing/my-report audit', 'error', String(err && err.message))
+    }
+
+    // Período anterior (comparativo)
+    try {
+      var pTkts = $app.findRecordsByFilter(
+        'tickets',
+        'operator_worked_seconds > 0 && updated >= "' +
+          prevStart +
+          '" && updated < "' +
+          cutoffIso +
+          '" && operator_cycle_user = "' +
+          operatorId +
+          '"',
+        '',
+        0,
+        0,
+      )
+      var pSum = 0
+      for (var qI = 0; qI < pTkts.length; qI++) {
+        pSum += pTkts[qI].getInt('operator_worked_seconds') || 0
+      }
+      var pTkts2 = $app.findRecordsByFilter(
+        'tickets',
+        'operator_worked_seconds > 0 && updated >= "' +
+          prevStart +
+          '" && updated < "' +
+          cutoffIso +
+          '" && assigned_to = "' +
+          operatorId +
+          '" && (operator_cycle_user = "" || operator_cycle_user = null)',
+        '',
+        0,
+        0,
+      )
+      for (var qJ = 0; qJ < pTkts2.length; qJ++) {
+        pSum += pTkts2[qJ].getInt('operator_worked_seconds') || 0
+      }
+      myMetrics.previous.worked_hours = pSum / 3600
+
+      var pInters = $app.findRecordsByFilter(
+        'ticket_interactions',
+        'duration_minutes > 0 && created >= "' +
+          prevStart +
+          '" && created < "' +
+          cutoffIso +
+          '" && author = "' +
+          operatorId +
+          '"',
+        '',
+        0,
+        0,
+      )
+      var pLog = 0
+      for (var rI = 0; rI < pInters.length; rI++) {
+        pLog += pInters[rI].getFloat('duration_minutes') || 0
+      }
+      myMetrics.previous.log_hours = pLog / 60
+
+      var pLogs = $app.findRecordsByFilter(
+        'project_work_logs',
+        'logged_at >= "' +
+          prevStart +
+          '" && logged_at < "' +
+          cutoffIso +
+          '" && user = "' +
+          operatorId +
+          '"',
+        '',
+        0,
+        0,
+      )
+      var pProjSet = {}
+      var pProjSum = 0
+      for (var sI = 0; sI < pLogs.length; sI++) {
+        pProjSum += pLogs[sI].getFloat('duration_seconds') || 0
+        pProjSet[pLogs[sI].getString('project')] = true
+      }
+      var pCnt = 0
+      for (var sK in pProjSet) {
+        if (pProjSet.hasOwnProperty(sK)) pCnt++
+      }
+      myMetrics.previous.project_hours = pProjSum / 3600
+      myMetrics.previous.project_count = pCnt
+    } catch (err) {
+      $app.logger().error('period-closing/my-report previous', 'error', String(err && err.message))
+    }
+
     return e.json(200, {
       report: {
         operator: operatorId,
         operator_name: auth.getString('name'),
         cutoff_date: cutoff,
         accepted_at: rec.getString('accepted_at'),
-        metrics: mine.current,
-        previous: mine.previous,
+        period_ym: rec.getString('period_ym'),
+        metrics: myMetrics.current,
+        previous: myMetrics.previous,
       },
     })
   },
   $apis.requireAuth(),
 )
 
-// ---------- Guard: bloqueio de lançamentos retroativos ----------
-
-routerAdd('GET', '/backend/v1/period-closing/guard', (e) => {
-  var rec = pcGetActiveClosing()
-  return e.json(200, {
-    blocked_before: rec ? rec.getString('cutoff_date') : null,
-    closing_id: rec ? rec.id : null,
-    status: rec ? rec.getString('status') : null,
-  })
-})
-
-// Bloqueio REAL: hook onRecordCreate em ticket_interactions — a criação
-// direta (createInteraction / Stopwatch) passa por aqui.
+// ---------- Bloqueio REAL: onRecordCreate em ticket_interactions ----------
 onRecordCreate((e) => {
   var rec = e.record
-  if (!rec) return
-  var created = rec.getString('created') || rec.getDateTime('created') || ''
-  var day = String(created).substring(0, 10)
-  if (!day) return
-  var active = pcGetActiveClosing()
-  if (!active) return
-  if (day < active.getString('cutoff_date')) {
-    throw new BadRequestError(
-      'Este lançamento está em data anterior ao fechamento de período vigente (corte ' +
-        active.getString('cutoff_date') +
-        '). ' +
-        'Peça à qualidade a reabertura do período ou registre com a data de hoje.',
-    )
+  if (!rec) {
+    e.next()
+    return
   }
-}, 'ticket_interactions')
-
-// Ids de operadores ativos (required_operators do fechamento)
-function pcActiveOperatorIds() {
-  var out = []
+  // data de hoje em America/Sao_Paulo
+  var todayIso
   try {
-    var rows = $app.findRecordsByFilter('operators', 'status = "Ativo"', '', 0, 0)
-    for (var i = 0; i < rows.length; i++) out.push(rows[i].id)
+    var s0 = new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' })
+    var p0 = s0.match(/(\d+)\/(\d+)\/(\d+)/)
+    var m0 = p0[1]
+    var d0 = p0[2]
+    var y0 = p0[3]
+    if (m0.length < 2) m0 = '0' + m0
+    if (d0.length < 2) d0 = '0' + d0
+    todayIso = y0 + '-' + m0 + '-' + d0
   } catch (_) {
-    try {
-      var all = $app.findRecordsByFilter('operators', 'id != ""', '', 0, 0)
-      for (var j = 0; j < all.length; j++) out.push(all[j].id)
-    } catch (_) {}
+    todayIso = new Date().toISOString().substring(0, 10)
   }
-  return out
-}
+  var actives = $app.findRecordsByFilter(
+    'period_closings',
+    'cutoff_date <= "' + todayIso + '" && status != "Reaberto"',
+    '-cutoff_date',
+    1,
+    0,
+  )
+  if (actives.length === 0) {
+    e.next()
+    return
+  }
+  var cutoff = actives[0].getString('cutoff_date')
 
-function pcListApprovals(closingId) {
-  var out = []
+  // data do lançamento (start_time 'YYYY-MM-DD HH:MM:SS' ou created)
+  var day = ''
   try {
-    var rows = $app.findRecordsByFilter(
-      'period_closing_approvals',
-      'closing = "' + closingId + '"',
-      '-approved_at',
-      0,
-      0,
-    )
-    for (var i = 0; i < rows.length; i++) {
-      var r = rows[i]
-      out.push({
-        id: r.id,
-        operator: r.getString('operator'),
-        approved: r.getBool('approved'),
-        approved_by: r.getString('approved_by'),
-        approved_at: r.getString('approved_at'),
-        notes: r.getString('notes'),
-      })
+    var st = String(rec.getString('start_time') || '')
+    if (st.length >= 10) {
+      day = st.substring(0, 10)
     }
   } catch (_) {}
-  return out
-}
-
-// Métricas por operador: horas trabalhadas (tickets.operator_worked_seconds no
-// ciclo do período), horas de log (ticket_interactions duration), horas em
-// projetos (project_time_logs.duration_seconds), nº de projetos distintos,
-// comparativo com o período anterior e horas corrigidas/excluídas pela
-// qualidade (audit_logs 'Edição de horas trabalhadas'/'Edição de horas de
-// acompanhamento' + 'Exclusão de interação')
-function pcComputeOperatorMetrics(periodStart, periodEnd, prevStart, prevEnd) {
-  var names = pcLoadOperatorNames()
-  var operators = {}
-
-  function bucket(opId) {
-    if (!operators[opId]) {
-      operators[opId] = {
-        operator: opId,
-        operator_name: names[opId] || opId,
-        current: {
-          worked_hours: 0,
-          log_hours: 0,
-          project_hours: 0,
-          project_count: 0,
-          corrected_hours: 0,
-          deleted_hours: 0,
-        },
-        previous: {
-          worked_hours: 0,
-          log_hours: 0,
-          project_hours: 0,
-          project_count: 0,
-          corrected_hours: 0,
-          deleted_hours: 0,
-        },
-      }
-    }
-    return operators[opId]
+  if (!day) {
+    try {
+      var dt = rec.getDateTime('created')
+      day = String(dt || '').substring(0, 10)
+    } catch (_) {}
   }
+  if (!day) {
+    e.next()
+    return
+  }
+  if (day < cutoff) {
+    throw new BadRequestError(
+      'Este lançamento está em data anterior ao fechamento de período vigente (corte ' +
+        cutoff +
+        '). Peça à qualidade a reabertura do período ou registre com a data de hoje.',
+    )
+  }
+  // e.next() garante a gravação (sem isso o PocketBase pula o INSERT)
+  e.next()
+}, 'ticket_interactions')
 
-  // 1. Horas trabalhadas: tickets com operator (assigned_to) e ciclo no período
+// ---------- Bloqueio REAL: onRecordCreate em time_entries (horas trabalhadas) ----------
+onRecordCreate((e) => {
+  var rec = e.record
+  if (!rec) {
+    e.next()
+    return
+  }
+  var todayIso
   try {
-    var tickets = $app.findRecordsByFilter(
-      'tickets',
-      'operator_worked_seconds > 0 && updated >= "' +
-        periodStart +
-        '" && updated < "' +
-        periodEnd +
-        '"',
-      '',
-      0,
-      0,
-    )
-    for (var i = 0; i < tickets.length; i++) {
-      var t = tickets[i]
-      var opId = t.getString('assigned_to')
-      if (!opId) continue
-      var sec = t.getInt('operator_worked_seconds') || 0
-      if (sec <= 0) continue
-      bucket(opId).current.worked_hours += sec / 3600
-    }
-  } catch (err) {
-    $app.logger().error('pcComputeOperatorMetrics tickets', 'error', err.message)
-  }
-
-  // 2. Horas de log (ticket_interactions.duration_minutes) e correções
-  try {
-    var inters = $app.findRecordsByFilter(
-      'ticket_interactions',
-      'duration_minutes > 0 && created >= "' + periodStart + '" && created < "' + periodEnd + '"',
-      '',
-      0,
-      0,
-    )
-    for (var k = 0; k < inters.length; k++) {
-      var it = inters[k]
-      var author = it.getString('author')
-      if (!author) continue
-      var mins = it.getFloat('duration_minutes') || 0
-      if (mins > 0) bucket(author).current.log_hours += mins / 60
-    }
-  } catch (err) {
-    $app.logger().error('pcComputeOperatorMetrics interactions', 'error', err.message)
-  }
-
-  // 3. Projetos: project_time_logs por usuário no período
-  try {
-    var plogs = $app.findRecordsByFilter(
-      'project_time_logs',
-      'created >= "' + periodStart + '" && created < "' + periodEnd + '"',
-      '',
-      0,
-      0,
-    )
-    var projectSet = {} // operator -> { projectId: true }
-    for (var m = 0; m < plogs.length; m++) {
-      var pl = plogs[m]
-      var u = pl.getString('user')
-      if (!u) continue
-      var b = bucket(u)
-      b.current.project_hours += (pl.getFloat('duration_seconds') || 0) / 3600
-      if (!projectSet[u]) projectSet[u] = {}
-      projectSet[u][pl.getString('project')] = true
-    }
-    for (var opKey in projectSet) {
-      if (projectSet.hasOwnProperty(opKey)) {
-        var cnt = 0
-        for (var pidKey in projectSet[opKey]) {
-          if (projectSet[opKey].hasOwnProperty(pidKey)) cnt++
-        }
-        bucket(opKey).current.project_count = cnt
-      }
-    }
-  } catch (err) {
-    $app.logger().error('pcComputeOperatorMetrics project logs', 'error', err.message)
-  }
-
-  // 4. Correções/exclusões da qualidade (audit_logs)
-  try {
-    var audits = $app.findRecordsByFilter(
-      'audit_logs',
-      '(action = "Edição de horas trabalhadas" || action = "Edição de horas de acompanhamento" || action ~ "Exclusão de interação" || action ~ "Horas de acompanhamento corrigidas") && created >= "' +
-        periodStart +
-        '" && created < "' +
-        periodEnd +
-        '"',
-      '',
-      0,
-      0,
-    )
-    for (var a = 0; a < audits.length; a++) {
-      var au = audits[a]
-      var meta = pcParseJson(au.get('new_values'))
-      var opId = pcResolveAuditOperator(au, meta)
-      if (!opId) continue
-      var bucket2 = bucket(opId)
-      if (au.getString('action').indexOf('Exclusão') !== -1) {
-        bucket2.current.deleted_hours += pcAuditHours(au, meta)
-      } else {
-        bucket2.current.corrected_hours += pcAuditHours(au, meta)
-      }
-    }
-  } catch (err) {
-    $app.logger().error('pcComputeOperatorMetrics audit', 'error', err.message)
-  }
-
-  // 5. Período anterior (comparativo)
-  try {
-    var prevInters = $app.findRecordsByFilter(
-      'ticket_interactions',
-      'duration_minutes > 0 && created >= "' + prevStart + '" && created < "' + prevEnd + '"',
-      '',
-      0,
-      0,
-    )
-    for (var pi = 0; pi < prevInters.length; pi++) {
-      var pit = prevInters[pi]
-      var pAuthor = pit.getString('author')
-      if (!pAuthor) continue
-      var pMins = pit.getFloat('duration_minutes') || 0
-      if (pMins > 0) bucket(pAuthor).previous.log_hours += pMins / 60
-    }
-
-    var prevProj = $app.findRecordsByFilter(
-      'project_time_logs',
-      'created >= "' + prevStart + '" && created < "' + prevEnd + '"',
-      '',
-      0,
-      0,
-    )
-    var prevProjSet = {}
-    for (var pj = 0; pj < prevProj.length; pj++) {
-      var ppl = prevProj[pj]
-      var pu = ppl.getString('user')
-      if (!pu) continue
-      bucket(pu).previous.project_hours += (ppl.getFloat('duration_seconds') || 0) / 3600
-      if (!prevProjSet[pu]) prevProjSet[pu] = {}
-      prevProjSet[pu][ppl.getString('project')] = true
-    }
-    for (var pk in prevProjSet) {
-      if (prevProjSet.hasOwnProperty(pk)) {
-        var c2 = 0
-        for (var p2 in prevProjSet[pk]) {
-          if (prevProjSet[pk].hasOwnProperty(p2)) c2++
-        }
-        bucket(pk).previous.project_count = c2
-      }
-    }
-
-    var prevTickets = $app.findRecordsByFilter(
-      'tickets',
-      'operator_worked_seconds > 0 && updated >= "' +
-        prevStart +
-        '" && updated < "' +
-        prevEnd +
-        '"',
-      '',
-      0,
-      0,
-    )
-    for (var pt = 0; pt < prevTickets.length; pt++) {
-      var ptk = prevTickets[pt]
-      var popId = ptk.getString('assigned_to')
-      if (!popId) continue
-      var pSec = ptk.getInt('operator_worked_seconds') || 0
-      if (pSec > 0) bucket(popId).previous.worked_hours += pSec / 3600
-    }
-  } catch (err) {
-    $app.logger().error('pcComputeOperatorMetrics previous period', 'error', err.message)
-  }
-
-  var out = []
-  for (var key in operators) {
-    if (operators.hasOwnProperty(key)) out.push(operators[key])
-  }
-  out.sort(function (x, y) {
-    return y.current.worked_hours - x.current.worked_hours
-  })
-  return out
-}
-
-// Resolve de qual operador era a hora corrigida/excluída (do audit log):
-// - Edição de horas trabalhadas: entity_id é o ticket → author do ciclo.
-// - Edição/acomp. de interação: entity_id é a interação → author da interação.
-function pcResolveAuditOperator(au, meta) {
-  try {
-    var action = au.getString('action')
-    var entityId = au.getString('entity_id')
-    if (!entityId) return ''
-    if (action === 'Edição de horas trabalhadas') {
-      var t = $app.findRecordById('tickets', entityId)
-      return t.getString('assigned_to')
-    }
-    if (action === 'Edição de horas de acompanhamento' || action.indexOf('Exclusão') !== -1) {
-      var inter = $app.findRecordById('ticket_interactions', entityId)
-      return inter.getString('author')
-    }
-    // Ação de correção (trace) — sem vínculo direto: usa o usuário que executou
-    var u = au.getString('user')
-    return u || ''
+    var s0 = new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' })
+    var p0 = s0.match(/(\d+)\/(\d+)\/(\d+)/)
+    var m0 = p0[1]
+    var d0 = p0[2]
+    var y0 = p0[3]
+    if (m0.length < 2) m0 = '0' + m0
+    if (d0.length < 2) d0 = '0' + d0
+    todayIso = y0 + '-' + m0 + '-' + d0
   } catch (_) {
-    return ''
+    todayIso = new Date().toISOString().substring(0, 10)
   }
-}
+  var actives = $app.findRecordsByFilter(
+    'period_closings',
+    'cutoff_date <= "' + todayIso + '" && status != "Reaberto"',
+    '-cutoff_date',
+    1,
+    0,
+  )
+  if (actives.length === 0) {
+    e.next()
+    return
+  }
+  var cutoff = actives[0].getString('cutoff_date')
 
-function pcAuditHours(au, meta) {
-  // delta de horas corrigidas/excluídas: |novo − antigo| (edição) ou o valor
-  // antigo (exclusão). meta vem de new_values/old_values.
+  var day = ''
   try {
-    if (!meta) return 0
-    var oldV = pcParseJson(au.get('old_values')) || {}
-    var oldDur = Number(oldV.duration_minutes || 0)
-    var newDur = Number(meta.duration_minutes || 0)
-    if (newDur || oldDur) return Math.abs(newDur - oldDur) / 60
-    var oldSec = Number(oldV.operator_worked_seconds || 0)
-    var newSec = Number(meta.operator_worked_seconds || 0)
-    if (newSec || oldSec) return Math.abs(newSec - oldSec) / 3600
-    return 0
-  } catch (_) {
-    return 0
+    var ed = String(rec.getString('entry_date') || '')
+    if (ed.length >= 10) day = ed.substring(0, 10)
+  } catch (_) {}
+  if (!day) {
+    try {
+      var dt = rec.getDateTime('created')
+      day = String(dt || '').substring(0, 10)
+    } catch (_) {}
   }
-}
+  if (!day) {
+    e.next()
+    return
+  }
+  if (day < cutoff) {
+    throw new BadRequestError(
+      'Este lançamento de horas trabalhadas está em data anterior ao fechamento de período vigente (corte ' +
+        cutoff +
+        '). Peça à qualidade a reabertura do período ou registre com a data de hoje.',
+    )
+  }
+  // e.next() garante a gravação (sem isso o PocketBase pula o INSERT)
+  e.next()
+}, 'time_entries')
+
+// ---------- Bloqueio REAL: onRecordCreate em project_work_logs (horas em projetos) ----------
+onRecordCreate((e) => {
+  var rec = e.record
+  if (!rec) {
+    e.next()
+    return
+  }
+  var todayIso
+  try {
+    var s0 = new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' })
+    var p0 = s0.match(/(\d+)\/(\d+)\/(\d+)/)
+    var m0 = p0[1]
+    var d0 = p0[2]
+    var y0 = p0[3]
+    if (m0.length < 2) m0 = '0' + m0
+    if (d0.length < 2) d0 = '0' + d0
+    todayIso = y0 + '-' + m0 + '-' + d0
+  } catch (_) {
+    todayIso = new Date().toISOString().substring(0, 10)
+  }
+  var actives = $app.findRecordsByFilter(
+    'period_closings',
+    'cutoff_date <= "' + todayIso + '" && status != "Reaberto"',
+    '-cutoff_date',
+    1,
+    0,
+  )
+  if (actives.length === 0) {
+    e.next()
+    return
+  }
+  var cutoff = actives[0].getString('cutoff_date')
+
+  var day = ''
+  try {
+    var la = String(rec.getString('logged_at') || '')
+    if (la.length >= 10) day = la.substring(0, 10)
+  } catch (_) {}
+  if (!day) {
+    try {
+      var dt = rec.getDateTime('created')
+      day = String(dt || '').substring(0, 10)
+    } catch (_) {}
+  }
+  if (!day) {
+    e.next()
+    return
+  }
+  if (day < cutoff) {
+    throw new BadRequestError(
+      'Este lançamento de horas em projeto está em data anterior ao fechamento de período vigente (corte ' +
+        cutoff +
+        '). Peça à qualidade a reabertura do período ou registre com a data de hoje.',
+    )
+  }
+  // e.next() garante a gravação (sem isso o PocketBase pula o INSERT)
+  e.next()
+}, 'project_work_logs')
