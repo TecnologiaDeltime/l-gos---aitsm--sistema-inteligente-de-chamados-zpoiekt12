@@ -27,6 +27,7 @@ export interface ClosingApproval {
   operator: string
   approved: boolean
   approved_by: string
+  approved_by_name?: string
   approved_at: string
   notes: string
 }
@@ -38,8 +39,10 @@ export interface PeriodClosing {
   period_ym: string
   required_operators?: string | string[]
   started_by: string
+  started_by_name?: string
   started_at: string
   accepted_by?: string
+  accepted_by_name?: string
   accepted_at?: string
   reopened_by?: string
   reopened_at?: string
@@ -52,10 +55,10 @@ export interface CurrentClosingResponse {
 }
 
 export const getGuard = () =>
-  pb.send<{ blocked_before: string | null }>('/backend/v1/period-closing/guard')
+  pb.send<{ blocked_before: string | null }>('/backend/v1/period-closing/guard', { method: 'GET' })
 
 export const getCurrentClosing = () =>
-  pb.send<CurrentClosingResponse>('/backend/v1/period-closing/current')
+  pb.send<CurrentClosingResponse>('/backend/v1/period-closing/current', { method: 'GET' })
 
 export const listClosings = () =>
   pb.send<{
@@ -67,7 +70,7 @@ export const listClosings = () =>
       started_at: string
       accepted_at: string
     }>
-  }>('/backend/v1/period-closing/list')
+  }>('/backend/v1/period-closing/list', { method: 'GET' })
 
 export const startClosing = (cutoffDate: string) =>
   pb.send<{ success: boolean; closing: PeriodClosing }>('/backend/v1/period-closing/start', {
@@ -104,6 +107,7 @@ export interface CollaboratorClosingReport {
 export const getMyClosingReport = async (): Promise<CollaboratorClosingReport | null> => {
   const res = await pb.send<{ report: CollaboratorClosingReport | null }>(
     '/backend/v1/period-closing/my-report',
+    { method: 'GET' },
   )
   return res?.report ?? null
 }
@@ -117,6 +121,7 @@ export const getMyPortalClosingReport = (): Promise<CollaboratorClosingReport | 
   return pb
     .send<{ report: CollaboratorClosingReport | null }>(
       `/backend/v1/period-closing/my-portal-report?token=${encodeURIComponent(token)}`,
+      { method: 'GET' },
     )
     .then((res) => res?.report ?? null)
     .catch(() => null)

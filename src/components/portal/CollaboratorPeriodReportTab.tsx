@@ -166,7 +166,7 @@ export default function CollaboratorPeriodReportTab({
               <Card className="border-slate-200 dark:border-slate-800">
                 <CardHeader className="pb-1 pt-3 px-4">
                   <CardDescription className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                    <MessageSquareish className="h-3.5 w-3.5 text-amber-500" /> Log de chamado
+                    <MessageSquare className="h-3.5 w-3.5 text-amber-500" /> Log de chamado
                   </CardDescription>
                   <CardTitle className="text-2xl font-bold text-slate-900 dark:text-slate-100">
                     {fmtHours(report.metrics.log_hours)}
