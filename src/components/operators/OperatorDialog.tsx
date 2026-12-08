@@ -42,7 +42,7 @@ import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { usePermissions } from '@/hooks/use-permissions'
 import { canAccessItem } from '@/hooks/use-permissions'
 import { getSupervisorTeamLinksBySupervisor } from '@/services/supervisor-team-links'
-import { getOperatorTeamLinksByOperator } from '@/services/operator-team-links'
+import { getOperatorTeamLinksByOperator, syncOperatorTeams } from '@/services/operator-team-links'
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 
@@ -52,7 +52,7 @@ interface OperatorDialogProps {
   operator: OperatorItem | null
   profiles: ProfileRecord[]
   teams: string[]
-  onSave: (data: CreateOperatorData | UpdateOperatorData) => Promise<void>
+  onSave: (data: CreateOperatorData | UpdateOperatorData) => Promise<string | OperatorItem | void>
 }
 
 export function OperatorDialog({
@@ -312,12 +312,21 @@ export function OperatorDialog({
 
       // Sem senha no payload: o backend gera a senha aleatória e envia o
       // e-mail de primeiro acesso com login, senha e link do portal.
-      await onSave(payload)
+      const saved = await onSave(payload)
 
       // Sincroniza os vínculos multi-equipe APÓS gravar o operador
-      // (na criação o id só existe depois do onSave).
+      // (na criação o id só existe depois do onSave — vem do retorno de onSave,
+      // nunca do lastSavedOperatorId, que só é preenchido em edição).
       if (canEditOperatorTeams) {
-        const savedId = isEditing && operator ? operator.id : (lastSavedOperatorId.current ?? '')
+        const savedId =
+          (isEditing && operator ? operator.id : '') ||
+          (typeof saved === 'string'
+            ? saved
+            : saved && typeof saved === 'object' && 'id' in saved
+              ? saved.id
+              : '') ||
+          lastSavedOperatorId.current ||
+          ''
         if (savedId) {
           await syncOperatorTeams(savedId, teamsMulti)
         }

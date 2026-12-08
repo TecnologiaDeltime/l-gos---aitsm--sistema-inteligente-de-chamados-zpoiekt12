@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, useRef } from 'react'
 import {
   Users,
   UserPlus,
@@ -82,6 +82,7 @@ import {
   OperatorAllocation,
 } from '@/services/operator-allocations'
 import { getSupervisorTeamLinks, SupervisorTeamLink } from '@/services/supervisor-team-links'
+import { getOperatorTeamLinks, OperatorTeamLink } from '@/services/operator-team-links'
 import { UsersRound } from 'lucide-react'
 
 const DEFAULT_TEAMS = [
@@ -105,6 +106,7 @@ export default function OperatorsPage() {
   const [profiles, setProfiles] = useState<ProfileRecord[]>([])
   const [allocations, setAllocations] = useState<OperatorAllocation[]>([])
   const [teamLinks, setTeamLinks] = useState<SupervisorTeamLink[]>([])
+  const [operatorTeamLinks, setOperatorTeamLinks] = useState<OperatorTeamLink[]>([])
   const [loading, setLoading] = useState(true)
 
   // Filters & Pagination
@@ -200,6 +202,9 @@ export default function OperatorsPage() {
       getSupervisorTeamLinks()
         .then((links) => setTeamLinks(links.filter((l) => l.active !== false)))
         .catch(() => setTeamLinks([]))
+      getOperatorTeamLinks()
+        .then((links) => setOperatorTeamLinks(links.filter((l) => l.active !== false)))
+        .catch(() => setOperatorTeamLinks([]))
     } catch (err: any) {
       toast({
         title: 'Erro ao carregar operadores',
@@ -214,6 +219,17 @@ export default function OperatorsPage() {
   useEffect(() => {
     loadData()
   }, [])
+
+  // Ao FECHAR o diálogo (salvar ou cancelar) recarrega a lista: os vínculos
+  // multi-equipe são sincronizados pelo diálogo APÓS o onSave, portanto um
+  // reload dentro de handleSaveOperator veria dados desatualizados.
+  const dialogOpenRef = useRef(dialogOpen)
+  useEffect(() => {
+    if (dialogOpenRef.current && !dialogOpen) {
+      loadData()
+    }
+    dialogOpenRef.current = dialogOpen
+  }, [dialogOpen])
 
   // Realtime subscription resiliente na coleção users
   useRealtime('users', () => {
@@ -249,14 +265,40 @@ export default function OperatorsPage() {
     return map
   }, [teamLinks])
 
-  // Teams list combining default and existing
+  // Multi-equipe: nomes das equipes (vínculos ativos) por operador.
+  // users.team (equipe principal) é incluído como fallback.
+  const operatorTeamsByOperator = useMemo(() => {
+    const map: Record<string, string[]> = {}
+    for (const link of operatorTeamLinks) {
+      if (link.active === false) continue
+      const name = link.expand?.team?.name || (typeof link.team === 'string' ? link.team : '')
+      if (!name) continue
+      if (!map[link.operator]) map[link.operator] = []
+      if (!map[link.operator].includes(name)) map[link.operator].push(name)
+    }
+    return map
+  }, [operatorTeamLinks])
+
+  // Todas as equipes de um operador: vínculos + fallback users.team
+  const getOperatorAllTeams = (op: OperatorItem): string[] => {
+    const linked = operatorTeamsByOperator[op.id] || []
+    const merged = Array.from(new Set([...linked, ...(op.team ? [op.team] : [])]))
+    return merged.length > 0 ? merged : op.team ? [op.team] : []
+  }
+
+  // Teams list combining default, existing users.team and team links
   const availableTeams = useMemo(() => {
     const set = new Set<string>(DEFAULT_TEAMS)
     operators.forEach((o) => {
       if (o.team) set.add(o.team)
     })
+    for (const link of operatorTeamLinks) {
+      if (link.active === false) continue
+      const name = link.expand?.team?.name || (typeof link.team === 'string' ? link.team : '')
+      if (name) set.add(name)
+    }
     return Array.from(set)
-  }, [operators])
+  }, [operators, operatorTeamLinks])
 
   // Filtered operators
   const filteredOperators = useMemo(() => {
@@ -284,15 +326,15 @@ export default function OperatorsPage() {
       if (statusFilter === 'active' && op.active === false) return false
       if (statusFilter === 'inactive' && op.active !== false) return false
 
-      // Team
-      if (teamFilter !== 'all' && op.team !== teamFilter) return false
+      // Team: considera TODAS as equipes do operador (vínculos + fallback users.team)
+      if (teamFilter !== 'all' && !getOperatorAllTeams(op).includes(teamFilter)) return false
 
       // Profile
       if (profileFilter !== 'all' && op.profile_id !== profileFilter) return false
 
       return true
     })
-  }, [operators, search, statusFilter, teamFilter, profileFilter])
+  }, [operators, search, statusFilter, teamFilter, profileFilter, operatorTeamLinks])
 
   // Pagination
   const totalPages = Math.ceil(filteredOperators.length / itemsPerPage) || 1
@@ -303,11 +345,12 @@ export default function OperatorsPage() {
 
   const handleSaveOperator = async (data: CreateOperatorData | UpdateOperatorData) => {
     if (editingOperator) {
-      await updateOperator(editingOperator.id, data)
+      const updated = await updateOperator(editingOperator.id, data)
       toast({
         title: 'Operador atualizado com sucesso!',
         description: `Os dados de "${data.first_name || editingOperator.name}" foram salvos.`,
       })
+      return updated
     } else {
       const res = await createOperator(data as CreateOperatorData)
       if (res.email_sent) {
@@ -322,8 +365,8 @@ export default function OperatorsPage() {
           variant: 'default',
         })
       }
+      return res.record
     }
-    await loadData()
   }
 
   const handleOpenDeleteDialog = async (op: OperatorItem) => {
@@ -815,8 +858,23 @@ export default function OperatorsPage() {
                       </TableCell>
 
                       <TableCell>
-                        <div className="space-y-0.5 text-xs">
-                          <p className="font-medium text-foreground">{op.team || 'Geral'}</p>
+                        <div className="space-y-1 text-xs">
+                          <p className="font-medium text-foreground">
+                            {op.team || (getOperatorAllTeams(op)[0] ?? 'Geral')}
+                          </p>
+                          {getOperatorAllTeams(op).length > 1 && (
+                            <div className="flex flex-wrap gap-1">
+                              {getOperatorAllTeams(op).map((t) => (
+                                <Badge
+                                  key={t}
+                                  variant="outline"
+                                  className="text-[10px] font-normal px-1.5 py-0 text-muted-foreground"
+                                >
+                                  {t}
+                                </Badge>
+                              ))}
+                            </div>
+                          )}
                           <p className="text-muted-foreground text-[11px]">{op.position || '—'}</p>
                         </div>
                       </TableCell>
@@ -1058,8 +1116,15 @@ export default function OperatorsPage() {
                     <div>
                       <span className="text-muted-foreground text-[10px]">Equipe / Cargo:</span>
                       <p className="font-medium text-foreground mt-0.5">
-                        {op.team || 'Geral'} {op.position ? `• ${op.position}` : ''}
+                        {getOperatorAllTeams(op)[0] ?? op.team ?? 'Geral'}{' '}
+                        {op.position ? `• ${op.position}` : ''}
                       </p>
+                      {getOperatorAllTeams(op).length > 1 && (
+                        <p className="text-[10px] text-muted-foreground mt-0.5">
+                          +{getOperatorAllTeams(op).length - 1} outra(s) equipe(s):{' '}
+                          {getOperatorAllTeams(op).slice(1).join(', ')}
+                        </p>
+                      )}
                     </div>
 
                     <div>
