@@ -39,6 +39,7 @@ import {
   Plus,
   Eye,
   Hourglass,
+  CalendarCheck2,
 } from 'lucide-react'
 import {
   useCollaboratorAuth,
@@ -48,7 +49,9 @@ import {
 } from '@/services/collaborator-portal'
 import { clearImpersonation } from '@/services/collaborator-impersonation'
 import type { EquipmentRecord } from '@/services/equipments'
+import CollaboratorPeriodReportTab from '@/components/portal/CollaboratorPeriodReportTab'
 import pb from '@/lib/pocketbase/client'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { LogosLogoPanel } from '@/components/brand/LogosLogo'
 
 const CLOSED_STATUSES = ['Resolvido', 'Encerrado', 'Cancelado']
@@ -369,171 +372,189 @@ export default function CollaboratorDashboard() {
         </div>
       )}
 
-      <div className="max-w-5xl mx-auto px-4 py-6 space-y-5">
-        {/* Pesquisa pendente */}
-        {pendingSurvey && (
-          <Alert className="border-amber-400/60 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800">
-            <AlertCircle className="h-4 w-4 text-amber-600" />
-            <AlertDescription className="text-xs text-amber-800 dark:text-amber-200">
-              Há uma pesquisa de satisfação pendente no chamado{' '}
-              <strong>#{pendingSurvey.ticket_number}</strong>
-              {surveyRequired
-                ? ' — responda a ela antes de abrir um novo chamado.'
-                : ' — sua opinião é importante!'}
-              <Button
-                size="sm"
-                variant="outline"
-                className="ml-2 h-6 text-[11px] border-amber-500/50 text-amber-700 dark:text-amber-300"
-                onClick={() => {
-                  const t = tickets.find((x) => x.id === pendingSurvey.ticket_id)
-                  if (t) openDetail(t)
-                }}
-              >
-                Responder agora
-              </Button>
-            </AlertDescription>
-          </Alert>
-        )}
+      <Tabs defaultValue="chamados" className="max-w-5xl mx-auto px-4 py-6 space-y-5">
+        <TabsList className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+          <TabsTrigger value="chamados" className="gap-1.5">
+            <Ticket className="h-3.5 w-3.5" /> Meus Chamados
+          </TabsTrigger>
+          <TabsTrigger value="periodo" className="gap-1.5">
+            <CalendarCheck2 className="h-3.5 w-3.5" /> Meu Relatório do Período
+          </TabsTrigger>
+        </TabsList>
 
-        {/* Cards de resumo — somente os chamados do próprio colaborador */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <Card className="border-slate-200 dark:border-slate-800">
-            <CardHeader className="pb-1 pt-4 px-4">
-              <CardDescription className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                <CircleDot className="h-3.5 w-3.5 text-sky-500" /> Em aberto
-              </CardDescription>
-              <CardTitle className="text-3xl font-bold text-slate-900 dark:text-slate-100">
-                {stats.open}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="px-4 pb-3">
-              <p className="text-[11px] text-slate-400">Chamados aguardando atendimento</p>
-            </CardContent>
-          </Card>
-          <Card className="border-slate-200 dark:border-slate-800">
-            <CardHeader className="pb-1 pt-4 px-4">
-              <CardDescription className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                <Hourglass className="h-3.5 w-3.5 text-amber-500" /> Pendentes
-              </CardDescription>
-              <CardTitle className="text-3xl font-bold text-slate-900 dark:text-slate-100">
-                {stats.pendente}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="px-4 pb-3">
-              <p className="text-[11px] text-slate-400">Chamados com status "Pendente"</p>
-            </CardContent>
-          </Card>
-          <Card className="border-slate-200 dark:border-slate-800">
-            <CardHeader className="pb-1 pt-4 px-4">
-              <CardDescription className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" /> Resolvidos
-              </CardDescription>
-              <CardTitle className="text-3xl font-bold text-slate-900 dark:text-slate-100">
-                {stats.resolved}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="px-4 pb-3">
-              <p className="text-[11px] text-slate-400">Chamados concluídos pela equipe</p>
-            </CardContent>
-          </Card>
-          <Card className="border-slate-200 dark:border-slate-800">
-            <CardHeader className="pb-1 pt-4 px-4">
-              <CardDescription className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                <Ticket className="h-3.5 w-3.5 text-slate-500" /> Total
-              </CardDescription>
-              <CardTitle className="text-3xl font-bold text-slate-900 dark:text-slate-100">
-                {stats.total}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="px-4 pb-3">
-              <p className="text-[11px] text-slate-400">Todos os chamados que você abriu</p>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Lista de chamados */}
-        <Card className="border-slate-200 dark:border-slate-800">
-          <CardHeader className="pb-3">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div>
-                <CardTitle className="text-base font-bold text-slate-900 dark:text-slate-100">
-                  Meus Chamados
-                </CardTitle>
-                <CardDescription className="text-xs">
-                  Somente os chamados abertos por você
-                </CardDescription>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                  <Input
-                    placeholder="Buscar chamado..."
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    className="h-8 pl-7 text-sm w-44 sm:w-56"
-                  />
-                </div>
+        <TabsContent value="chamados" className="space-y-5">
+          {/* Pesquisa pendente */}
+          {pendingSurvey && (
+            <Alert className="border-amber-400/60 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800">
+              <AlertCircle className="h-4 w-4 text-amber-600" />
+              <AlertDescription className="text-xs text-amber-800 dark:text-amber-200">
+                Há uma pesquisa de satisfação pendente no chamado{' '}
+                <strong>#{pendingSurvey.ticket_number}</strong>
+                {surveyRequired
+                  ? ' — responda a ela antes de abrir um novo chamado.'
+                  : ' — sua opinião é importante!'}
                 <Button
-                  size="icon"
+                  size="sm"
                   variant="outline"
-                  className="h-8 w-8"
-                  onClick={reload}
-                  title="Atualizar"
+                  className="ml-2 h-6 text-[11px] border-amber-500/50 text-amber-700 dark:text-amber-300"
+                  onClick={() => {
+                    const t = tickets.find((x) => x.id === pendingSurvey.ticket_id)
+                    if (t) openDetail(t)
+                  }}
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
+                  Responder agora
                 </Button>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {ticketsLoading ? (
-              <div className="space-y-2">
-                <Skeleton className="h-14 w-full" />
-                <Skeleton className="h-14 w-full" />
-                <Skeleton className="h-14 w-full" />
-              </div>
-            ) : filtered.length === 0 ? (
-              <p className="text-sm text-slate-500 text-center py-6">
-                Nenhum chamado encontrado. Clique em "Abrir Chamado" para registrar um atendimento.
-              </p>
-            ) : (
-              filtered.map((t) => (
-                <button
-                  key={t.id}
-                  onClick={() => openDetail(t)}
-                  className="w-full text-left rounded-lg border border-slate-200 dark:border-slate-800 p-3 hover:border-slate-400 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                        <span className="font-mono text-xs text-slate-500 mr-1.5">#{t.number}</span>
-                        {t.title}
-                      </p>
-                      <p className="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5">
-                        <Clock className="h-3 w-3" /> {formatDate(t.created)}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <Badge
-                        variant="outline"
-                        className={`text-[10px] ${priorityBadgeClass(t.priority)}`}
-                      >
-                        {t.priority || '—'}
-                      </Badge>
-                      <Badge
-                        variant="outline"
-                        className={`text-[10px] ${statusBadgeClass(t.status)}`}
-                      >
-                        {t.status}
-                      </Badge>
-                    </div>
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {/* Cards de resumo — somente os chamados do próprio colaborador */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <Card className="border-slate-200 dark:border-slate-800">
+              <CardHeader className="pb-1 pt-4 px-4">
+                <CardDescription className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                  <CircleDot className="h-3.5 w-3.5 text-sky-500" /> Em aberto
+                </CardDescription>
+                <CardTitle className="text-3xl font-bold text-slate-900 dark:text-slate-100">
+                  {stats.open}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="px-4 pb-3">
+                <p className="text-[11px] text-slate-400">Chamados aguardando atendimento</p>
+              </CardContent>
+            </Card>
+            <Card className="border-slate-200 dark:border-slate-800">
+              <CardHeader className="pb-1 pt-4 px-4">
+                <CardDescription className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                  <Hourglass className="h-3.5 w-3.5 text-amber-500" /> Pendentes
+                </CardDescription>
+                <CardTitle className="text-3xl font-bold text-slate-900 dark:text-slate-100">
+                  {stats.pendente}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="px-4 pb-3">
+                <p className="text-[11px] text-slate-400">Chamados com status "Pendente"</p>
+              </CardContent>
+            </Card>
+            <Card className="border-slate-200 dark:border-slate-800">
+              <CardHeader className="pb-1 pt-4 px-4">
+                <CardDescription className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" /> Resolvidos
+                </CardDescription>
+                <CardTitle className="text-3xl font-bold text-slate-900 dark:text-slate-100">
+                  {stats.resolved}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="px-4 pb-3">
+                <p className="text-[11px] text-slate-400">Chamados concluídos pela equipe</p>
+              </CardContent>
+            </Card>
+            <Card className="border-slate-200 dark:border-slate-800">
+              <CardHeader className="pb-1 pt-4 px-4">
+                <CardDescription className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                  <Ticket className="h-3.5 w-3.5 text-slate-500" /> Total
+                </CardDescription>
+                <CardTitle className="text-3xl font-bold text-slate-900 dark:text-slate-100">
+                  {stats.total}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="px-4 pb-3">
+                <p className="text-[11px] text-slate-400">Todos os chamados que você abriu</p>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Lista de chamados */}
+          <Card className="border-slate-200 dark:border-slate-800">
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <CardTitle className="text-base font-bold text-slate-900 dark:text-slate-100">
+                    Meus Chamados
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Somente os chamados abertos por você
+                  </CardDescription>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <Input
+                      placeholder="Buscar chamado..."
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      className="h-8 pl-7 text-sm w-44 sm:w-56"
+                    />
                   </div>
-                </button>
-              ))
-            )}
-          </CardContent>
-        </Card>
-      </div>
+                  <Button
+                    size="icon"
+                    variant="outline"
+                    className="h-8 w-8"
+                    onClick={reload}
+                    title="Atualizar"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {ticketsLoading ? (
+                <div className="space-y-2">
+                  <Skeleton className="h-14 w-full" />
+                  <Skeleton className="h-14 w-full" />
+                  <Skeleton className="h-14 w-full" />
+                </div>
+              ) : filtered.length === 0 ? (
+                <p className="text-sm text-slate-500 text-center py-6">
+                  Nenhum chamado encontrado. Clique em "Abrir Chamado" para registrar um
+                  atendimento.
+                </p>
+              ) : (
+                filtered.map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={() => openDetail(t)}
+                    className="w-full text-left rounded-lg border border-slate-200 dark:border-slate-800 p-3 hover:border-slate-400 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          <span className="font-mono text-xs text-slate-500 mr-1.5">
+                            #{t.number}
+                          </span>
+                          {t.title}
+                        </p>
+                        <p className="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5">
+                          <Clock className="h-3 w-3" /> {formatDate(t.created)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] ${priorityBadgeClass(t.priority)}`}
+                        >
+                          {t.priority || '—'}
+                        </Badge>
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] ${statusBadgeClass(t.status)}`}
+                        >
+                          {t.status}
+                        </Badge>
+                      </div>
+                    </div>
+                  </button>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="periodo">
+          <CollaboratorPeriodReportTab collaboratorEmail={collaborator.email} />
+        </TabsContent>
+      </Tabs>
 
       {/* Detalhe do chamado */}
       <Dialog open={detailLoading || !!detail} onOpenChange={(o) => !o && setDetail(null)}>

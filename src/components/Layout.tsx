@@ -70,6 +70,7 @@ import {
   Trash2,
   PencilLine,
   Scale,
+  CalendarCheck2,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/use-auth'
 import { getUserAvatarUrl } from '@/lib/avatar'
@@ -899,6 +900,15 @@ export default function Layout() {
       path: '/reports/comparativo-horas',
       icon: Scale,
       show: permissions.canAccessItem('reports', 'rep_hours_comparison'),
+    },
+    {
+      label: 'Fechamento de Período',
+      path: '/reports/fechamento-periodo',
+      icon: CalendarCheck2,
+      show:
+        permissions.canAccessItem('reports', 'period_closing_manage') ||
+        permissions.canAccessItem('reports', 'period_closing_approve') ||
+        permissions.canAccessItem('reports', 'period_closing_report'),
     },
   ]
   const relatoriosGroupVisible =

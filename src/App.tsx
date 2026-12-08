@@ -129,6 +129,7 @@ import { AlertNotificationPopup } from '@/components/AlertNotificationPopup'
 import AlertAuditPage from '@/pages/reports/AlertAuditPage'
 import AssetAutomationLogsPage from '@/pages/reports/AssetAutomationLogsPage'
 import ImplementedFeaturesReport from '@/pages/reports/ImplementedFeaturesReport'
+import PeriodClosingPage from '@/pages/reports/PeriodClosingPage'
 import ProjectsPage from '@/pages/projects/ProjectsPage'
 import ProjectCreatePage from '@/pages/projects/ProjectCreatePage'
 import ProjectDetailPage from '@/pages/projects/ProjectDetailPage'
@@ -429,6 +430,14 @@ const App = () => (
                 <Route
                   path="/reports/implemented-features"
                   element={<ImplementedFeaturesReport />}
+                />
+                <Route
+                  path="/reports/fechamento-periodo"
+                  element={
+                    <ProtectedRoute requiredModule="reports" requiredItem="period_closing_report">
+                      <PeriodClosingPage />
+                    </ProtectedRoute>
+                  }
                 />
                 <Route path="/reports/alert-audit" element={<AlertAuditPage />} />
                 <Route path="/reports/clients" element={<ClientExtractionPage />} />
