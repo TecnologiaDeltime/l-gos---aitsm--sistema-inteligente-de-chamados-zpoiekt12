@@ -16,7 +16,9 @@
 //   GET  /backend/v1/period-closing/list       → histórico de fechamentos
 //   POST /backend/v1/period-closing/{id}/reopen          → só antes do aceite
 //   POST /backend/v1/period-closing/{id}/approve-operator → aceite por operador
-//   GET  /backend/v1/period-closing/my-report  → relatório individual (Portal)
+//   GET  /backend/v1/period-closing/my-report  → relatório individual (usuário PB)
+//   GET  /backend/v1/period-closing/my-portal-report → relatório individual via
+//       token de sessão do Portal Colaborador (padrão A2, sem $apis.requireAuth)
 // ============================================================================
 
 // ---------- Guard público (data mínima de lançamento) ----------
@@ -1209,6 +1211,373 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
+
+// ---------- Portal Colaborador: relatório individual pós-aceite (token do portal) ----------
+// A rota my-report usa $apis.requireAuth (usuário PocketBase), mas o Portal
+// Colaborador autentica por token de portal_collaborators (padrão A2). Esta
+// rota dedicada valida o token da sessão do portal e devolve SÓ o relatório
+// do operador correspondente ao e-mail do colaborador — e somente depois do
+// aceite da qualidade (status 'Aceito' no fechamento).
+routerAdd('GET', '/backend/v1/period-closing/my-portal-report', (e) => {
+  var token = e.request.url ? String(e.request.url.query().get('token') || '') : ''
+  if (!token) return e.json(401, { error: 'Sessão inválida.' })
+  var collab = null
+  try {
+    collab = $app.findFirstRecordByFilter(
+      'portal_collaborators',
+      '(session_token = "' + token + '" || support_token = "' + token + '") && active = true',
+    )
+  } catch (_) {
+    collab = null
+  }
+  if (!collab) return e.json(401, { error: 'Sessão expirada. Entre novamente.' })
+
+  // Operador correspondente: usuário ativo com o MESMO e-mail do colaborador.
+  var operatorId = ''
+  var operatorName = collab.getString('name')
+  var operatorEmail = collab.getString('email')
+  try {
+    var opRec = $app.findFirstRecordByFilter('users', 'email = "' + operatorEmail + '"')
+    operatorId = opRec.id
+    operatorName = opRec.getString('name') || operatorName
+  } catch (_) {
+    operatorId = ''
+  }
+  if (!operatorId) return e.json(200, { report: null })
+
+  // Último aceite deste operador — e o fechamento precisa estar 'Aceito'.
+  var approvedRows = $app.findRecordsByFilter(
+    'period_closing_approvals',
+    'operator = "' + operatorId + '" && approved = true',
+    '-approved_at',
+    1,
+    0,
+  )
+  if (approvedRows.length === 0) {
+    return e.json(200, { report: null })
+  }
+  var rec
+  try {
+    rec = $app.findRecordById('period_closings', approvedRows[0].getString('closing'))
+  } catch (_) {
+    return e.json(200, { report: null })
+  }
+  if (rec.getString('status') !== 'Aceito') {
+    return e.json(200, { report: null })
+  }
+  var cutoff = rec.getString('cutoff_date')
+  var ym = cutoff.substring(0, 7)
+  var periodStart = ym + '-01 00:00:00.000Z'
+  var cutoffIso = cutoff + ' 00:00:00.000Z'
+  var py = parseInt(ym.substring(0, 4), 10)
+  var pm = parseInt(ym.substring(5, 7), 10) - 1
+  if (pm < 1) {
+    pm = 12
+    py -= 1
+  }
+  var prevYm = py + '-' + (pm < 10 ? '0' + pm : pm)
+  var prevStart = prevYm + '-01 00:00:00.000Z'
+
+  var myMetrics = {
+    operator: operatorId,
+    operator_name: operatorName,
+    operator_email: operatorEmail,
+    current: {
+      worked_hours: 0,
+      log_hours: 0,
+      project_hours: 0,
+      project_count: 0,
+      corrected_hours: 0,
+      deleted_hours: 0,
+    },
+    previous: {
+      worked_hours: 0,
+      log_hours: 0,
+      project_hours: 0,
+      project_count: 0,
+      corrected_hours: 0,
+      deleted_hours: 0,
+    },
+  }
+
+  // Horas trabalhadas (ciclos do operador)
+  try {
+    var tkts = $app.findRecordsByFilter(
+      'tickets',
+      'operator_worked_seconds > 0 && updated >= "' +
+        periodStart +
+        '" && updated < "' +
+        cutoffIso +
+        '" && operator_cycle_user = "' +
+        operatorId +
+        '"',
+      '',
+      0,
+      0,
+    )
+    var sumWorked = 0
+    for (var tI = 0; tI < tkts.length; tI++) {
+      sumWorked += tkts[tI].getInt('operator_worked_seconds') || 0
+    }
+    var tkts2 = $app.findRecordsByFilter(
+      'tickets',
+      'operator_worked_seconds > 0 && updated >= "' +
+        periodStart +
+        '" && updated < "' +
+        cutoffIso +
+        '" && assigned_to = "' +
+        operatorId +
+        '" && (operator_cycle_user = "" || operator_cycle_user = null)',
+      '',
+      0,
+      0,
+    )
+    for (var tJ = 0; tJ < tkts2.length; tJ++) {
+      sumWorked += tkts2[tJ].getInt('operator_worked_seconds') || 0
+    }
+    myMetrics.current.worked_hours = sumWorked / 3600
+  } catch (err) {
+    $app
+      .logger()
+      .error('period-closing/my-portal-report tickets', 'error', String(err && err.message))
+  }
+
+  // Horas de log de chamado
+  try {
+    var inters = $app.findRecordsByFilter(
+      'ticket_interactions',
+      'duration_minutes > 0 && created >= "' +
+        periodStart +
+        '" && created < "' +
+        cutoffIso +
+        '" && author = "' +
+        operatorId +
+        '"',
+      '',
+      0,
+      0,
+    )
+    var sumLog = 0
+    for (var iI = 0; iI < inters.length; iI++) {
+      sumLog += inters[iI].getFloat('duration_minutes') || 0
+    }
+    myMetrics.current.log_hours = sumLog / 60
+  } catch (err) {
+    $app
+      .logger()
+      .error('period-closing/my-portal-report interactions', 'error', String(err && err.message))
+  }
+
+  // Projetos: horas + contagem distinta
+  try {
+    var plogs = $app.findRecordsByFilter(
+      'project_work_logs',
+      'logged_at >= "' +
+        periodStart +
+        '" && logged_at < "' +
+        cutoffIso +
+        '" && user = "' +
+        operatorId +
+        '"',
+      '',
+      0,
+      0,
+    )
+    var projSet = {}
+    var sumProj = 0
+    for (var pI = 0; pI < plogs.length; pI++) {
+      var pl = plogs[pI]
+      sumProj += pl.getFloat('duration_seconds') || 0
+      projSet[pl.getString('project')] = true
+    }
+    var cnt = 0
+    for (var pk in projSet) {
+      if (projSet.hasOwnProperty(pk)) cnt++
+    }
+    myMetrics.current.project_hours = sumProj / 3600
+    myMetrics.current.project_count = cnt
+  } catch (err) {
+    $app
+      .logger()
+      .error('period-closing/my-portal-report project logs', 'error', String(err && err.message))
+  }
+
+  // Correções/exclusões da qualidade que tocaram horas deste operador
+  try {
+    var audits = $app.findRecordsByFilter(
+      'audit_logs',
+      'created >= "' + periodStart + '" && created < "' + cutoffIso + '"',
+      '',
+      0,
+      0,
+    )
+    for (var aI = 0; aI < audits.length; aI++) {
+      var au = audits[aI]
+      var action = String(au.getString('action') || '')
+      var isCorrection = false
+      var isDeletion = false
+      if (
+        action.indexOf('horas trabalhadas') !== -1 ||
+        action.indexOf('horas de acompanhamento') !== -1
+      )
+        isCorrection = true
+      if (
+        action.indexOf('Exclusão') !== -1 &&
+        (action.indexOf('interação') !== -1 || action.indexOf('horas') !== -1)
+      )
+        isDeletion = true
+      if (!isCorrection && !isDeletion) continue
+
+      var targetOp = ''
+      var entityId = au.getString('entity_id')
+      if (action.indexOf('horas trabalhadas') !== -1 && entityId) {
+        try {
+          var tk = $app.findRecordById('tickets', entityId)
+          targetOp = tk.getString('operator_cycle_user') || tk.getString('assigned_to')
+        } catch (_) {
+          targetOp = ''
+        }
+      } else if (entityId) {
+        try {
+          var inter = $app.findRecordById('ticket_interactions', entityId)
+          targetOp = inter.getString('author')
+        } catch (_) {
+          targetOp = ''
+        }
+      }
+      if (!targetOp || targetOp !== operatorId) continue
+
+      var meta = null
+      var oldMeta = null
+      try {
+        var rawNew = au.get('new_values')
+        if (rawNew !== undefined && rawNew !== null && rawNew !== '') {
+          meta = typeof rawNew === 'object' ? rawNew : JSON.parse(String(rawNew))
+        }
+        var rawOld = au.get('old_values')
+        if (rawOld !== undefined && rawOld !== null && rawOld !== '') {
+          oldMeta = typeof rawOld === 'object' ? rawOld : JSON.parse(String(rawOld))
+        }
+      } catch (_) {
+        meta = null
+        oldMeta = null
+      }
+      var deltaHours = 0
+      var oldDur = Number((oldMeta && oldMeta.duration_minutes) || 0)
+      var newDur = Number((meta && meta.duration_minutes) || 0)
+      var oldSec = Number((oldMeta && oldMeta.operator_worked_seconds) || 0)
+      var newSec = Number((meta && meta.operator_worked_seconds) || 0)
+      if (oldDur || newDur) deltaHours = Math.abs(newDur - oldDur) / 60
+      else if (oldSec || newSec) deltaHours = Math.abs(newSec - oldSec) / 3600
+
+      if (isDeletion) myMetrics.current.deleted_hours += deltaHours
+      else myMetrics.current.corrected_hours += deltaHours
+    }
+  } catch (err) {
+    $app
+      .logger()
+      .error('period-closing/my-portal-report audit', 'error', String(err && err.message))
+  }
+
+  // Período anterior (comparativo)
+  try {
+    var pTkts = $app.findRecordsByFilter(
+      'tickets',
+      'operator_worked_seconds > 0 && updated >= "' +
+        prevStart +
+        '" && updated < "' +
+        cutoffIso +
+        '" && operator_cycle_user = "' +
+        operatorId +
+        '"',
+      '',
+      0,
+      0,
+    )
+    var pSum = 0
+    for (var qI = 0; qI < pTkts.length; qI++) {
+      pSum += pTkts[qI].getInt('operator_worked_seconds') || 0
+    }
+    var pTkts2 = $app.findRecordsByFilter(
+      'tickets',
+      'operator_worked_seconds > 0 && updated >= "' +
+        prevStart +
+        '" && updated < "' +
+        cutoffIso +
+        '" && assigned_to = "' +
+        operatorId +
+        '" && (operator_cycle_user = "" || operator_cycle_user = null)',
+      '',
+      0,
+      0,
+    )
+    for (var qJ = 0; qJ < pTkts2.length; qJ++) {
+      pSum += pTkts2[qJ].getInt('operator_worked_seconds') || 0
+    }
+    myMetrics.previous.worked_hours = pSum / 3600
+
+    var pInters = $app.findRecordsByFilter(
+      'ticket_interactions',
+      'duration_minutes > 0 && created >= "' +
+        prevStart +
+        '" && created < "' +
+        cutoffIso +
+        '" && author = "' +
+        operatorId +
+        '"',
+      '',
+      0,
+      0,
+    )
+    var pLog = 0
+    for (var rI = 0; rI < pInters.length; rI++) {
+      pLog += pInters[rI].getFloat('duration_minutes') || 0
+    }
+    myMetrics.previous.log_hours = pLog / 60
+
+    var pLogs = $app.findRecordsByFilter(
+      'project_work_logs',
+      'logged_at >= "' +
+        prevStart +
+        '" && logged_at < "' +
+        cutoffIso +
+        '" && user = "' +
+        operatorId +
+        '"',
+      '',
+      0,
+      0,
+    )
+    var pProjSet = {}
+    var pProjSum = 0
+    for (var sI = 0; sI < pLogs.length; sI++) {
+      pProjSum += pLogs[sI].getFloat('duration_seconds') || 0
+      pProjSet[pLogs[sI].getString('project')] = true
+    }
+    var pCnt = 0
+    for (var sK in pProjSet) {
+      if (pProjSet.hasOwnProperty(sK)) pCnt++
+    }
+    myMetrics.previous.project_hours = pProjSum / 3600
+    myMetrics.previous.project_count = pCnt
+  } catch (err) {
+    $app
+      .logger()
+      .error('period-closing/my-portal-report previous', 'error', String(err && err.message))
+  }
+
+  return e.json(200, {
+    report: {
+      operator: operatorId,
+      operator_name: operatorName,
+      cutoff_date: cutoff,
+      accepted_at: rec.getString('accepted_at'),
+      period_ym: rec.getString('period_ym'),
+      metrics: myMetrics.current,
+      previous: myMetrics.previous,
+    },
+  })
+})
 
 // ---------- Bloqueio REAL: onRecordCreate em ticket_interactions ----------
 onRecordCreate((e) => {

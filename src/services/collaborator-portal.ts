@@ -51,7 +51,8 @@ interface MeResponse {
   pending_survey: CollaboratorPendingSurvey | null
 }
 
-function readToken(): string | null {
+export function readCollaboratorToken(): string | null {
+  // Impersonação de admin usa o MESMO token do portal — nada extra aqui.
   try {
     return localStorage.getItem(STORAGE_KEY)
   } catch {

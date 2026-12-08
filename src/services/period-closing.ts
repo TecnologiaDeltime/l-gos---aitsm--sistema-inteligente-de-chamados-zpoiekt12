@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { readCollaboratorToken } from '@/services/collaborator-portal'
 
 // ============================================================================
 // Fechamento de Período — serviço frontend
@@ -93,9 +94,30 @@ export interface CollaboratorClosingReport {
   operator_name: string
   cutoff_date: string
   accepted_at: string
+  accepted_by_name?: string
+  period_ym: string
   metrics: OperatorCurrentMetrics
   previous: OperatorCurrentMetrics
 }
 
-export const getMyClosingReport = () =>
-  pb.send<CollaboratorClosingReport | null>('/backend/v1/period-closing/my-report')
+// Backend devolve { report: CollaboratorClosingReport | null } — desembrulhar .report.
+export const getMyClosingReport = async (): Promise<CollaboratorClosingReport | null> => {
+  const res = await pb.send<{ report: CollaboratorClosingReport | null }>(
+    '/backend/v1/period-closing/my-report',
+  )
+  return res?.report ?? null
+}
+
+// Sessão do Portal Colaborador: rota dedicada no padrão A2 que valida o token
+// do portal do colaborador — não $apis.requireAuth (usuário PocketBase, que o
+// portal não tem). O backend resolve o operador DELE a partir do token.
+export const getMyPortalClosingReport = (): Promise<CollaboratorClosingReport | null> => {
+  const token = readCollaboratorToken()
+  if (!token) return Promise.resolve(null)
+  return pb
+    .send<{ report: CollaboratorClosingReport | null }>(
+      `/backend/v1/collaborator/period-closing-report?token=${encodeURIComponent(token)}`,
+    )
+    .then((res) => res?.report ?? null)
+    .catch(() => null)
+}
