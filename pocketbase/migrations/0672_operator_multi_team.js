@@ -1,40 +1,120 @@
+// Migração 0672: operador em múltiplas equipes
+// 1. Cria a coleção operator_team_links (vínculo operador ↔ equipe/fila,
+//    is_primary para a equipe principal, active por padrão, autodate).
+// 2. Backfill: para cada usuário com users.team preenchido (NOME da equipe),
+//    cria um link is_primary=true resolvendo o nome → id em queues.
+// 3. Registra o item 'admin_operator_teams' no catálogo de permissões
+//    (módulo admin), habilitado por padrão para o perfil Administrador.
+// users.team continua existindo como "equipe principal" (nome) para não quebrar
+// os leitores existentes; a sincronização com a primeira equipe é feita na rota
+// custom de vínculos (operator_team_links.js hook).
+//
+// Padrões PocketBase: campos como objetos planos { name, type } dentro de
+// new Collection({ fields: [...] }) — SEM JsonField (construtor inexistente).
 migrate(
   (app) => {
-    // Migração 0672 — Operador em múltiplas equipes
-    // 1. Novo campo JSON `teams` na coleção users (lista de nomes de equipes/filas).
-    // 2. Backfill idempotente: cada operador existente com `team` preenchido recebe
-    //    teams = [team], preservando o vínculo atual (nada se perde).
-    // 3. Regra PERMANENTE: item de permissão 'admin_operator_teams' (módulo admin)
-    //    no catálogo, concedido por padrão apenas ao perfil Administrador.
     var usersCol = app.findCollectionByNameOrId('users')
+    var queuesCol = app.findCollectionByNameOrId('queues')
 
-    if (!usersCol.fields.getByName('teams')) {
-      usersCol.fields.add(new JsonField({ name: 'teams', maxSize: 2000000 }))
-      app.save(usersCol)
+    var alreadyExists = false
+    try {
+      alreadyExists = !!app.findCollectionByNameOrId('operator_team_links')
+    } catch (_) {
+      alreadyExists = false
     }
-    console.log('[0672] campo users.teams pronto')
+    if (!alreadyExists) {
+      var collection = new Collection({
+        name: 'operator_team_links',
+        type: 'base',
+        listRule: "@request.auth.id != ''",
+        viewRule: "@request.auth.id != ''",
+        // A escrita dos vínculos acontece pela rota custom /backend/v1/operators/{id}/teams
+        // (hook operator_team_links.js), que valida a permissão em JS e grava via
+        // $app.save() — rotas server-side não passam por estas regras de API.
+        createRule: null,
+        updateRule: null,
+        deleteRule: null,
+        fields: [
+          {
+            name: 'operator',
+            type: 'relation',
+            required: true,
+            collectionId: usersCol.id,
+            minSelect: 1,
+            maxSelect: 1,
+          },
+          {
+            name: 'team',
+            type: 'relation',
+            required: true,
+            collectionId: queuesCol.id,
+            minSelect: 1,
+            maxSelect: 1,
+          },
+          { name: 'is_primary', type: 'bool', required: false },
+          { name: 'active', type: 'bool', required: false },
+          { name: 'created', type: 'autodate', onCreate: true, onUpdate: false },
+          { name: 'updated', type: 'autodate', onCreate: true, onUpdate: true },
+        ],
+        indexes: [
+          'CREATE UNIQUE INDEX idx_operator_team_links_pair ON operator_team_links (operator, team)',
+        ],
+      })
+      app.save(collection)
+    }
+    console.log('[0672] coleção operator_team_links pronta')
 
-    // Backfill preservando vínculos existentes (equipe única -> primeira da lista)
-    var withTeam = app.findRecordsByFilter('users', 'team != ""', '', 0, 0)
-    var migrated = 0
-    for (var i = 0; i < withTeam.length; i++) {
-      var u = withTeam[i]
-      var teamName = u.getString('team')
-      if (!teamName) continue
-      var current = []
-      try {
-        current = JSON.parse(String(u.get('teams') || '[]')) || []
-      } catch (_) {
-        current = []
+    // ---- Backfill: users.team (nome) → link is_primary ----
+    try {
+      var withTeam = app.findRecordsByFilter('users', "team != '' && team != null", '', 0, 0)
+      var linkCol = app.findCollectionByNameOrId('operator_team_links')
+      var createdCount = 0
+      for (var i = 0; i < withTeam.length; i++) {
+        var u = withTeam[i]
+        var teamName = (u.getString('team') || '').trim()
+        if (!teamName) continue
+
+        var teamRec = null
+        try {
+          var found = app.findRecordsByFilter(
+            'queues',
+            'name = "' + teamName.replace(/"/g, '\\"') + '"',
+            '',
+            1,
+            0,
+          )
+          if (found && found.length > 0) teamRec = found[0]
+        } catch (_) {}
+
+        if (!teamRec) continue // equipe sem fila correspondente: nada a vincular
+
+        var dupe = []
+        try {
+          dupe = app.findRecordsByFilter(
+            'operator_team_links',
+            'operator = "' + u.id + '" && team = "' + teamRec.id + '"',
+            '',
+            1,
+            0,
+          )
+        } catch (_) {}
+
+        if (dupe.length === 0) {
+          var link = new Record(linkCol)
+          link.set('operator', u.id)
+          link.set('team', teamRec.id)
+          link.set('is_primary', true)
+          link.set('active', true)
+          app.save(link)
+          createdCount++
+        }
       }
-      if (current.length > 0) continue // já tem multi-vínculo: não mexe
-      u.set('teams', JSON.stringify([teamName]))
-      app.save(u)
-      migrated++
+      console.log('[0672] backfill de vínculos criado: ' + createdCount)
+    } catch (bfErr) {
+      console.log('[0672] backfill falhou (não bloqueia): ' + bfErr.message)
     }
-    console.log('[0672] backfill teams concluído: ' + migrated + ' operadores')
 
-    // Permissão no catálogo (padrão 0173): só Administrador nasce com acesso
+    // ---- Permissão no catálogo (padrão 0173): Administrador configura ----
     if (app.hasTable('profile_permissions') && app.hasTable('profiles')) {
       var profiles = app.findRecordsByFilter('profiles', 'id != ""', '', 0, 0)
       var permCol = app.findCollectionByNameOrId('profile_permissions')
@@ -78,12 +158,8 @@ migrate(
   },
   (app) => {
     try {
-      var usersCol = app.findCollectionByNameOrId('users')
-      var field = usersCol.fields.getByName('teams')
-      if (field) {
-        usersCol.fields.remove(field)
-        app.save(usersCol)
-      }
+      var col = app.findCollectionByNameOrId('operator_team_links')
+      if (col) app.delete(col)
     } catch (_) {}
 
     if (app.hasTable('profile_permissions')) {
