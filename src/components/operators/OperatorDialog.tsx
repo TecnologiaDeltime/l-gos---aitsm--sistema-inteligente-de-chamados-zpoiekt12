@@ -19,7 +19,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { UserCheck, Loader2, AlertCircle, Shield, Phone, Mail, Building } from 'lucide-react'
+import {
+  UserCheck,
+  Loader2,
+  AlertCircle,
+  Shield,
+  Phone,
+  Mail,
+  Building,
+  Check,
+  Lock,
+} from 'lucide-react'
 import {
   OperatorItem,
   CreateOperatorData,
@@ -30,7 +40,9 @@ import { ProfileRecord } from '@/types/profiles'
 import { Badge } from '@/components/ui/badge'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { usePermissions } from '@/hooks/use-permissions'
+import { canAccessItem } from '@/hooks/use-permissions'
 import { getSupervisorTeamLinksBySupervisor } from '@/services/supervisor-team-links'
+import { getOperatorTeamLinksByOperator } from '@/services/operator-team-links'
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 
@@ -56,7 +68,9 @@ export function OperatorDialog({
   const [lastName, setLastName] = useState('')
   const [email, setEmail] = useState('')
   const [team, setTeam] = useState('')
+  const [teamsMulti, setTeamsMulti] = useState<string[]>([])
   const [customTeam, setCustomTeam] = useState('')
+  const [teamsLinksLoading, setTeamsLinksLoading] = useState(false)
   // Padrão do cadastro: 'Misto' (operadores que atendem interno e externo).
   // Edição: o valor gravado no operador; legados sem valor caem em 'Misto'.
   const [type, setType] = useState<OperatorType>('Misto')
@@ -69,6 +83,28 @@ export function OperatorDialog({
   const [error, setError] = useState<string | null>(null)
   const [supervisedTeams, setSupervisedTeams] = useState<string[]>([])
   const [emailError, setEmailError] = useState<string | null>(null)
+
+  const toggleTeamMulti = (name: string) => {
+    setTeamsMulti((prev) =>
+      prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name],
+    )
+  }
+
+  // Regra permanente: sem a permissão específica de equipes de operadores,
+  // a lista multi-equipe fica somente leitura (vínculos só visualização).
+  const canEditOperatorTeams = permissions.canAccessItem('admin', 'admin_operator_teams', 'edit')
+
+  // Operador gravado pela última chamada onSave (o id só existe após a criação)
+  const lastSavedOperatorId = useRef<string | null>(null)
+  useEffect(() => {
+    if (!open) {
+      lastSavedOperatorId.current = null
+      return
+    }
+    if (operator) {
+      lastSavedOperatorId.current = operator.id
+    }
+  }, [open, operator])
 
   const isEditing = !!operator
 
@@ -125,6 +161,26 @@ export function OperatorDialog({
       setActive(true)
       setPosition('Analista de Suporte')
     }
+
+    // Carrega os vínculos multi-equipe do operador (edição).
+    // Na criação, começa com a equipe principal já marcada.
+    if (isEditing && operator) {
+      setTeamsLinksLoading(true)
+      getOperatorTeamLinksByOperator(operator.id)
+        .then((links) => {
+          const names = links
+            .filter((l) => l.active !== false)
+            .map((l) => l.expand?.team?.name)
+            .filter((n): n is string => !!n)
+          const merged = Array.from(new Set([...names, ...(operator.team ? [operator.team] : [])]))
+          setTeamsMulti(merged)
+        })
+        .catch(() => setTeamsMulti(operator.team ? [operator.team] : []))
+        .finally(() => setTeamsLinksLoading(false))
+    } else {
+      setTeamsMulti(team ? [team] : teams[0] ? [teams[0]] : [])
+    }
+
     setEmailError(null)
     setError(null)
   }, [open, operator, profiles, teams])
@@ -257,6 +313,15 @@ export function OperatorDialog({
       // Sem senha no payload: o backend gera a senha aleatória e envia o
       // e-mail de primeiro acesso com login, senha e link do portal.
       await onSave(payload)
+
+      // Sincroniza os vínculos multi-equipe APÓS gravar o operador
+      // (na criação o id só existe depois do onSave).
+      if (canEditOperatorTeams) {
+        const savedId = isEditing && operator ? operator.id : (lastSavedOperatorId.current ?? '')
+        if (savedId) {
+          await syncOperatorTeams(savedId, teamsMulti)
+        }
+      }
       onOpenChange(false)
     } catch (err: any) {
       setError(getErrorMessage(err))
@@ -432,11 +497,11 @@ export function OperatorDialog({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="team" className="text-xs font-semibold">
-                    Equipe de Atuação
+                    Equipe Principal
                   </Label>
                   <Select value={team} onValueChange={setTeam} disabled={saving}>
                     <SelectTrigger id="team">
-                      <SelectValue placeholder="Selecione a equipe..." />
+                      <SelectValue placeholder="Selecione a equipe principal..." />
                     </SelectTrigger>
                     <SelectContent>
                       {teams.map((t) => (
@@ -478,6 +543,69 @@ export function OperatorDialog({
                     </SelectContent>
                   </Select>
                 </div>
+              </div>
+
+              {/* Multi-equipe: vínculos operador ↔ equipes (muitos-para-muitos) */}
+              <div className="space-y-1.5 pt-1">
+                <Label className="text-xs font-semibold">Equipes do Operador</Label>
+                <p className="text-[11px] text-muted-foreground">
+                  O operador atende chamados de todas as equipes marcadas. A Equipe Principal
+                  permanece como fallback para integrações existentes.
+                </p>
+                {teamsLinksLoading ? (
+                  <div className="text-xs text-muted-foreground py-1">Carregando equipes…</div>
+                ) : (
+                  <div
+                    className={
+                      'flex flex-wrap gap-1.5 rounded-lg border border-border p-2.5' +
+                      (canEditOperatorTeams ? '' : ' opacity-70')
+                    }
+                    role="group"
+                    aria-label="Equipes do operador"
+                  >
+                    {teams.map((t) => {
+                      const checked = teamsMulti.includes(t)
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          role="checkbox"
+                          aria-checked={checked}
+                          disabled={saving || !canEditOperatorTeams}
+                          onClick={() => toggleTeamMulti(t)}
+                          className={
+                            'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ' +
+                            (checked
+                              ? 'border-primary bg-primary text-primary-foreground'
+                              : 'bg-background text-foreground border-border hover:bg-accent')
+                          }
+                        >
+                          <Check className={'h-3 w-3' + (checked ? '' : ' invisible')} />
+                          {t}
+                        </button>
+                      )
+                    })}
+                    {teamsMulti
+                      .filter((n) => !teams.includes(n))
+                      .map((t) => (
+                        <span
+                          key={t}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-border px-3 py-1 text-xs text-muted-foreground"
+                          title="Equipe sem fila correspondente (fora do padrão)"
+                        >
+                          <Check className="h-3 w-3" />
+                          {t}
+                        </span>
+                      ))}
+                  </div>
+                )}
+                {!canEditOperatorTeams && (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-400 flex items-center gap-1">
+                    <Lock className="h-3 w-3" />
+                    Sem permissão para editar as equipes deste operador (requer &quot;Equipes dos
+                    Operadores&quot;).
+                  </p>
+                )}
               </div>
             </div>
 

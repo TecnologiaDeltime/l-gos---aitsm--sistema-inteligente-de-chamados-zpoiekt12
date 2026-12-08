@@ -7,6 +7,7 @@ export interface OperatorItem extends UserRecord {
   first_name?: string
   last_name?: string
   team?: string
+  teams?: string[]
   type?: OperatorType
   extension?: string
   mobile?: string

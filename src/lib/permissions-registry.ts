@@ -1007,6 +1007,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
           'Gerenciar quais supervisores (gestores) acompanham quais equipes: vínculo supervisor ↔ fila usado nas notificações de alocação de operadores',
         path: '/queues',
       },
+      {
+        key: 'admin_operator_teams',
+        label: 'Equipes dos Operadores',
+        description:
+          'Vincular um operador a múltiplas equipes (filas): chamados de todas as equipes vinculadas aparecem na fila/captura e podem ser atribuídos a ele',
+        path: '/operators',
+      },
     ],
   },
   {
