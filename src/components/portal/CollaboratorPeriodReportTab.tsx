@@ -22,6 +22,7 @@ import {
   fmtVariation,
   hasPreviousPeriod,
 } from '@/lib/period-closing-pdf'
+import type { IndividualPeriodReportPdfInput } from '@/lib/period-closing-pdf'
 
 const fmtDelta = (
   d: number,
@@ -99,7 +100,7 @@ export default function CollaboratorPeriodReportTab({
           ticketsAttendedDelta: report.metrics.tickets_attended - report.previous.tickets_attended,
           previous: report.previous,
           hasPrevious: hasPrev,
-        },
+        } satisfies IndividualPeriodReportPdfInput['comparison'],
         quality: {
           correctedHours: report.metrics.corrected_hours,
           deletedHours: report.metrics.deleted_hours,

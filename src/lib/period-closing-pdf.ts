@@ -36,13 +36,7 @@ export interface IndividualPeriodReportPdfInput {
     projectHoursDelta: number
     projectCountDelta: number
     ticketsAttendedDelta: number
-    previous?: {
-      workedHours: number
-      ticketLogHours: number
-      projectHours: number
-      projectCount: number
-      ticketsAttended: number
-    } | null
+    previous?: PrevShape | null
     hasPrevious?: boolean
   }
   quality: {
@@ -93,10 +87,12 @@ export type PrevShape = {
   projectCount?: number
   tickets_attended?: number
   ticketsAttended?: number
-  [key: string]: number | undefined
 }
 
-const pick = (o: PrevShape, snake: string, camel: string): number => o[snake] ?? o[camel] ?? 0
+const pick = (o: object, snake: string, camel: string): number =>
+  (o as Record<string, number | undefined>)[snake] ??
+  (o as Record<string, number | undefined>)[camel] ??
+  0
 
 /**
  * Indica se o período anterior tem algum dado utilizável para comparação
