@@ -950,6 +950,27 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
           'Comparativo por cliente de horas contratadas (contratos) × utilizadas (chamados) nos últimos 12 meses, com saldo mensal e destaque de saldo negativo',
         path: '/reports/comparativo-horas',
       },
+      {
+        key: 'period_closing_manage',
+        label: 'Fechamento de Período — Disparar & Gerenciar',
+        description:
+          'Dispara o fechamento de um período (data de corte), consulta o relatório consolidado por operador e reabre períodos ainda não aceitos pela qualidade',
+        path: '/reports/fechamento-periodo',
+      },
+      {
+        key: 'period_closing_approve',
+        label: 'Fechamento de Período — Aceite da Qualidade',
+        description:
+          'Analisa e dá (ou retira) o aceite por operador no fechamento de período; após o aceite do período, o relatório final é publicado no Portal Colaborador',
+        path: '/reports/fechamento-periodo',
+      },
+      {
+        key: 'period_closing_report',
+        label: 'Fechamento de Período — Consultar Relatório',
+        description:
+          'Consulta o relatório consolidado do fechamento de período por operador (horas trabalhadas, horas de log, horas em projetos, comparativo com o período anterior e correções da qualidade)',
+        path: '/reports/fechamento-periodo',
+      },
     ],
   },
 
