@@ -58,6 +58,7 @@ import { WorkedHoursEditDialog } from '@/components/tickets/WorkedHoursEditDialo
 import { TicketSheetTabs, type HistoryRecord } from '@/components/tickets/TicketSheetTabs'
 import { TicketSheetRightColumn } from '@/components/tickets/TicketSheetRightColumn'
 import { TicketSheetHeader } from '@/components/tickets/TicketSheetHeader'
+import { PendingCaptureAlert } from '@/components/tickets/PendingCaptureAlert'
 import { DeleteTicketDialog } from '@/components/tickets/DeleteTicketDialog'
 import { parseHHMMToMinutes, formatSeconds } from '@/lib/duration'
 import { getErrorMessage, getServerValidationMessage } from '@/lib/pocketbase/errors'
@@ -212,6 +213,12 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
   const cyclePaused = !!openCyclePause
 
   const isClosed = ticket ? CLOSED_STATUSES.includes(ticket.status) : false
+
+  // ALERTA DE CAPTURA PENDENTE (v0.0.687): chamado aberto sem captura
+  // (`captured_by` vazio) exibe a faixa âmbar no topo da ficha. O gate usa
+  // `captured_by` (não assigned_to — delegação preenche sem capturar) e some
+  // sozinho após a captura, quando refreshTicket traz o campo preenchido.
+  const pendingCapture = !!ticket && !ticket.captured_by && !isClosed
 
   // ---- CRONÔMETRO DO CICLO (Tempo do Ciclo) ----
   // Enquanto o ciclo está EM ANDAMENTO (não pausado, operator_cycle_start
@@ -410,6 +417,15 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
         }
         canDelete={canDeleteTicket}
         onDelete={() => setShowDelete(true)}
+      />
+
+      {/* Alerta de captura pendente — some imediatamente após capturar, pois
+          refreshTicket recarrega o chamado e captured_by passa a existir */}
+      <PendingCaptureAlert
+        pending={pendingCapture}
+        canCapture={canCapture}
+        loading={actionLoading}
+        onCapture={handleCapture}
       />
 
       <div className="grid gap-5 items-start lg:grid-cols-3">
