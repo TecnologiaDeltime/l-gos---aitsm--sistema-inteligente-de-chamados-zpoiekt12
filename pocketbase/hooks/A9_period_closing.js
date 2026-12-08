@@ -179,6 +179,216 @@ routerAdd(
       $app.logger().error('period-closing/start save', 'error', String(err && err.message))
       return e.json(500, { error: 'Erro ao criar o fechamento: ' + (err && err.message) })
     }
+
+    // ---- E-mail: fechamento DISPARADO — responsáveis (Qualidade, Gestão &
+    // Supervisão, Administrador), autor do disparo excluído ----------------
+    try {
+      var mailBaseUrl = 'https://logos-itsm.deltime.com.br'
+      var mgmtUrl = mailBaseUrl + '/reports/fechamento-periodo'
+      var alertKey = 'period_closing_started'
+      var actorId = auth.id
+      var actorEmail = String(auth.getString('email') || '')
+        .trim()
+        .toLowerCase()
+
+      function pcEsc(v) {
+        return String(v == null ? '' : v)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+      }
+
+      var recipients = []
+      var seenEmails = {}
+      function pcAddRecipient(recUser) {
+        if (!recUser) return
+        try {
+          if (!recUser.getBool('active')) return
+        } catch (_) {
+          return
+        }
+        if (recUser.id === actorId) return
+        var em = String(recUser.getString('email') || '')
+          .trim()
+          .toLowerCase()
+        if (!em || em.indexOf('@') < 1 || em === actorEmail) return
+        if (seenEmails[em]) return
+        seenEmails[em] = true
+        recipients.push({ email: em, name: String(recUser.getString('name') || 'Usuário') })
+      }
+
+      // (1) poder inerente: admin e gestor (mesmos destinatários dos alertas)
+      try {
+        var coreUsers = $app.findRecordsByFilter(
+          'users',
+          'active = true && (role = "admin" || role = "gestor")',
+          '',
+          0,
+          0,
+        )
+        for (var cu = 0; cu < coreUsers.length; cu++) pcAddRecipient(coreUsers[cu])
+      } catch (errCore) {
+        console.error(
+          '[PERIOD_CLOSING_MAIL] falha ao resolver admin/gestor: ' +
+            String(errCore && errCore.message),
+        )
+      }
+
+      // (2) perfis Qualidade e Gestão & Supervisão
+      try {
+        var profRows = $app.findRecordsByFilter(
+          'profiles',
+          'name = "Qualidade" || name = "Gestão & Supervisão"',
+          '',
+          0,
+          0,
+        )
+        var profFilter = ''
+        for (var pr = 0; pr < profRows.length; pr++) {
+          var pid = String(profRows[pr].id).replace(/"/g, '\\"')
+          profFilter = profFilter + (profFilter ? ' || ' : '') + 'profile_id = "' + pid + '"'
+        }
+        if (profFilter) {
+          var profUsers = $app.findRecordsByFilter(
+            'users',
+            'active = true && (' + profFilter + ')',
+            '',
+            0,
+            0,
+          )
+          for (var pu = 0; pu < profUsers.length; pu++) pcAddRecipient(profUsers[pu])
+        }
+      } catch (errProf) {
+        console.error(
+          '[PERIOD_CLOSING_MAIL] falha ao resolver perfis: ' + String(errProf && errProf.message),
+        )
+      }
+
+      console.log(
+        '[PERIOD_CLOSING_MAIL] disparo corte=' +
+          cutoff +
+          ' | destinatários elegíveis=' +
+          recipients.length,
+      )
+
+      function pcAlreadySent(refId, recipient) {
+        try {
+          var dup = $app.findFirstRecordByFilter(
+            'email_sent_logs',
+            'alert_key = "' +
+              alertKey +
+              '" && reference_id = "' +
+              String(refId).replace(/"/g, '\\"') +
+              '" && recipient = "' +
+              String(recipient).replace(/"/g, '\\"') +
+              '"',
+          )
+          return !!dup
+        } catch (_) {
+          return false
+        }
+      }
+
+      function pcLogSent(refId, recipient, subject) {
+        try {
+          var logCol = $app.findCollectionByNameOrId('email_sent_logs')
+          var log = new Record(logCol)
+          log.set('alert_key', alertKey)
+          log.set('reference_id', String(refId))
+          log.set('recipient', String(recipient).trim().toLowerCase())
+          log.set('sent_at', new Date().toISOString().replace('T', ' '))
+          log.set('subject', subject || '')
+          log.set('meta', JSON.stringify({ transport: 'skip_cloud' }))
+          $app.save(log)
+        } catch (errLog) {
+          console.warn(
+            '[PERIOD_CLOSING_MAIL] falha ao salvar email_sent_logs: ' +
+              String(errLog && errLog.message),
+          )
+        }
+      }
+
+      var senderAddress = 'noreply@mail.goskip.dev'
+      var senderName = 'Lógos AITSM'
+      try {
+        var stCfg = $app.settings
+        if (typeof stCfg === 'function') stCfg = stCfg()
+        if (stCfg && stCfg.meta && stCfg.meta.senderAddress)
+          senderAddress = stCfg.meta.senderAddress
+        if (stCfg && stCfg.meta && stCfg.meta.senderName) senderName = stCfg.meta.senderName
+      } catch (_) {}
+
+      var subject = 'Lógos AITSM — Fechamento de Período disparado (corte ' + cutoff + ')'
+      var htmlContent =
+        '<!DOCTYPE html><html><head><meta charset="UTF-8"></head>' +
+        '<body style="margin:0;padding:24px;font-family:Arial,sans-serif;background-color:#f1f5f9;color:#0f172a;">' +
+        '<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:10px;overflow:hidden;">' +
+        '<tr><td style="padding:28px 36px;background-color:#17181C;border-bottom:4px solid #D97706;"><span style="font-size:22px;font-weight:900;color:#FCD34D;letter-spacing:0.5px;text-transform:uppercase;">Lógos AITSM</span>' +
+        '<p style="margin:6px 0 0 0;font-size:13px;color:#e2e8f0;">Fechamento de Período</p></td></tr>' +
+        '<tr><td style="padding:36px;line-height:1.7;font-size:15px;color:#1e293b;">' +
+        '<p style="margin:0 0 14px 0;">Olá,</p>' +
+        '<p style="margin:0 0 14px 0;">O <strong>fechamento de período</strong> com data de corte <strong>' +
+        pcEsc(cutoff) +
+        '</strong> foi disparado por <strong>' +
+        pcEsc(auth.getString('name') || 'um responsável') +
+        '</strong>.</p>' +
+        '<div style="margin:0 0 14px 0;padding:14px 18px;background-color:#fffbeb;border-left:3px solid #D97706;border-radius:6px;">' +
+        '<p style="margin:0;font-size:14px;">A partir de agora, <strong>lançamentos em data anterior ao corte estão bloqueados</strong> (horas de chamado, horas trabalhadas e horas em projeto).</p></div>' +
+        '<p style="margin:0;">Acesse a página de gestão para acompanhar os aceites por operador.</p>' +
+        '</td></tr>' +
+        '<tr><td style="padding:0 36px 32px 36px;"><a href="' +
+        mgmtUrl +
+        '" target="_blank" style="font-size:15px;font-family:Arial,sans-serif;color:#ffffff;text-decoration:none;padding:12px 26px;border-radius:6px;display:inline-block;font-weight:600;background-color:#D97706;">Abrir gestão do fechamento</a></td></tr>' +
+        '<tr><td style="padding:22px 36px;background-color:#f1f5f9;font-size:12px;color:#64748b;text-align:center;">Lógos AITSM • Central de Serviços Inteligente</td></tr>' +
+        '</table></body></html>'
+      var textContent =
+        'Fechamento de Período disparado (corte ' +
+        cutoff +
+        ')\n\n' +
+        'Disparado por: ' +
+        (auth.getString('name') || '') +
+        '\n' +
+        'Lançamentos em data anterior ao corte estão bloqueados.\n' +
+        'Gestão do fechamento: ' +
+        mgmtUrl +
+        '\n\n' +
+        '— Lógos AITSM (e-mail automático, não responda)'
+
+      for (var mi = 0; mi < recipients.length; mi++) {
+        var dest = recipients[mi]
+        if (pcAlreadySent(rec.id, dest.email)) {
+          console.log('[PERIOD_CLOSING_MAIL] já enviado antes — pulado: ' + dest.email)
+          continue
+        }
+        try {
+          var msg = new MailerMessage({
+            from: { address: senderAddress, name: senderName },
+            to: [{ address: dest.email }],
+            subject: subject,
+            html: htmlContent,
+            text: textContent,
+          })
+          $app.newMailClient().send(msg)
+          pcLogSent(rec.id, dest.email, subject)
+          console.log(
+            '[PERIOD_CLOSING_MAIL] e-mail de disparo enviado | destinatário=' + dest.email,
+          )
+        } catch (errSend) {
+          console.error(
+            '[PERIOD_CLOSING_MAIL] FALHA no envio | destinatário=' +
+              dest.email +
+              ' | motivo: ' +
+              String(errSend && errSend.message),
+          )
+        }
+      }
+    } catch (errMail) {
+      console.error(
+        '[PERIOD_CLOSING_MAIL] falha inesperada no e-mail de disparo: ' +
+          String(errMail && errMail.message),
+      )
+    }
     return e.json(200, {
       success: true,
       closing: {
@@ -716,6 +926,217 @@ routerAdd(
     } catch (err) {
       return e.json(500, { error: 'Erro ao reabrir o fechamento: ' + (err && err.message) })
     }
+
+    // ---- E-mail: fechamento REABERTO — mesmos responsáveis do disparo -----
+    try {
+      var mailBaseUrl2 = 'https://logos-itsm.deltime.com.br'
+      var mgmtUrl2 = mailBaseUrl2 + '/reports/fechamento-periodo'
+      var alertKey2 = 'period_closing_reopened'
+      var actorId2 = auth.id
+      var actorEmail2 = String(auth.getString('email') || '')
+        .trim()
+        .toLowerCase()
+      var cutoff2 = rec.getString('cutoff_date')
+      var reopenedAt = String(rec.getString('reopened_at') || new Date().toISOString())
+
+      function pcEsc2(v) {
+        return String(v == null ? '' : v)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+      }
+
+      var recipients2 = []
+      var seenEmails2 = {}
+      function pcAddRecipient2(recUser) {
+        if (!recUser) return
+        try {
+          if (!recUser.getBool('active')) return
+        } catch (_) {
+          return
+        }
+        if (recUser.id === actorId2) return
+        var em = String(recUser.getString('email') || '')
+          .trim()
+          .toLowerCase()
+        if (!em || em.indexOf('@') < 1 || em === actorEmail2) return
+        if (seenEmails2[em]) return
+        seenEmails2[em] = true
+        recipients2.push({ email: em, name: String(recUser.getString('name') || 'Usuário') })
+      }
+
+      try {
+        var coreUsers2 = $app.findRecordsByFilter(
+          'users',
+          'active = true && (role = "admin" || role = "gestor")',
+          '',
+          0,
+          0,
+        )
+        for (var cu2 = 0; cu2 < coreUsers2.length; cu2++) pcAddRecipient2(coreUsers2[cu2])
+      } catch (errCore2) {
+        console.error(
+          '[PERIOD_CLOSING_MAIL] falha ao resolver admin/gestor (reabertura): ' +
+            String(errCore2 && errCore2.message),
+        )
+      }
+
+      try {
+        var profRows2 = $app.findRecordsByFilter(
+          'profiles',
+          'name = "Qualidade" || name = "Gestão & Supervisão"',
+          '',
+          0,
+          0,
+        )
+        var profFilter2 = ''
+        for (var pr2 = 0; pr2 < profRows2.length; pr2++) {
+          var pid2 = String(profRows2[pr2].id).replace(/"/g, '\\"')
+          profFilter2 = profFilter2 + (profFilter2 ? ' || ' : '') + 'profile_id = "' + pid2 + '"'
+        }
+        if (profFilter2) {
+          var profUsers2 = $app.findRecordsByFilter(
+            'users',
+            'active = true && (' + profFilter2 + ')',
+            '',
+            0,
+            0,
+          )
+          for (var pu2 = 0; pu2 < profUsers2.length; pu2++) pcAddRecipient2(profUsers2[pu2])
+        }
+      } catch (errProf2) {
+        console.error(
+          '[PERIOD_CLOSING_MAIL] falha ao resolver perfis (reabertura): ' +
+            String(errProf2 && errProf2.message),
+        )
+      }
+
+      console.log(
+        '[PERIOD_CLOSING_MAIL] reabertura corte=' +
+          cutoff2 +
+          ' | destinatários elegíveis=' +
+          recipients2.length,
+      )
+
+      function pcAlreadySent2(refId, recipient) {
+        try {
+          var dup2 = $app.findFirstRecordByFilter(
+            'email_sent_logs',
+            'alert_key = "' +
+              alertKey2 +
+              '" && reference_id = "' +
+              String(refId).replace(/"/g, '\\"') +
+              '" && recipient = "' +
+              String(recipient).replace(/"/g, '\\"') +
+              '"',
+          )
+          return !!dup2
+        } catch (_) {
+          return false
+        }
+      }
+
+      function pcLogSent2(refId, recipient, subject) {
+        try {
+          var logCol2 = $app.findCollectionByNameOrId('email_sent_logs')
+          var log2 = new Record(logCol2)
+          log2.set('alert_key', alertKey2)
+          log2.set('reference_id', String(refId))
+          log2.set('recipient', String(recipient).trim().toLowerCase())
+          log2.set('sent_at', new Date().toISOString().replace('T', ' '))
+          log2.set('subject', subject || '')
+          log2.set('meta', JSON.stringify({ transport: 'skip_cloud' }))
+          $app.save(log2)
+        } catch (errLog2) {
+          console.warn(
+            '[PERIOD_CLOSING_MAIL] falha ao salvar email_sent_logs (reabertura): ' +
+              String(errLog2 && errLog2.message),
+          )
+        }
+      }
+
+      var senderAddress2 = 'noreply@mail.goskip.dev'
+      var senderName2 = 'Lógos AITSM'
+      try {
+        var stCfg2 = $app.settings
+        if (typeof stCfg2 === 'function') stCfg2 = stCfg2()
+        if (stCfg2 && stCfg2.meta && stCfg2.meta.senderAddress)
+          senderAddress2 = stCfg2.meta.senderAddress
+        if (stCfg2 && stCfg2.meta && stCfg2.meta.senderName) senderName2 = stCfg2.meta.senderName
+      } catch (_) {}
+
+      var subject2 = 'Lógos AITSM — Fechamento de Período REABERTO (corte ' + cutoff2 + ')'
+      var htmlContent2 =
+        '<!DOCTYPE html><html><head><meta charset="UTF-8"></head>' +
+        '<body style="margin:0;padding:24px;font-family:Arial,sans-serif;background-color:#f1f5f9;color:#0f172a;">' +
+        '<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:10px;overflow:hidden;">' +
+        '<tr><td style="padding:28px 36px;background-color:#17181C;border-bottom:4px solid #D97706;"><span style="font-size:22px;font-weight:900;color:#FCD34D;letter-spacing:0.5px;text-transform:uppercase;">Lógos AITSM</span>' +
+        '<p style="margin:6px 0 0 0;font-size:13px;color:#e2e8f0;">Fechamento de Período</p></td></tr>' +
+        '<tr><td style="padding:36px;line-height:1.7;font-size:15px;color:#1e293b;">' +
+        '<p style="margin:0 0 14px 0;">Olá,</p>' +
+        '<p style="margin:0 0 14px 0;">O <strong>fechamento de período</strong> com data de corte <strong>' +
+        pcEsc2(cutoff2) +
+        '</strong> foi <strong>REABERTO</strong> por <strong>' +
+        pcEsc2(auth.getString('name') || 'um responsável') +
+        '</strong>.</p>' +
+        '<div style="margin:0 0 14px 0;padding:14px 18px;background-color:#fffbeb;border-left:3px solid #D97706;border-radius:6px;">' +
+        '<p style="margin:0;font-size:14px;">Os lançamentos em datas do período voltam a ser permitidos. Novo disparo e novo aceite da qualidade serão necessários para concluir o fechamento.</p></div>' +
+        '<p style="margin:0;">Acesse a página de gestão para acompanhar o fechamento.</p>' +
+        '</td></tr>' +
+        '<tr><td style="padding:0 36px 32px 36px;"><a href="' +
+        mgmtUrl2 +
+        '" target="_blank" style="font-size:15px;font-family:Arial,sans-serif;color:#ffffff;text-decoration:none;padding:12px 26px;border-radius:6px;display:inline-block;font-weight:600;background-color:#D97706;">Abrir gestão do fechamento</a></td></tr>' +
+        '<tr><td style="padding:22px 36px;background-color:#f1f5f9;font-size:12px;color:#64748b;text-align:center;">Lógos AITSM • Central de Serviços Inteligente</td></tr>' +
+        '</table></body></html>'
+      var textContent2 =
+        'Fechamento de Período REABERTO (corte ' +
+        cutoff2 +
+        ')\n\n' +
+        'Reaberto por: ' +
+        (auth.getString('name') || '') +
+        '\n' +
+        'Lançamentos do período voltam a ser permitidos.\n' +
+        'Gestão do fechamento: ' +
+        mgmtUrl2 +
+        '\n\n' +
+        '— Lógos AITSM (e-mail automático, não responda)'
+
+      for (var mi2 = 0; mi2 < recipients2.length; mi2++) {
+        var dest2 = recipients2[mi2]
+        var refId2 = rec.id + ':' + reopenedAt
+        if (pcAlreadySent2(refId2, dest2.email)) {
+          console.log('[PERIOD_CLOSING_MAIL] reabertura já notificada — pulado: ' + dest2.email)
+          continue
+        }
+        try {
+          var msg2 = new MailerMessage({
+            from: { address: senderAddress2, name: senderName2 },
+            to: [{ address: dest2.email }],
+            subject: subject2,
+            html: htmlContent2,
+            text: textContent2,
+          })
+          $app.newMailClient().send(msg2)
+          pcLogSent2(refId2, dest2.email, subject2)
+          console.log(
+            '[PERIOD_CLOSING_MAIL] e-mail de reabertura enviado | destinatário=' + dest2.email,
+          )
+        } catch (errSend2) {
+          console.error(
+            '[PERIOD_CLOSING_MAIL] FALHA no envio (reabertura) | destinatário=' +
+              dest2.email +
+              ' | motivo: ' +
+              String(errSend2 && errSend2.message),
+          )
+        }
+      }
+    } catch (errMail2) {
+      console.error(
+        '[PERIOD_CLOSING_MAIL] falha inesperada no e-mail de reabertura: ' +
+          String(errMail2 && errMail2.message),
+      )
+    }
     return e.json(200, { success: true, closing: { id: rec.id, status: rec.getString('status') } })
   },
   $apis.requireAuth(),
@@ -808,6 +1229,165 @@ routerAdd(
       $app.save(approvalRec)
     } catch (err) {
       return e.json(500, { error: 'Erro ao registrar o aceite: ' + (err && err.message) })
+    }
+
+    // ---- E-mail: ACEITE da qualidade — operador avisado que o relatório
+    // individual dele está/será disponível no Portal Colaborador -----------
+    if (approved && opEmail && String(opEmail).indexOf('@') > 0) {
+      try {
+        var mailBaseUrl3 = 'https://logos-itsm.deltime.com.br'
+        var portalUrl3 = mailBaseUrl3 + '/portal/colaborador'
+        var alertKey3 = 'period_closing_operator_approved'
+        var cutoff3 = rec.getString('cutoff_date')
+        var refId3 = id + ':' + operatorId
+        var closingAccepted3 = rec.getString('status') === 'Aceito'
+
+        function pcEsc3(v) {
+          return String(v == null ? '' : v)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+        }
+
+        function pcAlreadySent3(refId, recipient) {
+          try {
+            var dup3 = $app.findFirstRecordByFilter(
+              'email_sent_logs',
+              'alert_key = "' +
+                alertKey3 +
+                '" && reference_id = "' +
+                String(refId).replace(/"/g, '\\"') +
+                '" && recipient = "' +
+                String(recipient).replace(/"/g, '\\"') +
+                '"',
+            )
+            return !!dup3
+          } catch (_) {
+            return false
+          }
+        }
+
+        function pcLogSent3(refId, recipient, subject) {
+          try {
+            var logCol3 = $app.findCollectionByNameOrId('email_sent_logs')
+            var log3 = new Record(logCol3)
+            log3.set('alert_key', alertKey3)
+            log3.set('reference_id', String(refId))
+            log3.set('recipient', String(recipient).trim().toLowerCase())
+            log3.set('sent_at', new Date().toISOString().replace('T', ' '))
+            log3.set('subject', subject || '')
+            log3.set('meta', JSON.stringify({ transport: 'skip_cloud' }))
+            $app.save(log3)
+          } catch (errLog3) {
+            console.warn(
+              '[PERIOD_CLOSING_MAIL] falha ao salvar email_sent_logs (aceite): ' +
+                String(errLog3 && errLog3.message),
+            )
+          }
+        }
+
+        var opEmailClean = String(opEmail).trim().toLowerCase()
+        if (pcAlreadySent3(refId3, opEmailClean)) {
+          console.log(
+            '[PERIOD_CLOSING_MAIL] aceite já notificado — pulado: ' +
+              opEmailClean +
+              ' (corte ' +
+              cutoff3 +
+              ')',
+          )
+        } else {
+          var senderAddress3 = 'noreply@mail.goskip.dev'
+          var senderName3 = 'Lógos AITSM'
+          try {
+            var stCfg3 = $app.settings
+            if (typeof stCfg3 === 'function') stCfg3 = stCfg3()
+            if (stCfg3 && stCfg3.meta && stCfg3.meta.senderAddress)
+              senderAddress3 = stCfg3.meta.senderAddress
+            if (stCfg3 && stCfg3.meta && stCfg3.meta.senderName)
+              senderName3 = stCfg3.meta.senderName
+          } catch (_) {}
+
+          var subject3 =
+            'Lógos AITSM — Aceite da qualidade registrado: seu relatório do período (corte ' +
+            cutoff3 +
+            ')'
+          var availabilityLine = closingAccepted3
+            ? 'O seu relatório individual <strong>já está disponível</strong> no Portal do Colaborador para leitura e download.'
+            : 'O seu relatório individual será disponibilizado no Portal do Colaborador assim que o aceite do período for concluído pela qualidade.'
+          var htmlContent3 =
+            '<!DOCTYPE html><html><head><meta charset="UTF-8"></head>' +
+            '<body style="margin:0;padding:24px;font-family:Arial,sans-serif;background-color:#f1f5f9;color:#0f172a;">' +
+            '<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:10px;overflow:hidden;">' +
+            '<tr><td style="padding:28px 36px;background-color:#17181C;border-bottom:4px solid #D97706;"><span style="font-size:22px;font-weight:900;color:#FCD34D;letter-spacing:0.5px;text-transform:uppercase;">Lógos AITSM</span>' +
+            '<p style="margin:6px 0 0 0;font-size:13px;color:#e2e8f0;">Fechamento de Período</p></td></tr>' +
+            '<tr><td style="padding:36px;line-height:1.7;font-size:15px;color:#1e293b;">' +
+            '<p style="margin:0 0 14px 0;">Olá <strong>' +
+            pcEsc3(opName || 'Colaborador') +
+            '</strong>,</p>' +
+            '<p style="margin:0 0 14px 0;">A qualidade registrou o <strong>aceite do seu relatório individual</strong> do período com data de corte <strong>' +
+            pcEsc3(cutoff3) +
+            '</strong>' +
+            (auth.getString('name')
+              ? ' (registrado por ' + pcEsc3(auth.getString('name')) + ')'
+              : '') +
+            '.</p>' +
+            '<div style="margin:0 0 14px 0;padding:14px 18px;background-color:#fffbeb;border-left:3px solid #D97706;border-radius:6px;">' +
+            '<p style="margin:0;font-size:14px;">' +
+            availabilityLine +
+            '</p></div>' +
+            '</td></tr>' +
+            '<tr><td style="padding:0 36px 32px 36px;"><a href="' +
+            portalUrl3 +
+            '" target="_blank" style="font-size:15px;font-family:Arial,sans-serif;color:#ffffff;text-decoration:none;padding:12px 26px;border-radius:6px;display:inline-block;font-weight:600;background-color:#D97706;">Abrir Portal do Colaborador</a></td></tr>' +
+            '<tr><td style="padding:22px 36px;background-color:#f1f5f9;font-size:12px;color:#64748b;text-align:center;">Lógos AITSM • Central de Serviços Inteligente</td></tr>' +
+            '</table></body></html>'
+          var textContent3 =
+            'Olá ' +
+            (opName || 'Colaborador') +
+            ',\n\n' +
+            'A qualidade registrou o aceite do seu relatório individual do período (corte ' +
+            cutoff3 +
+            ').\n' +
+            (closingAccepted3
+              ? 'O relatório já está disponível no Portal do Colaborador para leitura e download.\n'
+              : 'O relatório será disponibilizado no Portal do Colaborador assim que o aceite do período for concluído.\n') +
+            'Portal: ' +
+            portalUrl3 +
+            '\n\n' +
+            '— Lógos AITSM (e-mail automático, não responda)'
+
+          try {
+            var msg3 = new MailerMessage({
+              from: { address: senderAddress3, name: senderName3 },
+              to: [{ address: opEmailClean }],
+              subject: subject3,
+              html: htmlContent3,
+              text: textContent3,
+            })
+            $app.newMailClient().send(msg3)
+            pcLogSent3(refId3, opEmailClean, subject3)
+            console.log(
+              '[PERIOD_CLOSING_MAIL] e-mail de aceite enviado | destinatário=' +
+                opEmailClean +
+                ' | corte=' +
+                cutoff3,
+            )
+          } catch (errSend3) {
+            console.error(
+              '[PERIOD_CLOSING_MAIL] FALHA no envio (aceite) | destinatário=' +
+                opEmailClean +
+                ' | motivo: ' +
+                String(errSend3 && errSend3.message),
+            )
+          }
+        }
+      } catch (errMail3) {
+        console.error(
+          '[PERIOD_CLOSING_MAIL] falha inesperada no e-mail de aceite: ' +
+            String(errMail3 && errMail3.message),
+        )
+      }
     }
 
     // Aceite do período: quando TODOS os operadores requeridos estiverem OK,
