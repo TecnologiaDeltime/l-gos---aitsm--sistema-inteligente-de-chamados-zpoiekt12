@@ -15,7 +15,8 @@ import { parseHHMMToMinutes, formatSeconds } from '@/lib/duration'
 import { editWorkedHoursWithRecalculation } from '@/services/hours-edit'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { useToast } from '@/hooks/use-toast'
-import { Loader2, Timer } from 'lucide-react'
+import { Hand, Loader2, Timer } from 'lucide-react'
+import { CAPTURE_GATE_MESSAGE } from './AccompanimentEditDialog'
 
 interface WorkedHoursEditDialogProps {
   open: boolean
@@ -24,6 +25,10 @@ interface WorkedHoursEditDialogProps {
   ticketId: string
   /** Segundos ao vivo exibidos no card Horas Trabalhadas (acumulado + segmento atual). */
   liveSeconds: number
+  /** true quando o chamado está aberto e sem captura (captured_by vazio). */
+  capturePending?: boolean
+  /** true quando o usuário é superusuário/admin — isento do gate de captura. */
+  captureGateExempt?: boolean
   onSaved: () => void
 }
 
@@ -35,18 +40,26 @@ interface WorkedHoursEditDialogProps {
  * grava auditoria, histórico e interação de rastreabilidade. Não há data de
  * competência: as horas trabalhadas são um acumulado do ciclo, não um
  * lançamento datado (diferença intencional em relação às Horas de Log).
+ *
+ * Gate de captura (v0.0.689): com `capturePending`, o formulário fica
+ * desabilitado e o motivo aparece no topo — o backend recusa com 400
+ * (mesma mensagem) mesmo se o formulário for burlado.
  */
 export function WorkedHoursEditDialog({
   open,
   onOpenChange,
   ticketId,
   liveSeconds,
+  capturePending,
+  captureGateExempt,
   onSaved,
 }: WorkedHoursEditDialogProps) {
   const { toast } = useToast()
   const [value, setValue] = useState('')
   const [description, setDescription] = useState('')
   const [saving, setSaving] = useState(false)
+
+  const gateBlocked = !!capturePending && !captureGateExempt
 
   useEffect(() => {
     if (open) {
@@ -62,6 +75,14 @@ export function WorkedHoursEditDialog({
   const invalid = value.trim() !== '' && (minutes === null || minutes === undefined)
 
   const handleSave = async () => {
+    if (gateBlocked) {
+      toast({
+        title: 'Chamado não capturado',
+        description: CAPTURE_GATE_MESSAGE,
+        variant: 'destructive',
+      })
+      return
+    }
     const m = parseHHMMToMinutes(value)
     if (m === null || m === undefined || m < 0) {
       toast({
@@ -110,6 +131,22 @@ export function WorkedHoursEditDialog({
         </DialogHeader>
 
         <div className="space-y-4 py-2">
+          {gateBlocked && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/[0.08] px-3 py-2.5"
+            >
+              <Hand
+                className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+                aria-hidden="true"
+              />
+              <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                Capture o chamado antes de corrigir horas trabalhadas (regra de gestão de
+                atendimento).
+              </p>
+            </div>
+          )}
+
           <div className="space-y-2">
             <Label htmlFor="worked-hours-edit-time">Tempo corrigido (HH:MM)</Label>
             <HHMMInput
@@ -117,6 +154,7 @@ export function WorkedHoursEditDialog({
               value={value}
               onChange={setValue}
               placeholder="00:00"
+              disabled={gateBlocked}
             />
             {invalid && (
               <p className="text-xs text-destructive">
@@ -133,6 +171,7 @@ export function WorkedHoursEditDialog({
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Motivo da correção (opcional)..."
               rows={3}
+              disabled={gateBlocked}
             />
           </div>
         </div>
@@ -146,7 +185,7 @@ export function WorkedHoursEditDialog({
           >
             Cancelar
           </Button>
-          <Button type="button" onClick={handleSave} disabled={saving || invalid}>
+          <Button type="button" onClick={handleSave} disabled={saving || invalid || gateBlocked}>
             {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Salvar correção
           </Button>

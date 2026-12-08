@@ -66,6 +66,37 @@ routerAdd(
       return e.notFoundError('Chamado não encontrado')
     }
 
+    // Gate de captura (v0.0.689): chamado aberto não capturado não recebe
+    // correção de horas trabalhadas. Isentos: superuser, role admin e
+    // chamados resolvidos/fechados/cancelados. (A gravação abaixo usa
+    // $app.save() e não dispara o gate de request.)
+    var gateIsSuperuser = false
+    try {
+      gateIsSuperuser = e.hasSuperuserAuth()
+    } catch (_) {}
+    var gateIsAdmin = false
+    try {
+      gateIsAdmin = String(authRecord.getString('role') || '') === 'admin'
+    } catch (_) {}
+    if (!gateIsSuperuser && !gateIsAdmin) {
+      var gateStatus = ''
+      try {
+        gateStatus = String(ticket.getString('status') || '')
+      } catch (_) {}
+      var gateCaptured = ''
+      try {
+        gateCaptured = String(ticket.getString('captured_by') || '')
+      } catch (_) {}
+      var isGateExemptStatus =
+        gateStatus === 'Resolvido' || gateStatus === 'Encerrado' || gateStatus === 'Cancelado'
+      if (!gateCaptured && !isGateExemptStatus) {
+        return e.json(400, {
+          error:
+            'Chamado não capturado — capture o chamado antes de lançar/editar horas trabalhadas (regra de gestão de atendimento).',
+        })
+      }
+    }
+
     var oldWorkedSec = ticket.getInt('operator_worked_seconds') || 0
 
     // Se o ciclo está em andamento (operator_cycle_start preenchido), o acumulado

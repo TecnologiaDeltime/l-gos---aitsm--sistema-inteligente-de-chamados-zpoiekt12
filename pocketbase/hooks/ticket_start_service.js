@@ -169,6 +169,36 @@ routerAdd(
       })
     }
 
+    // Gate de captura (v0.0.689): chamado aberto não capturado não recebe horas
+    // de log. Isentos: superuser, role admin e chamados fechados/resolvidos.
+    // (A gravação abaixo usa $app.save() e não dispara o gate de request.)
+    var isSuperuser = false
+    try {
+      isSuperuser = e.hasSuperuserAuth()
+    } catch (_) {}
+    var isAdmin = false
+    try {
+      isAdmin = userId && String(e.auth.getString('role') || '') === 'admin'
+    } catch (_) {}
+    if (!isSuperuser && !isAdmin && ticket) {
+      var gateStatus = ''
+      try {
+        gateStatus = String(ticket.getString('status') || '')
+      } catch (_) {}
+      var gateCaptured = ''
+      try {
+        gateCaptured = String(ticket.getString('captured_by') || '')
+      } catch (_) {}
+      var isGateExemptStatus =
+        gateStatus === 'Resolvido' || gateStatus === 'Encerrado' || gateStatus === 'Cancelado'
+      if (!gateCaptured && !isGateExemptStatus) {
+        return e.json(400, {
+          error:
+            'Chamado não capturado — capture o chamado antes de lançar horas (regra de gestão de atendimento).',
+        })
+      }
+    }
+
     // BLOQUEIO DE CICLO DUPLO: helper 100% inline (JSVM — funções de topo de
     // arquivo NÃO são visíveis dentro dos callbacks). Se o operador já tem
     // ciclo aberto em OUTRO chamado (não finalizado), o Play é recusado 409.

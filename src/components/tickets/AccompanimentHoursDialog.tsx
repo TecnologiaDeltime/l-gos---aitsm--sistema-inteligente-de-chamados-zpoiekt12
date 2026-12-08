@@ -14,7 +14,9 @@ import { HHMMInput } from '@/components/ui/HHMMInput'
 import { parseHHMMToMinutes } from '@/lib/duration'
 import { addAccompanimentHours } from '@/services/tickets'
 import { useToast } from '@/hooks/use-toast'
-import { Loader2, PlusCircle } from 'lucide-react'
+import { getErrorMessage } from '@/lib/pocketbase/errors'
+import { Hand, Loader2, PlusCircle } from 'lucide-react'
+import { CAPTURE_GATE_MESSAGE } from './AccompanimentEditDialog'
 
 interface AccompanimentHoursDialogProps {
   open: boolean
@@ -23,6 +25,10 @@ interface AccompanimentHoursDialogProps {
   ticketNumber?: string
   /** Permite escolher data de competência retroativa (admin_accompaniment_hours_edit). */
   canEditCompetency?: boolean
+  /** true quando o chamado está aberto e sem captura (captured_by vazio). */
+  capturePending?: boolean
+  /** true quando o usuário é superusuário/admin — isento do gate de captura. */
+  captureGateExempt?: boolean
   onSaved?: () => void
 }
 
@@ -31,6 +37,10 @@ interface AccompanimentHoursDialogProps {
  * com dois-pontos travados) e descrição/observação. Usa o serviço existente
  * addAccompanimentHours — o lançamento soma nas horas de log
  * (accompaniment_seconds) do chamado.
+ *
+ * Gate de captura (v0.0.689): com `capturePending`, o formulário fica
+ * desabilitado e o motivo aparece no topo — o backend recusa com 400
+ * (mesma mensagem) mesmo se o formulário for burlado.
  */
 export function AccompanimentHoursDialog({
   open,
@@ -38,6 +48,8 @@ export function AccompanimentHoursDialog({
   ticketId,
   ticketNumber,
   canEditCompetency = false,
+  capturePending,
+  captureGateExempt,
   onSaved,
 }: AccompanimentHoursDialogProps) {
   const { toast } = useToast()
@@ -45,6 +57,8 @@ export function AccompanimentHoursDialog({
   const [description, setDescription] = useState('')
   const [competencyDate, setCompetencyDate] = useState('')
   const [saving, setSaving] = useState(false)
+
+  const gateBlocked = !!capturePending && !captureGateExempt
 
   const minutes = parseHHMMToMinutes(value)
   const invalid = value.trim() !== '' && (minutes === null || minutes === undefined) ? true : false
@@ -56,6 +70,14 @@ export function AccompanimentHoursDialog({
   }
 
   const handleSave = async () => {
+    if (gateBlocked) {
+      toast({
+        title: 'Chamado não capturado',
+        description: CAPTURE_GATE_MESSAGE,
+        variant: 'destructive',
+      })
+      return
+    }
     const m = parseHHMMToMinutes(value)
     if (m === null || m === undefined) {
       toast({
@@ -98,8 +120,7 @@ export function AccompanimentHoursDialog({
       console.error('Erro ao lançar acompanhamento', e)
       toast({
         title: 'Erro ao lançar acompanhamento',
-        description:
-          e instanceof Error ? e.message : 'Não foi possível registrar o acompanhamento.',
+        description: getErrorMessage(e),
         variant: 'destructive',
       })
     } finally {
@@ -135,6 +156,21 @@ export function AccompanimentHoursDialog({
         </DialogHeader>
 
         <div className="space-y-4 py-2">
+          {gateBlocked && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/[0.08] px-3 py-2.5"
+            >
+              <Hand
+                className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+                aria-hidden="true"
+              />
+              <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                Capture o chamado antes de lançar horas (regra de gestão de atendimento).
+              </p>
+            </div>
+          )}
+
           <div className="space-y-2">
             <Label htmlFor="accompaniment-hours">Tempo (HH:MM)</Label>
             <HHMMInput
@@ -142,6 +178,7 @@ export function AccompanimentHoursDialog({
               value={value}
               onChange={setValue}
               placeholder="00:00"
+              disabled={gateBlocked}
             />
             {invalid && (
               <p className="text-xs text-destructive">
@@ -158,6 +195,7 @@ export function AccompanimentHoursDialog({
                 type="date"
                 value={competencyDate}
                 onChange={(e) => setCompetencyDate(e.target.value)}
+                disabled={gateBlocked}
                 className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
               />
               <p className="text-xs text-muted-foreground">
@@ -175,6 +213,7 @@ export function AccompanimentHoursDialog({
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Descreva o acompanhamento realizado..."
               rows={3}
+              disabled={gateBlocked}
             />
           </div>
         </div>
@@ -188,7 +227,7 @@ export function AccompanimentHoursDialog({
           >
             Cancelar
           </Button>
-          <Button type="button" onClick={handleSave} disabled={saving}>
+          <Button type="button" onClick={handleSave} disabled={saving || gateBlocked}>
             {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Lançar horas
           </Button>

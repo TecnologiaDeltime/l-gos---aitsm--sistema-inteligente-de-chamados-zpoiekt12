@@ -111,12 +111,59 @@ routerAdd(
       return e.notFoundError('Interação não encontrada')
     }
 
+    // Gate de captura (v0.0.689): chamado aberto não capturado não recebe
+    // correção de horas de log. Isentos: superuser, role admin e chamados
+    // resolvidos/fechados/cancelados. (A gravação abaixo usa $app.save() e
+    // não dispara o gate de request.)
     var oldCreated = interaction.getString('created')
 
     var oldDuration = interaction.getFloat('duration_minutes') || 0
     var oldHourType = interaction.getString('hour_type')
     var origin = interaction.getString('origin')
     var ticketId = interaction.getString('ticket')
+
+    // Gate de captura (v0.0.689): chamado aberto não capturado não recebe
+    // correção de horas de log. Isentos: superuser, role admin e chamados
+    // resolvidos/fechados/cancelados. (A gravação abaixo usa $app.save() e
+    // não dispara o gate de request.) Fica DEPOIS de resolver ticketId —
+    // a versão anterior testava ticket/ticketId antes de existirem (hoisting
+    // de var = undefined) e o gate nunca disparava.
+    var gateIsSuperuser = false
+    try {
+      gateIsSuperuser = e.hasSuperuserAuth()
+    } catch (_) {}
+    var gateIsAdmin = false
+    try {
+      gateIsAdmin = String(authRecord.getString('role') || '') === 'admin'
+    } catch (_) {}
+    var gateBlock = false
+    if (!gateIsSuperuser && !gateIsAdmin && ticketId) {
+      var gateTicket = null
+      try {
+        gateTicket = $app.findRecordById('tickets', ticketId)
+      } catch (_) {}
+      if (gateTicket) {
+        var gateStatus = ''
+        try {
+          gateStatus = String(gateTicket.getString('status') || '')
+        } catch (_) {}
+        var gateCaptured = ''
+        try {
+          gateCaptured = String(gateTicket.getString('captured_by') || '')
+        } catch (_) {}
+        var isGateExemptStatus =
+          gateStatus === 'Resolvido' || gateStatus === 'Encerrado' || gateStatus === 'Cancelado'
+        if (!gateCaptured && !isGateExemptStatus) {
+          gateBlock = true
+        }
+      }
+    }
+    if (gateBlock) {
+      return e.json(400, {
+        error:
+          'Chamado não capturado — capture o chamado antes de lançar/editar horas (regra de gestão de atendimento).',
+      })
+    }
 
     var contractId = ''
     var contractPeriod = null

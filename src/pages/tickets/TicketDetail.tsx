@@ -220,6 +220,14 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
   // sozinho após a captura, quando refreshTicket traz o campo preenchido.
   const pendingCapture = !!ticket && !ticket.captured_by && !isClosed
 
+  // GATE DE CAPTURA — LANÇAMENTO DE HORAS (v0.0.689): o backend recusa com 400
+  // qualquer lançamento/edição de horas de log ou horas trabalhadas em chamado
+  // aberto não capturado (A0_capture_gate). Aqui calculamos o estado uma vez e
+  // passamos aos diálogos de horas, que exibem o aviso âmbar e desabilitam o
+  // formulário. Isentos: superusuário e role admin (mesma isenção do backend).
+  const captureGateExempt = !!user && (user as { role?: string }).role === 'admin'
+  const hoursGateBlocked = pendingCapture && !captureGateExempt
+
   // ---- CRONÔMETRO DO CICLO (Tempo do Ciclo) ----
   // Enquanto o ciclo está EM ANDAMENTO (não pausado, operator_cycle_start
   // preenchido), o acumulado do backend (operator_worked_seconds) ainda não
@@ -671,6 +679,8 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
         ticketId={id!}
         ticketNumber={ticket.number}
         canEditCompetency={canEditHours}
+        capturePending={hoursGateBlocked}
+        captureGateExempt={captureGateExempt}
         onSaved={refreshTicket}
       />
 
@@ -690,6 +700,8 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
               }
             : null
         }
+        capturePending={hoursGateBlocked}
+        captureGateExempt={captureGateExempt}
         onSaved={refreshTicket}
       />
 
@@ -699,6 +711,8 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
         onOpenChange={setShowWorkedHoursEdit}
         ticketId={id!}
         liveSeconds={liveCycleSeconds}
+        capturePending={hoursGateBlocked}
+        captureGateExempt={captureGateExempt}
         onSaved={refreshTicket}
       />
 

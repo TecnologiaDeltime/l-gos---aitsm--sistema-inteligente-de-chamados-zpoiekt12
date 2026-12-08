@@ -15,7 +15,7 @@ import { parseHHMMToMinutes, formatSeconds } from '@/lib/duration'
 import { editInteractionWithRecalculation } from '@/services/hours-edit'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { useToast } from '@/hooks/use-toast'
-import { Loader2, Pencil } from 'lucide-react'
+import { Hand, Loader2, Pencil } from 'lucide-react'
 
 interface AccompanimentEditDialogProps {
   open: boolean
@@ -27,6 +27,10 @@ interface AccompanimentEditDialogProps {
     duration_minutes?: number
     created?: string
   } | null
+  /** true quando o chamado está aberto e sem captura (captured_by vazio). */
+  capturePending?: boolean
+  /** true quando o usuário é superusuário/admin — isento do gate de captura. */
+  captureGateExempt?: boolean
   onSaved: () => void
 }
 
@@ -38,17 +42,27 @@ const currentDateValue = (created?: string) => {
   return d.toISOString().substring(0, 10)
 }
 
+/** Mensagem padrão do gate de captura (mesma do backend, v0.0.689). */
+export const CAPTURE_GATE_MESSAGE =
+  'Chamado não capturado — capture o chamado antes de lançar/editar horas (regra de gestão de atendimento).'
+
 /**
  * Diálogo "Corrigir Horas" da Apuração de Horas: ajusta o tempo (HH:MM) e a
  * data de competência de um lançamento de acompanhamento. O backend
  * (/backend/v1/interactions/{id}/edit) valida a permissão
  * admin_accompaniment_hours_edit, recalcula as horas do chamado e grava a
  * auditoria (quem, anterior, novo).
+ *
+ * Gate de captura (v0.0.689): com `capturePending`, o formulário fica
+ * desabilitado e o motivo aparece no rodapé — o backend recusa com 400
+ * (mesma mensagem) mesmo se o formulário for burlado.
  */
 export function AccompanimentEditDialog({
   open,
   onOpenChange,
   interaction,
+  capturePending,
+  captureGateExempt,
   onSaved,
 }: AccompanimentEditDialogProps) {
   const { toast } = useToast()
@@ -56,6 +70,8 @@ export function AccompanimentEditDialog({
   const [description, setDescription] = useState('')
   const [date, setDate] = useState('')
   const [saving, setSaving] = useState(false)
+
+  const gateBlocked = !!capturePending && !captureGateExempt
 
   useEffect(() => {
     if (open && interaction) {
@@ -73,6 +89,14 @@ export function AccompanimentEditDialog({
 
   const handleSave = async () => {
     if (!interaction) return
+    if (gateBlocked) {
+      toast({
+        title: 'Chamado não capturado',
+        description: CAPTURE_GATE_MESSAGE,
+        variant: 'destructive',
+      })
+      return
+    }
     const m = parseHHMMToMinutes(value)
     if (m === null || m === undefined || m < 0) {
       toast({
@@ -126,6 +150,21 @@ export function AccompanimentEditDialog({
         </DialogHeader>
 
         <div className="space-y-4 py-2">
+          {gateBlocked && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/[0.08] px-3 py-2.5"
+            >
+              <Hand
+                className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+                aria-hidden="true"
+              />
+              <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                Capture o chamado antes de corrigir horas (regra de gestão de atendimento).
+              </p>
+            </div>
+          )}
+
           <div className="space-y-2">
             <Label htmlFor="accompaniment-edit-hours">Tempo corrigido (HH:MM)</Label>
             <HHMMInput
@@ -133,6 +172,7 @@ export function AccompanimentEditDialog({
               value={value}
               onChange={setValue}
               placeholder="00:00"
+              disabled={gateBlocked}
             />
             {invalid && (
               <p className="text-xs text-destructive">
@@ -148,6 +188,7 @@ export function AccompanimentEditDialog({
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
+              disabled={gateBlocked}
               className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
             />
             <p className="text-xs text-muted-foreground">
@@ -163,6 +204,7 @@ export function AccompanimentEditDialog({
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Descreva o acompanhamento realizado..."
               rows={3}
+              disabled={gateBlocked}
             />
           </div>
         </div>
@@ -176,7 +218,7 @@ export function AccompanimentEditDialog({
           >
             Cancelar
           </Button>
-          <Button type="button" onClick={handleSave} disabled={saving || invalid}>
+          <Button type="button" onClick={handleSave} disabled={saving || invalid || gateBlocked}>
             {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Salvar correção
           </Button>
