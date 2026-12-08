@@ -4,6 +4,8 @@
 // Regras:
 //  - Todos os tickets do grupo que ainda estão ABERTOS são resolvidos.
 //  - Tickets já fechados (Resolvido/Cancelado/Encerrado) são ignorados.
+//  - Capture gate (v0.0.687): ticket aberto SEM captured_by NÃO é resolvido —
+//    a operação inteira recusa com 409 e lista os afetados em `skipped_not_captured`.
 //  - Todos recebem o MESMO solution_description, resolved_at e resolved_by.
 //  - Ticket pai com filhos pendentes: NÃO é resolvido (pulado) e listado em
 //    `skipped_blocked`.
@@ -52,6 +54,27 @@ routerAdd(
       var resolvedIds = []
       var skippedClosed = []
       var skippedBlocked = []
+
+      // Capture gate (v0.0.687): pré-checagem inline — se ALGUM chamado aberto do
+      // grupo está sem captured_by, a operação inteira é recusada ANTES de qualquer
+      // save (evita resolução parcial do grupo).
+      var notCaptured = []
+      for (var g = 0; g < members.length; g++) {
+        var tg = members[g]
+        if (CLOSED.indexOf(tg.getString('status')) !== -1) continue
+        var capG = ''
+        try {
+          capG = String(tg.getString('captured_by') || '')
+        } catch (_) {}
+        if (!capG) notCaptured.push(tg.id)
+      }
+      if (notCaptured.length > 0) {
+        return e.json(409, {
+          error:
+            'Chamado não capturado — capture o(s) chamado(s) antes de resolver (regra de gestão de atendimento).',
+          skipped_not_captured: notCaptured,
+        })
+      }
 
       for (var i = 0; i < members.length; i++) {
         var t = members[i]

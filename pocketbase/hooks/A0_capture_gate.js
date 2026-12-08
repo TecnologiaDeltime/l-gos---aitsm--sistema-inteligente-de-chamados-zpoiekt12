@@ -5,8 +5,13 @@
 // Camada backend (autoritativa): bloqueia nos pontos onde o dado é gravado,
 // independentemente da tela usada (ficha, Tela Dividida, Kanban, bulk, API).
 //
-// - tickets              (update): recusar mudança para Resolvido se o chamado
-//                        não tem captured_by (chamado aberto não capturado).
+// - tickets              (update REQUEST): recusar mudança para Resolvido se o
+//                        chamado não tem captured_by (chamado aberto não capturado).
+//                        Usa onRecordUpdateRequest (hook de request, com e.auth e
+//                        e.hasSuperuserAuth): cobre todo PATCH da API de tickets e
+//                        NÃO dispara em $app.save() interno — assim o auto-resolve
+//                        do PRTG (ação do sistema) e saves de outros hooks
+//                        continuam funcionando.
 // - ticket_interactions  (create/update): recusar lançamento de horas de log
 //                        (duration_minutes > 0) em chamado não capturado.
 // - time_entries         (create/update): recusar horas trabalhadas em chamado
@@ -17,7 +22,20 @@
 // por callback no pool da JSVM; foi exatamente o erro de deploy anterior).
 // e.next() sempre no fim para não pular a gravação.
 
-onRecordUpdate((e) => {
+// ---------- Gate de RESOLUÇÃO (request hook, com auth) ----------
+onRecordUpdateRequest((e) => {
+  // Bypass: superuser e admin (padrão dos demais gates A0 do projeto)
+  if (e.hasSuperuserAuth()) {
+    e.next()
+    return
+  }
+  var role = ''
+  if (e.auth) {
+    try {
+      role = String(e.auth.getString('role') || '')
+    } catch (_) {}
+  }
+
   var rec = e.record
   if (!rec) {
     e.next()
@@ -41,6 +59,12 @@ onRecordUpdate((e) => {
     e.next()
     return
   }
+  // Encerrado/Cancelado mantêm histórico e não exigem captura
+  if (oldStatus === 'Encerrado' || oldStatus === 'Cancelado') {
+    e.next()
+    return
+  }
+
   var t = null
   try {
     t = $app.findRecordById('tickets', rec.id)
@@ -50,14 +74,26 @@ onRecordUpdate((e) => {
     try {
       st = String(t.getString('status') || '')
     } catch (_) {}
-    // Encerrado/Cancelado mantêm histórico e não exigem captura
     if (st !== 'Encerrado' && st !== 'Cancelado') {
       var cap = ''
       try {
         cap = String(t.getString('captured_by') || '')
       } catch (_) {}
       if (!cap) {
-        throw new BadRequestError('Chamado não capturado: capture o chamado antes de resolver.')
+        $app
+          .logger()
+          .warn(
+            'A0_capture_gate: resolução bloqueada sem captura',
+            'ticket',
+            rec.id,
+            'user',
+            e.auth ? e.auth.id : '',
+            'role',
+            role,
+          )
+        throw new BadRequestError(
+          'Chamado não capturado — capture o chamado antes de resolver (regra de gestão de atendimento).',
+        )
       }
     }
   }
