@@ -503,6 +503,7 @@ routerAdd(
             project_count: 0,
             corrected_hours: 0,
             deleted_hours: 0,
+            tickets_attended: 0,
           },
           previous: {
             worked_hours: 0,
@@ -511,6 +512,7 @@ routerAdd(
             project_count: 0,
             corrected_hours: 0,
             deleted_hours: 0,
+            tickets_attended: 0,
           },
         }
       }
@@ -596,6 +598,29 @@ routerAdd(
         }
         bucket(ck).current.project_count = cnt
       }
+    }
+
+    // 3b. Chamados atendidos no período (resolution_date dentro do período)
+    try {
+      var attTkts = $app.findRecordsByFilter(
+        'tickets',
+        'resolution_date != "" && resolution_date >= "' +
+          periodStart +
+          '" && resolution_date < "' +
+          cutoffIso +
+          '"',
+        '',
+        0,
+        0,
+      )
+      for (var atI = 0; atI < attTkts.length; atI++) {
+        var atT = attTkts[atI]
+        var atOp = atT.getString('operator_cycle_user') || atT.getString('assigned_to')
+        if (!atOp) continue
+        bucket(atOp).current.tickets_attended += 1
+      }
+    } catch (err) {
+      $app.logger().error('period-closing/current attended', 'error', String(err && err.message))
     }
 
     // 4. Horas corrigidas/excluídas pela qualidade (audit_logs)
@@ -740,6 +765,34 @@ routerAdd(
           }
           bucket(pk).previous.project_count = c2
         }
+      }
+      // Chamados atendidos no período anterior
+      try {
+        var pAtt = $app.findRecordsByFilter(
+          'tickets',
+          'resolution_date != "" && resolution_date >= "' +
+            prevStart +
+            '" && resolution_date < "' +
+            prevEnd +
+            '"',
+          '',
+          0,
+          0,
+        )
+        for (var paI = 0; paI < pAtt.length; paI++) {
+          var paT = pAtt[paI]
+          var paOp = paT.getString('operator_cycle_user') || paT.getString('assigned_to')
+          if (!paOp) continue
+          bucket(paOp).previous.tickets_attended += 1
+        }
+      } catch (attErr) {
+        $app
+          .logger()
+          .error(
+            'period-closing/current previous attended',
+            'error',
+            String(attErr && attErr.message),
+          )
       }
     } catch (err) {
       $app.logger().error('period-closing/current previous', 'error', String(err && err.message))
@@ -1506,6 +1559,7 @@ routerAdd(
         project_count: 0,
         corrected_hours: 0,
         deleted_hours: 0,
+        tickets_attended: 0,
       },
       previous: {
         worked_hours: 0,
@@ -1514,6 +1568,7 @@ routerAdd(
         project_count: 0,
         corrected_hours: 0,
         deleted_hours: 0,
+        tickets_attended: 0,
       },
     }
 
@@ -1692,6 +1747,30 @@ routerAdd(
       $app.logger().error('period-closing/my-report audit', 'error', String(err && err.message))
     }
 
+    // Chamados atendidos no período (independente do bloco de horas)
+    try {
+      var attTkts = $app.findRecordsByFilter(
+        'tickets',
+        'resolution_date != "" && resolution_date >= "' +
+          periodStart +
+          '" && resolution_date < "' +
+          cutoffIso +
+          '" && (operator_cycle_user = "' +
+          operatorId +
+          '" || assigned_to = "' +
+          operatorId +
+          '")',
+        '',
+        0,
+        0,
+      )
+      myMetrics.current.tickets_attended = attTkts.length
+    } catch (attErr) {
+      $app
+        .logger()
+        .error('period-closing/my-report attended', 'error', String(attErr && attErr.message))
+    }
+
     // Período anterior (comparativo)
     try {
       var pTkts = $app.findRecordsByFilter(
@@ -1773,6 +1852,32 @@ routerAdd(
       }
       myMetrics.previous.project_hours = pProjSum / 3600
       myMetrics.previous.project_count = pCnt
+      try {
+        var pAtt = $app.findRecordsByFilter(
+          'tickets',
+          'resolution_date != "" && resolution_date >= "' +
+            prevStart +
+            '" && resolution_date < "' +
+            cutoffIso +
+            '" && (operator_cycle_user = "' +
+            operatorId +
+            '" || assigned_to = "' +
+            operatorId +
+            '")',
+          '',
+          0,
+          0,
+        )
+        myMetrics.previous.tickets_attended = pAtt.length
+      } catch (attErr2) {
+        $app
+          .logger()
+          .error(
+            'period-closing/my-report attended prev',
+            'error',
+            String(attErr2 && attErr2.message),
+          )
+      }
     } catch (err) {
       $app.logger().error('period-closing/my-report previous', 'error', String(err && err.message))
     }
@@ -2059,6 +2164,30 @@ routerAdd('GET', '/backend/v1/period-closing/my-portal-report', (e) => {
       .error('period-closing/my-portal-report audit', 'error', String(err && err.message))
   }
 
+  // Chamados atendidos no período (independente do bloco de horas)
+  try {
+    var attTkts = $app.findRecordsByFilter(
+      'tickets',
+      'resolution_date != "" && resolution_date >= "' +
+        periodStart +
+        '" && resolution_date < "' +
+        cutoffIso +
+        '" && (operator_cycle_user = "' +
+        operatorId +
+        '" || assigned_to = "' +
+        operatorId +
+        '")',
+      '',
+      0,
+      0,
+    )
+    myMetrics.current.tickets_attended = attTkts.length
+  } catch (attErr) {
+    $app
+      .logger()
+      .error('period-closing/my-portal-report attended', 'error', String(attErr && attErr.message))
+  }
+
   // Período anterior (comparativo)
   try {
     var pTkts = $app.findRecordsByFilter(
@@ -2140,6 +2269,34 @@ routerAdd('GET', '/backend/v1/period-closing/my-portal-report', (e) => {
     }
     myMetrics.previous.project_hours = pProjSum / 3600
     myMetrics.previous.project_count = pCnt
+
+    // Chamados atendidos no período anterior (resolution_date)
+    try {
+      var pAtt = $app.findRecordsByFilter(
+        'tickets',
+        'resolution_date != "" && resolution_date >= "' +
+          prevStart +
+          '" && resolution_date < "' +
+          cutoffIso +
+          '" && (operator_cycle_user = "' +
+          operatorId +
+          '" || assigned_to = "' +
+          operatorId +
+          '")',
+        '',
+        0,
+        0,
+      )
+      myMetrics.previous.tickets_attended = pAtt.length
+    } catch (attErr2) {
+      $app
+        .logger()
+        .error(
+          'period-closing/my-portal-report attended prev',
+          'error',
+          String(attErr2 && attErr2.message),
+        )
+    }
   } catch (err) {
     $app
       .logger()

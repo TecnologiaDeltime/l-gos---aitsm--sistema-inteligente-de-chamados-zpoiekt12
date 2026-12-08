@@ -13,6 +13,8 @@ export interface OperatorCurrentMetrics {
   project_count: number
   corrected_hours: number
   deleted_hours: number
+  /** Chamados atendidos pelo operador no período (resolution_date dentro do período). */
+  tickets_attended: number
 }
 
 export interface OperatorMetrics {

@@ -7,21 +7,28 @@ import {
   Clock,
   FolderKanban,
   MessageSquare,
+  CheckSquare,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { getMyPortalClosingReport, type CollaboratorClosingReport } from '@/services/period-closing'
-import { exportIndividualPeriodReportPdf, fmtDateBR, fmtHours } from '@/lib/period-closing-pdf'
+import {
+  buildAutomaticAnalysis,
+  exportIndividualPeriodReportPdf,
+  fmtDateBR,
+  fmtHours,
+  fmtVariation,
+  hasPreviousPeriod,
+} from '@/lib/period-closing-pdf'
 
-const fmtDelta = (d: number, unit: 'h' | 'proj'): string => {
-  if (!d || Math.abs(d) < (unit === 'h' ? 0.005 : 0.5)) return 'estável'
-  const sign = d > 0 ? '+' : '−'
-  return unit === 'h'
-    ? `${sign} ${fmtHours(Math.abs(d))} vs. anterior`
-    : `${sign} ${Math.abs(d)} projeto(s)`
-}
+const fmtDelta = (
+  d: number,
+  unit: 'h' | 'proj' | 'ticket',
+  previous: number,
+  hasPrev: boolean,
+): string => fmtVariation(d, previous, hasPrev, unit)
 
 /**
  * Aba "Meu Relatório do Período" do Portal Colaborador.
@@ -59,18 +66,22 @@ export default function CollaboratorPeriodReportTab({
     load()
   }, [load])
 
+  // Período = do dia 1º do mês da data de corte até a data de corte.
+  const cutoff = report ? new Date(report.cutoff_date) : null
+  const periodStartISO = cutoff
+    ? new Date(cutoff.getFullYear(), cutoff.getMonth(), 1).toISOString()
+    : ''
+  const hasPrev = report ? hasPreviousPeriod(report.previous) : false
+
   const handleDownload = async () => {
     if (!report) return
     setExporting(true)
     try {
-      // Período = do dia 1º do mês da data de corte até a data de corte.
-      const cutoff = new Date(report.cutoff_date)
-      const periodStart = new Date(cutoff.getFullYear(), cutoff.getMonth(), 1)
       await exportIndividualPeriodReportPdf({
         operatorName: report.operator_name,
         operatorEmail:
           collaboratorEmail || (report as { operator_email?: string }).operator_email || '',
-        periodStart: periodStart.toISOString(),
+        periodStart: periodStartISO,
         periodEnd: report.cutoff_date,
         generatedAt: new Date().toISOString(),
         totals: {
@@ -78,12 +89,16 @@ export default function CollaboratorPeriodReportTab({
           ticketLogHours: report.metrics.log_hours,
           projectHours: report.metrics.project_hours,
           projectCount: report.metrics.project_count,
+          ticketsAttended: report.metrics.tickets_attended,
         },
         comparison: {
           workedHoursDelta: report.metrics.worked_hours - report.previous.worked_hours,
           ticketLogHoursDelta: report.metrics.log_hours - report.previous.log_hours,
           projectHoursDelta: report.metrics.project_hours - report.previous.project_hours,
           projectCountDelta: report.metrics.project_count - report.previous.project_count,
+          ticketsAttendedDelta: report.metrics.tickets_attended - report.previous.tickets_attended,
+          previous: report.previous,
+          hasPrevious: hasPrev,
         },
         quality: {
           correctedHours: report.metrics.corrected_hours,
@@ -159,7 +174,12 @@ export default function CollaboratorPeriodReportTab({
                 </CardHeader>
                 <CardContent className="px-4 pb-2">
                   <p className="text-[11px] text-slate-400">
-                    {fmtDelta(report.metrics.worked_hours - report.previous.worked_hours, 'h')}
+                    {fmtDelta(
+                      report.metrics.worked_hours - report.previous.worked_hours,
+                      'h',
+                      report.previous.worked_hours,
+                      hasPrev,
+                    )}
                   </p>
                 </CardContent>
               </Card>
@@ -174,7 +194,12 @@ export default function CollaboratorPeriodReportTab({
                 </CardHeader>
                 <CardContent className="px-4 pb-2">
                   <p className="text-[11px] text-slate-400">
-                    {fmtDelta(report.metrics.log_hours - report.previous.log_hours, 'h')}
+                    {fmtDelta(
+                      report.metrics.log_hours - report.previous.log_hours,
+                      'h',
+                      report.previous.log_hours,
+                      hasPrev,
+                    )}
                   </p>
                 </CardContent>
               </Card>
@@ -189,7 +214,12 @@ export default function CollaboratorPeriodReportTab({
                 </CardHeader>
                 <CardContent className="px-4 pb-2">
                   <p className="text-[11px] text-slate-400">
-                    {fmtDelta(report.metrics.project_hours - report.previous.project_hours, 'h')}
+                    {fmtDelta(
+                      report.metrics.project_hours - report.previous.project_hours,
+                      'h',
+                      report.previous.project_hours,
+                      hasPrev,
+                    )}
                   </p>
                 </CardContent>
               </Card>
@@ -204,10 +234,61 @@ export default function CollaboratorPeriodReportTab({
                 </CardHeader>
                 <CardContent className="px-4 pb-2">
                   <p className="text-[11px] text-slate-400">
-                    {fmtDelta(report.metrics.project_count - report.previous.project_count, 'proj')}
+                    {fmtDelta(
+                      report.metrics.project_count - report.previous.project_count,
+                      'proj',
+                      report.previous.project_count,
+                      hasPrev,
+                    )}
                   </p>
                 </CardContent>
               </Card>
+              <Card className="border-slate-200 dark:border-slate-800 sm:col-span-2 lg:col-span-1">
+                <CardHeader className="pb-1 pt-3 px-4">
+                  <CardDescription className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                    <CheckSquare className="h-3.5 w-3.5 text-violet-500" /> Chamados atendidos
+                  </CardDescription>
+                  <CardTitle className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+                    {report.metrics.tickets_attended}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="px-4 pb-2">
+                  <p className="text-[11px] text-slate-400">
+                    {fmtDelta(
+                      report.metrics.tickets_attended - report.previous.tickets_attended,
+                      'ticket',
+                      report.previous.tickets_attended,
+                      hasPrev,
+                    )}
+                  </p>
+                </CardContent>
+              </Card>
+            </div>
+
+            <div className="rounded-lg border bg-muted/30 p-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Análise automática do sistema
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                {buildAutomaticAnalysis({
+                  operatorName: report.operator_name,
+                  periodStart: periodStartISO,
+                  periodEnd: report.cutoff_date,
+                  totals: {
+                    workedHours: report.metrics.worked_hours,
+                    ticketLogHours: report.metrics.log_hours,
+                    projectHours: report.metrics.project_hours,
+                    projectCount: report.metrics.project_count,
+                    ticketsAttended: report.metrics.tickets_attended,
+                  },
+                  previous: report.previous,
+                  hasPrevious: hasPrev,
+                  quality: {
+                    correctedHours: report.metrics.corrected_hours,
+                    deletedHours: report.metrics.deleted_hours,
+                  },
+                })}
+              </p>
             </div>
 
             <p className="text-xs text-muted-foreground">

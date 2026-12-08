@@ -37,12 +37,14 @@ import {
   type OperatorMetrics,
   type PeriodClosing,
 } from '@/services/period-closing'
-import { fmtDateBR, fmtHours } from '@/lib/period-closing-pdf'
-
-const fmtHoursDelta = (d: number): string => {
-  if (!d || Math.abs(d) < 0.005) return 'estável'
-  return `${d > 0 ? '+' : '−'} ${fmtHours(Math.abs(d))}`
-}
+import {
+  buildAutomaticAnalysis,
+  fmtDateBR,
+  fmtHours,
+  fmtPercentDelta,
+  fmtVariation,
+  hasPreviousPeriod,
+} from '@/lib/period-closing-pdf'
 
 const StatusBadge = ({ status }: { status: string }) => {
   const cfg: Record<string, string> = {
@@ -326,6 +328,7 @@ export default function PeriodClosingPage() {
                     <TableHead className="text-right">Horas de log</TableHead>
                     <TableHead className="text-right">Horas em projetos</TableHead>
                     <TableHead className="text-right">Projetos</TableHead>
+                    <TableHead className="text-right">Chamados atendidos</TableHead>
                     <TableHead className="text-right">Corrigidas</TableHead>
                     <TableHead className="text-right">Excluídas</TableHead>
                     <TableHead className="text-right">vs. anterior</TableHead>
@@ -335,7 +338,7 @@ export default function PeriodClosingPage() {
                 <TableBody>
                   {metrics.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={9} className="text-center text-muted-foreground">
+                      <TableCell colSpan={10} className="text-center text-muted-foreground">
                         Nenhuma atividade no período.
                       </TableCell>
                     </TableRow>
@@ -343,6 +346,7 @@ export default function PeriodClosingPage() {
                   {metrics.map((m) => {
                     const ap = approvalByOperator[m.operator]
                     const delta = m.current.worked_hours - m.previous.worked_hours
+                    const hasPrev = hasPreviousPeriod(m.previous)
                     return (
                       <TableRow key={m.operator}>
                         <TableCell className="font-medium">{m.operator_name}</TableCell>
@@ -356,6 +360,7 @@ export default function PeriodClosingPage() {
                           {fmtHours(m.current.project_hours)}
                         </TableCell>
                         <TableCell className="text-right">{m.current.project_count}</TableCell>
+                        <TableCell className="text-right">{m.current.tickets_attended}</TableCell>
                         <TableCell className="text-right">
                           {m.current.corrected_hours > 0
                             ? fmtHours(m.current.corrected_hours)
@@ -371,7 +376,7 @@ export default function PeriodClosingPage() {
                             delta < -0.005 && 'text-red-600',
                           )}
                         >
-                          {fmtHoursDelta(delta)}
+                          {fmtVariation(delta, m.previous.worked_hours, hasPrev, 'h')}
                         </TableCell>
                         <TableCell className="text-right">
                           {ap?.approved ? (
@@ -399,6 +404,35 @@ export default function PeriodClosingPage() {
                 Dê o aceite por operador no botão de ação da linha — o período só fecha
                 definitivamente quando todos os operadores exigidos estiverem aceitos.
               </p>
+            )}
+
+            {metrics.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Análise automática do sistema</p>
+                {metrics.map((m) => (
+                  <p key={m.operator} className="text-xs text-muted-foreground">
+                    <span className="font-medium text-foreground">{m.operator_name}:</span>{' '}
+                    {buildAutomaticAnalysis({
+                      operatorName: m.operator_name,
+                      periodStart: closing?.started_at || '',
+                      periodEnd: closing?.cutoff_date || '',
+                      totals: {
+                        workedHours: m.current.worked_hours,
+                        ticketLogHours: m.current.log_hours,
+                        projectHours: m.current.project_hours,
+                        projectCount: m.current.project_count,
+                        ticketsAttended: m.current.tickets_attended,
+                      },
+                      previous: m.previous,
+                      hasPrevious: hasPreviousPeriod(m.previous),
+                      quality: {
+                        correctedHours: m.current.corrected_hours,
+                        deletedHours: m.current.deleted_hours,
+                      },
+                    })}
+                  </p>
+                ))}
+              </div>
             )}
           </CardContent>
         </Card>
@@ -437,7 +471,7 @@ export default function PeriodClosingPage() {
                     <p className="text-xs text-muted-foreground">
                       {fmtHours(m.current.worked_hours)} trabalhadas ·{' '}
                       {fmtHours(m.current.log_hours)} de log · {fmtHours(m.current.project_hours)}{' '}
-                      em projetos
+                      em projetos · {m.current.tickets_attended} chamado(s) atendido(s)
                       {ap?.approved_at ? ` · aceito em ${fmtDateBR(ap.approved_at)}` : ''}
                     </p>
                   </div>
