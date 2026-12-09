@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T17:54:45.013Z",
+  "generatedAt": "2026-12-09T19:21:17.405Z",
   "collections": [
     {
       "name": "users",
@@ -881,6 +881,13 @@
           "required": false,
           "system": false,
           "collectionRef": "queues"
+        },
+        {
+          "name": "scope",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["cliente", "interno"]
         }
       ],
       "indexes": ["CREATE INDEX idx_categories_active ON tkt_categories (active)"]
