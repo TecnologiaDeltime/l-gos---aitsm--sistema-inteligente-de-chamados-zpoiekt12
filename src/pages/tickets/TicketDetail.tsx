@@ -220,13 +220,16 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
   // sozinho após a captura, quando refreshTicket traz o campo preenchido.
   const pendingCapture = !!ticket && !ticket.captured_by && !isClosed
 
-  // GATE DE CAPTURA — LANÇAMENTO DE HORAS (v0.0.689): o backend recusa com 400
-  // qualquer lançamento/edição de horas de log ou horas trabalhadas em chamado
-  // aberto não capturado (A0_capture_gate). Aqui calculamos o estado uma vez e
-  // passamos aos diálogos de horas, que exibem o aviso âmbar e desabilitam o
-  // formulário. Isentos: superusuário e role admin (mesma isenção do backend).
+  // GATE DE CAPTURA — LANÇAMENTO DE HORAS E CICLO DE TRABALHO (v0.0.689/694): o
+  // backend recusa com 400 qualquer lançamento/edição de horas de log, horas
+  // trabalhadas, início ou retomada de ciclo em chamado aberto não capturado
+  // (A0_capture_gate e ticket_start_service). Calculamos o estado uma vez e
+  // aplicamos aos diálogos de horas e aos botões de ciclo, que exibem o aviso
+  // âmbar e desabilitam a ação. Isentos: superusuário e role admin (mesma
+  // isenção do backend).
   const captureGateExempt = !!user && (user as { role?: string }).role === 'admin'
-  const hoursGateBlocked = pendingCapture && !captureGateExempt
+  const captureGateBlocked = pendingCapture && !captureGateExempt
+  const hoursGateBlocked = captureGateBlocked
 
   // ---- CRONÔMETRO DO CICLO (Tempo do Ciclo) ----
   // Enquanto o ciclo está EM ANDAMENTO (não pausado, operator_cycle_start
@@ -272,8 +275,21 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
   }
 
   // ---- Ações de CICLO DE TRABALHO (horas do operador; sem tocar no SLA) ----
-  const handleStartWorkCycle = () =>
+  // GATE DE CAPTURA — CICLO (v0.0.694): sem captura, o Play é recusado com a
+  // orientação (o backend também recusa, dupla barreira).
+  const CAPTURE_GATE_MESSAGE =
+    'Capture o chamado antes de iniciar o ciclo de trabalho / lançar horas (regra de gestão de atendimento).'
+  const handleStartWorkCycle = () => {
+    if (captureGateBlocked) {
+      toast({
+        title: 'Chamado não capturado',
+        description: CAPTURE_GATE_MESSAGE,
+        variant: 'destructive',
+      })
+      return
+    }
     runAction(() => startOperatorWorkCycle(id!), 'Ciclo de trabalho iniciado')
+  }
   const handleStopWorkCycle = () =>
     runAction(() => stopOperatorWorkCycle(id!), 'Ciclo de trabalho encerrado')
   const handleResumeWorkCycle = () =>
@@ -332,6 +348,16 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
     try {
       const minutes = parseHHMMToMinutes(newInteractionMinutes)
       if (minutes !== null) {
+        // GATE DE CAPTURA: interação com tempo = log de horas — mesma regra do
+        // backend (A0_capture_gate / ticket_start_service /accompaniment).
+        if (captureGateBlocked) {
+          toast({
+            title: 'Chamado não capturado',
+            description: CAPTURE_GATE_MESSAGE,
+            variant: 'destructive',
+          })
+          return
+        }
         // Interação com tempo = log de horas: debita a franquia do cliente e
         // soma nas horas do chamado (work_hours/accompaniment_seconds) via a
         // rota de acompanhamento (/backend/v1/tickets/{id}/accompaniment).
@@ -611,6 +637,7 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
           cyclePaused={cyclePaused}
           cycleRunning={cycleRunning}
           liveCycleSeconds={liveCycleSeconds}
+          captureGateBlocked={captureGateBlocked}
           openCyclePause={openCyclePause}
           onCycleAction={runAction}
           onCyclePause={() => setShowWorkCyclePause(true)}

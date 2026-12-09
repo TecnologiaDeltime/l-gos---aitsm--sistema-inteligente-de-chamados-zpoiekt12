@@ -35,6 +35,8 @@ interface TicketSheetRightColumnProps {
   cyclePaused: boolean
   cycleRunning: boolean
   liveCycleSeconds: number
+  /** Gate de captura (v0.0.694): chamado aberto não capturado bloqueia ciclo/log. */
+  captureGateBlocked?: boolean
   openCyclePause: WorkCyclePauseRecord | null
   onCycleAction: (fn: () => Promise<unknown>, successTitle: string) => Promise<void>
   onCyclePause: () => void
@@ -73,6 +75,7 @@ export function TicketSheetRightColumn({
   cyclePaused,
   cycleRunning,
   liveCycleSeconds,
+  captureGateBlocked,
   openCyclePause,
   onCycleAction,
   onCyclePause,
@@ -109,11 +112,15 @@ export function TicketSheetRightColumn({
             <Button
               size="sm"
               className="bg-emerald-600 text-white hover:bg-emerald-700"
-              title="Iniciar ciclo de trabalho"
+              title={
+                captureGateBlocked
+                  ? 'Chamado não capturado — capture o chamado antes de iniciar o ciclo de trabalho'
+                  : 'Iniciar ciclo de trabalho'
+              }
               onClick={() =>
                 onCycleAction(() => startOperatorWorkCycle(ticketId), 'Ciclo de trabalho iniciado')
               }
-              disabled={actionLoading}
+              disabled={actionLoading || captureGateBlocked}
             >
               <Play className="mr-1 h-4 w-4" /> Iniciar
             </Button>
@@ -132,10 +139,15 @@ export function TicketSheetRightColumn({
             <Button
               size="sm"
               className="bg-emerald-600 text-white hover:bg-emerald-700"
+              title={
+                captureGateBlocked
+                  ? 'Chamado não capturado — capture o chamado antes de retomar o ciclo de trabalho'
+                  : 'Retomar ciclo de trabalho'
+              }
               onClick={() =>
                 onCycleAction(() => resumeOperatorWorkCycle(ticketId), 'Ciclo de trabalho retomado')
               }
-              disabled={actionLoading}
+              disabled={actionLoading || captureGateBlocked}
             >
               <Play className="mr-1 h-4 w-4" /> Retomar
             </Button>

@@ -169,9 +169,10 @@ routerAdd(
       })
     }
 
-    // Gate de captura (v0.0.689): chamado aberto não capturado não recebe horas
-    // de log. Isentos: superuser, role admin e chamados fechados/resolvidos.
-    // (A gravação abaixo usa $app.save() e não dispara o gate de request.)
+    // Gate de captura (v0.0.689, mensagem corrigida v0.0.694): chamado aberto
+    // não capturado não inicia o atendimento. Isentos: superuser, role admin e
+    // chamados fechados/resolvidos. (A gravação abaixo usa $app.save() e não
+    // dispara o gate de request.)
     var isSuperuser = false
     try {
       isSuperuser = e.hasSuperuserAuth()
@@ -194,7 +195,7 @@ routerAdd(
       if (!gateCaptured && !isGateExemptStatus) {
         return e.json(400, {
           error:
-            'Chamado não capturado — capture o chamado antes de lançar horas (regra de gestão de atendimento).',
+            'Chamado não capturado — capture o chamado antes de iniciar o atendimento (regra de gestão de atendimento).',
         })
       }
     }
@@ -778,6 +779,40 @@ routerAdd(
       return e.json(400, { error: 'Não é possível iniciar ciclo em chamado finalizado' })
     }
 
+    // Gate de captura (v0.0.694): chamado aberto não capturado não inicia ciclo
+    // de trabalho. Isentos: superuser e role admin (mesma isenção dos demais
+    // gates A0). A gravação abaixo usa $app.save() e não dispara o gate de
+    // request de A0_capture_gate — por isso a checagem é INLINE aqui.
+    var isSuperuserWC = false
+    try {
+      isSuperuserWC = e.hasSuperuserAuth()
+    } catch (_) {}
+    var isAdminWC = false
+    try {
+      isAdminWC = userId && String(e.auth.getString('role') || '') === 'admin'
+    } catch (_) {}
+    if (!isSuperuserWC && !isAdminWC) {
+      var gateCapturedWC = ''
+      try {
+        gateCapturedWC = String(ticket.getString('captured_by') || '')
+      } catch (_) {}
+      if (!gateCapturedWC) {
+        $app
+          .logger()
+          .warn(
+            'ticket_start_service: ciclo de trabalho bloqueado sem captura',
+            'ticket',
+            id,
+            'user',
+            userId,
+          )
+        return e.json(400, {
+          error:
+            'Chamado não capturado — capture o chamado antes de iniciar o ciclo de trabalho (regra de gestão de atendimento).',
+        })
+      }
+    }
+
     var existingCycleStart = ticket.getString('operator_cycle_start')
     if (existingCycleStart) {
       return e.json(200, {
@@ -1173,6 +1208,40 @@ routerAdd(
       return e.json(400, { error: 'Não é possível retomar ciclo em chamado finalizado' })
     }
 
+    // Gate de captura (v0.0.694): chamado aberto não capturado não retoma ciclo
+    // de trabalho. Isentos: superuser e role admin (mesma isenção dos demais
+    // gates A0). A gravação abaixo usa $app.save() e não dispara o gate de
+    // request de A0_capture_gate — por isso a checagem é INLINE aqui.
+    var isSuperuserRS = false
+    try {
+      isSuperuserRS = e.hasSuperuserAuth()
+    } catch (_) {}
+    var isAdminRS = false
+    try {
+      isAdminRS = userId && String(e.auth.getString('role') || '') === 'admin'
+    } catch (_) {}
+    if (!isSuperuserRS && !isAdminRS) {
+      var gateCapturedRS = ''
+      try {
+        gateCapturedRS = String(ticket.getString('captured_by') || '')
+      } catch (_) {}
+      if (!gateCapturedRS) {
+        $app
+          .logger()
+          .warn(
+            'ticket_start_service: retomada de ciclo bloqueada sem captura',
+            'ticket',
+            id,
+            'user',
+            userId,
+          )
+        return e.json(400, {
+          error:
+            'Chamado não capturado — capture o chamado antes de iniciar o ciclo de trabalho (regra de gestão de atendimento).',
+        })
+      }
+    }
+
     // BLOQUEIO DE CICLO DUPLO: helper 100% inline (JSVM — funções de topo de
     // arquivo NÃO são visíveis dentro dos callbacks). Se o operador já tem
     // ciclo aberto em OUTRO chamado (não finalizado), a Retomada é recusada 409.
@@ -1360,6 +1429,47 @@ routerAdd(
         error:
           'Chamado não encontrado (pode ter sido removido por outro usuário). Atualize a lista e tente novamente.',
       })
+    }
+
+    // Gate de captura (v0.0.694): chamado aberto não capturado não recebe horas
+    // de log. Isentos: superuser, role admin e chamados finalizados (mesma
+    // isenção dos demais gates A0). A gravação abaixo usa $app.save() e não
+    // dispara o gate de request de A0_capture_gate — por isso a checagem é
+    // INLINE aqui.
+    var isSuperuserAC = false
+    try {
+      isSuperuserAC = e.hasSuperuserAuth()
+    } catch (_) {}
+    var isAdminAC = false
+    try {
+      isAdminAC = userId && String(e.auth.getString('role') || '') === 'admin'
+    } catch (_) {}
+    if (!isSuperuserAC && !isAdminAC) {
+      var gateCapturedAC = ''
+      try {
+        gateCapturedAC = String(ticket.getString('captured_by') || '')
+      } catch (_) {}
+      var gateStatusAC = ''
+      try {
+        gateStatusAC = String(ticket.getString('status') || '')
+      } catch (_) {}
+      var isGateExemptAC =
+        gateStatusAC === 'Resolvido' || gateStatusAC === 'Encerrado' || gateStatusAC === 'Cancelado'
+      if (!gateCapturedAC && !isGateExemptAC) {
+        $app
+          .logger()
+          .warn(
+            'ticket_start_service: horas de acompanhamento bloqueadas sem captura',
+            'ticket',
+            id,
+            'user',
+            userId,
+          )
+        return e.json(400, {
+          error:
+            'Chamado não capturado — capture o chamado antes de lançar horas (regra de gestão de atendimento).',
+        })
+      }
     }
 
     // Formata tempo gasto em HH:MM:SS
