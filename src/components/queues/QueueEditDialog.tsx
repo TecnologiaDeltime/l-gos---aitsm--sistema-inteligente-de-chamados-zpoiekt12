@@ -289,9 +289,15 @@ export function QueueEditDialog({ queue, open, onOpenChange, onSaved }: QueueEdi
             </div>
             <div className="max-h-32 overflow-y-auto rounded-md border">
               {allCategories
-                // Fila de atendimento externo (N1/N2/N3) lista apenas categorias
-                // de escopo cliente; fila interna (N4) lista apenas escopo interno.
-                .filter((c) => isCategoryVisibleForScope(c, level === 'N4' ? 'interno' : 'cliente'))
+                // Fila de atendimento externo (Nível 1/2/3, Consultoria) lista apenas
+                // categorias de escopo cliente; fila interna (Backoffice/
+                // Administrativo) lista apenas escopo interno.
+                .filter((c) =>
+                  isCategoryVisibleForScope(
+                    c,
+                    level === 'Backoffice' || level === 'Administrativo' ? 'interno' : 'cliente',
+                  ),
+                )
                 .filter((c) => !categories.includes(c.id))
                 .map((c) => (
                   <button
