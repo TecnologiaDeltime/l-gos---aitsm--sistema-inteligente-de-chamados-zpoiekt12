@@ -1150,6 +1150,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         path: '/settings?tab=operator_company',
       },
       {
+        key: 'settings_team_ticket_notify',
+        label: 'Notificação por Equipe no Chamado',
+        description:
+          'Configurar o alerta que notifica os operadores da equipe/fila do chamado (multi-equipe) quando um chamado é aberto direcionado à equipe ou reatribuído para outra — sino e e-mail, gerido na Central de Alertas',
+        path: '/settings?tab=email_alerts',
+      },
+      {
         key: 'settings_email_alerts',
         label: 'Central de Alertas por E-mail',
         description:

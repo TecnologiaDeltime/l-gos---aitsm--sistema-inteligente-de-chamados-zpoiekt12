@@ -18,6 +18,9 @@ const TYPE_LABELS: Record<string, string> = {
   Aprovação: 'Aprovação',
   Sistema: 'Sistema',
   Alerta: 'Alerta',
+  StaleTicket: 'Chamado Estagnado',
+  RetainedTicket: 'Chamado Retido',
+  TeamAssignment: 'Atribuição de Equipe',
 }
 
 export default function NotificationsPage() {
