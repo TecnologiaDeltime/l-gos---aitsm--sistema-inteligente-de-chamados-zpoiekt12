@@ -33,7 +33,12 @@ import {
 } from '@/services/companies'
 import { usePermissions } from '@/hooks/use-permissions'
 
-import { getCategories, type CategoryRecord } from '@/services/categories'
+import {
+  getCategories,
+  isCategoryVisibleForScope,
+  type CategoryRecord,
+  type CategoryScope,
+} from '@/services/categories'
 import { getEquipments, type EquipmentRecord } from '@/services/equipments'
 import {
   getConfigurationItemsByCompany,
@@ -256,14 +261,28 @@ export default function TicketCreate() {
     findEquipmentsForContact,
   ])
 
+  // Escopo do chamado decide o catálogo: interno só vê categorias de escopo
+  // interno; cliente (default) só vê categorias de escopo cliente. Categorias
+  // sem escopo (legado) ficam visíveis em ambos.
+  const categoryScope: CategoryScope = ticketScope === 'internal' ? 'interno' : 'cliente'
+
   const parentCategories = useMemo(() => {
-    return categories.filter((c) => !c.parent && c.active !== false)
-  }, [categories])
+    return categories.filter(
+      (c) => !c.parent && c.active !== false && isCategoryVisibleForScope(c, categoryScope),
+    )
+  }, [categories, categoryScope])
 
   const subcategoriesOfMain = useMemo(() => {
     if (!mainCategory) return []
     return categories.filter((c) => c.parent === mainCategory && c.active !== false)
   }, [categories, mainCategory])
+
+  // Trocou o escopo do chamado (Cliente ↔ Interno)? Limpa a seleção de categoria
+  // para nunca carregar uma atividade de outro escopo no envio.
+  useEffect(() => {
+    setMainCategory('')
+    setSubActivity('')
+  }, [categoryScope])
 
   const handleMainCategoryChange = (parentId: string) => {
     setMainCategory(parentId)

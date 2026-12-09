@@ -92,8 +92,9 @@ export const safeDeleteCategory = async (cat: CategoryRecord): Promise<{ soft: b
 
 export {
   getCategories,
+  isCategoryVisibleForScope,
   createCategory,
   updateCategory,
   deleteCategory,
 } from '@/services/categories'
-export type { CategoryRecord } from '@/services/categories'
+export type { CategoryRecord, CategoryScope } from '@/services/categories'

@@ -266,6 +266,7 @@ export function TicketSheetRightColumn({
             currentCategoryId={ticket.category}
             currentSubcategoryId={ticket.subcategory}
             canEdit={!isClosed}
+            ticketScope={ticket.is_internal ? 'interno' : 'cliente'}
             onUpdated={onCategoryUpdated}
           />
         </TicketSheetCard>

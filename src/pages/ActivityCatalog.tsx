@@ -17,12 +17,33 @@ import {
   deleteActivitySafely,
   CategoryRecord,
 } from '@/services/activity-catalog'
-import { updateCategory } from '@/services/categories'
+import { updateCategory, type CategoryScope } from '@/services/categories'
 import { getQueues, QueueRecord } from '@/services/queues'
 import { useRealtime } from '@/hooks/use-realtime'
 import { useToast } from '@/hooks/use-toast'
 import { usePermissions } from '@/hooks/use-permissions'
 import { formatMinutes } from '@/lib/duration'
+
+const SCOPE_LABEL: Record<CategoryScope, string> = {
+  cliente: 'Cliente',
+  interno: 'Interno',
+}
+
+function ScopeBadge({ scope }: { scope?: CategoryScope }) {
+  if (!scope) return null
+  return (
+    <Badge
+      variant="outline"
+      className={
+        scope === 'interno'
+          ? 'text-[10px] border-violet-300 bg-violet-50 text-violet-700 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-300'
+          : 'text-[10px] border-sky-300 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300'
+      }
+    >
+      {SCOPE_LABEL[scope]}
+    </Badge>
+  )
+}
 
 export default function ActivityCatalog() {
   const { toast } = useToast()
@@ -187,6 +208,7 @@ export default function ActivityCatalog() {
                       'Equipe vinculada'}
                   </Badge>
                 )}
+                <ScopeBadge scope={main.scope} />
                 {!main.active && (
                   <Badge variant="outline" className="text-red-600">
                     Inativo
@@ -270,6 +292,7 @@ export default function ActivityCatalog() {
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    <ScopeBadge scope={main.scope} />
                     <Badge variant="outline" className="text-[10px]">
                       {sub.impact}
                     </Badge>

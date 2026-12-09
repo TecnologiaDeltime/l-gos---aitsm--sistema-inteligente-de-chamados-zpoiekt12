@@ -2,9 +2,13 @@ import pb from '@/lib/pocketbase/client'
 
 export type ActivityTicketType = 'Incidente' | 'Requisição de Serviço' | 'Dúvida' | 'Visita Técnica'
 
+/** Escopo da categoria: 'cliente' (portais/abertura externa) ou 'interno' (chamados internos). */
+export type CategoryScope = 'cliente' | 'interno'
+
 export interface CategoryRecord {
   id: string
   name: string
+  scope?: CategoryScope
   description?: string
   parent?: string
   active?: boolean
@@ -25,6 +29,16 @@ export const getCategories = (includeDeleted: boolean = false) =>
     sort: 'name',
     expand: 'parent,queue',
   })
+
+export const isCategoryVisibleForScope = (
+  cat: Pick<CategoryRecord, 'scope'> | undefined | null,
+  scope: CategoryScope,
+) => {
+  // Categorias sem escopo (legado/pré-migração) ficam visíveis em ambos os contextos.
+  const catScope = cat?.scope
+  if (!catScope) return true
+  return catScope === scope
+}
 
 export const getCategoryById = (id: string) =>
   pb.collection('tkt_categories').getOne<CategoryRecord>(id)

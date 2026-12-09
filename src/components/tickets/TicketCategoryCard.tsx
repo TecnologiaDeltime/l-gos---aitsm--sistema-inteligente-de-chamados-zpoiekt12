@@ -11,7 +11,12 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tag, Check, Loader2, Sparkles, AlertCircle, RefreshCw } from 'lucide-react'
-import { getCategories, type CategoryRecord } from '@/services/categories'
+import {
+  getCategories,
+  isCategoryVisibleForScope,
+  type CategoryRecord,
+  type CategoryScope,
+} from '@/services/categories'
 import { updateTicket } from '@/services/tickets'
 import { recordOperatorCorrection } from '@/services/portal-triage'
 import { useToast } from '@/hooks/use-toast'
@@ -21,6 +26,8 @@ interface TicketCategoryCardProps {
   currentCategoryId?: string
   currentSubcategoryId?: string
   canEdit: boolean
+  /** Escopo do chamado: restringe o catálogo oferecido (interno|cliente). */
+  ticketScope?: CategoryScope
   onUpdated?: () => void
 }
 
@@ -29,6 +36,7 @@ export const TicketCategoryCard: React.FC<TicketCategoryCardProps> = ({
   currentCategoryId,
   currentSubcategoryId,
   canEdit,
+  ticketScope,
   onUpdated,
 }) => {
   const { toast } = useToast()
@@ -62,8 +70,16 @@ export const TicketCategoryCard: React.FC<TicketCategoryCardProps> = ({
     }
   }, [])
 
-  // Atividades principais (sem parent)
-  const mainCategories = categories.filter((c) => !c.parent)
+  // Atividades principais (sem parent), restritas ao escopo do chamado (0.0.700):
+  // interno só lista escopo interno; cliente só lista escopo cliente. A categoria
+  // atual do chamado fica visível mesmo se for de outro escopo (legado).
+  const mainCategories = categories.filter(
+    (c) =>
+      !c.parent &&
+      (isCategoryVisibleForScope(c, ticketScope) ||
+        c.id === currentCategoryId ||
+        c.id === selectedCategory),
+  )
   // Subatividades da categoria selecionada
   const subcategories = categories.filter((c) => c.parent && c.parent === selectedCategory)
 

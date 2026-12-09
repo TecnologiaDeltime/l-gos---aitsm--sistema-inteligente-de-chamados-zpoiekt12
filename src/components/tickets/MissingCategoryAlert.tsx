@@ -18,7 +18,12 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
-import { getCategories, type CategoryRecord } from '@/services/categories'
+import {
+  getCategories,
+  isCategoryVisibleForScope,
+  type CategoryRecord,
+  type CategoryScope,
+} from '@/services/categories'
 import { updateTicket, type TicketRecord } from '@/services/tickets'
 
 interface MissingCategoryAlertProps {
@@ -27,6 +32,8 @@ interface MissingCategoryAlertProps {
   capturePending: boolean
   /** true quando o operador pode editar categoria/subcategoria (tickets_categoria_edit). */
   canEditCategory: boolean
+  /** Escopo do chamado: só oferece categorias compatíveis (interno|cliente). */
+  ticketScope: CategoryScope
   onCapture: () => Promise<unknown>
   onUpdated: () => void
 }
@@ -42,6 +49,7 @@ export function MissingCategoryAlert({
   ticket,
   capturePending,
   canEditCategory,
+  ticketScope,
   onCapture,
   onUpdated,
 }: MissingCategoryAlertProps) {
@@ -74,9 +82,14 @@ export function MissingCategoryAlert({
     }
   }, [missing, categories.length])
 
+  // Filtro por ESCOPO (0.0.700): só ofertas categorias compatíveis com o chamado
+  // — interno só lista escopo interno; cliente (portais) só lista escopo cliente.
   const parents = useMemo(
-    () => categories.filter((c) => !c.parent && c.active !== false),
-    [categories],
+    () =>
+      categories.filter(
+        (c) => !c.parent && c.active !== false && isCategoryVisibleForScope(c, ticketScope),
+      ),
+    [categories, ticketScope],
   )
   const subs = useMemo(
     () => categories.filter((c) => c.parent && c.parent === categoryId && c.active !== false),

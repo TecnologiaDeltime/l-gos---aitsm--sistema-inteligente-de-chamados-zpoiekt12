@@ -493,6 +493,7 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
           ticket={ticket}
           capturePending={pendingCapture}
           canEditCategory={canEditCategory}
+          ticketScope={ticket.is_internal ? 'interno' : 'cliente'}
           onCapture={async () => {
             await captureTicket(id!)
             await refreshTicket()

@@ -17,7 +17,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { CategoryRecord, createCategory, updateCategory } from '@/services/categories'
+import {
+  CategoryRecord,
+  CategoryScope,
+  createCategory,
+  updateCategory,
+} from '@/services/categories'
 import { getQueues, QueueRecord } from '@/services/queues'
 import { computePriority, IMPACT_VALUES, URGENCY_VALUES } from '@/lib/itil-matrix'
 import { PriorityBadge } from '@/components/PriorityBadge'
@@ -59,6 +64,7 @@ export function ActivityCatalogDialog({
   const [slaResponse, setSlaResponse] = useState('')
   const [slaSolution, setSlaSolution] = useState('')
   const [active, setActive] = useState(true)
+  const [scope, setScope] = useState<CategoryScope>('cliente')
   const [saving, setSaving] = useState(false)
   const [slaError, setSlaError] = useState('')
 
@@ -88,11 +94,21 @@ export function ActivityCatalogDialog({
           : '',
       )
       setActive(editingCategory?.active ?? true)
+      // Escopo: na subatividade herda do pai (sem seletor próprio); na atividade
+      // principal, é escolhido aqui (padrão cliente).
+      const inheritedScope =
+        (editingCategory?.parent || presetParent
+          ? mainCategories.find((c) => c.id === (editingCategory?.parent || presetParent))?.scope
+          : editingCategory?.scope) || 'cliente'
+      setScope(inheritedScope as CategoryScope)
       setSlaError('')
     }
-  }, [open, editingCategory, presetParent])
+  }, [open, editingCategory, presetParent, mainCategories])
 
   const isSub = !!parent
+  // Escopo em vigor: subatividade sempre herda da principal selecionada no diálogo.
+  const parentCat = mainCategories.find((c) => c.id === parent)
+  const effectiveScope = (isSub ? parentCat?.scope : scope) || 'cliente'
   const computedPriority = isSub ? computePriority(impact, urgency) : ''
 
   // Validação client-side de duplicidade (defesa extra — o backend também bloqueia):
@@ -182,6 +198,8 @@ export function ActivityCatalogDialog({
         description,
         parent: parent || undefined,
         active,
+        // Escopo: atividade principal define o próprio; subatividade herda do pai.
+        scope: effectiveScope as CategoryScope,
         queue: queueId || undefined,
         ...(isSub
           ? {
@@ -272,6 +290,39 @@ export function ActivityCatalogDialog({
                 : 'Atividade Principal agrupadora. Dispensa Tipo de Chamado, Impacto, Urgência e SLAs (definidos nas subatividades).'}
             </p>
           </div>
+
+          {!isSub && (
+            <div className="space-y-1">
+              <Label className="text-xs">Escopo da Categoria *</Label>
+              <Select value={scope} onValueChange={(v) => setScope(v as CategoryScope)}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Selecione o escopo" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="cliente">Cliente (chamados de portais/clientes)</SelectItem>
+                  <SelectItem value="interno">Interno (chamados internos da empresa)</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-muted-foreground">
+                Define onde a categoria pode ser usada: chamados de clientes (portais) ou chamados
+                internos. Subatividades herdam o escopo da atividade principal.
+              </p>
+            </div>
+          )}
+          {isSub && (
+            <div className="space-y-1">
+              <Label className="text-xs">Escopo da Categoria</Label>
+              <Input
+                value={effectiveScope === 'interno' ? 'Interno (herdado)' : 'Cliente (herdado)'}
+                readOnly
+                disabled
+                className="h-9 text-sm bg-muted"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                O escopo da subatividade é herdado da atividade principal.
+              </p>
+            </div>
+          )}
 
           <div className="space-y-1">
             <Label className="text-xs flex items-center gap-1.5">
