@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import type { CategoryScope } from '@/services/categories'
 
 /**
  * portal-triage.ts — serviço de triagem automática por IA do Portal do Cliente.
@@ -235,6 +236,7 @@ export const getPortalTriageHistory = async (
 export async function suggestTriageForText(params: {
   title: string
   description?: string
+  scope?: CategoryScope
 }): Promise<TriageSuggestionResult | null> {
   const cleanTitle = (params.title || '').trim()
   const cleanDesc = (params.description || '').trim()
@@ -249,6 +251,7 @@ export async function suggestTriageForText(params: {
       body: {
         title: cleanTitle,
         description: cleanDesc,
+        scope: params.scope || 'cliente',
       },
     })
     return res || null

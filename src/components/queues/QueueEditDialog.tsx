@@ -22,7 +22,11 @@ import { Badge } from '@/components/ui/badge'
 import { X } from 'lucide-react'
 import { QueueRecord, QueueLevel, QUEUE_LEVELS, updateQueue } from '@/services/queues'
 import { getUsers, UserItem } from '@/services/users'
-import { getCategories, CategoryRecord } from '@/services/categories'
+import {
+  getCategories,
+  isCategoryVisibleForScope,
+  type CategoryRecord,
+} from '@/services/categories'
 import { getCompanies, CompanyRecord } from '@/services/companies'
 import { useToast } from '@/hooks/use-toast'
 import { extractFieldErrors, type FieldErrors } from '@/lib/pocketbase/errors'

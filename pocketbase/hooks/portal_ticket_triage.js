@@ -183,6 +183,11 @@ routerAdd(
     const ticketNumber = ticket.getString('number') || ticket.id
     dbg.push('chamado carregado: ' + ticketNumber + ' | "' + title + '"')
 
+    // Escopo do catálogo: chamado interno → categorias internas;
+    // chamado de cliente/portal → categorias de cliente.
+    const ticketScope = ticket.getBool('is_internal') ? 'interno' : 'cliente'
+    dbg.push('escopo do catálogo: ' + ticketScope)
+
     // 2. Ler configurações globais
     let triageEnabled = true
     let minConfidence = 0.45
@@ -242,6 +247,9 @@ routerAdd(
       for (let rc = 0; rc < rawCats.length; rc++) {
         if (rawCats[rc].getBool('deleted')) continue
         if (rawCats[rc].get('active') === false) continue
+        // Filtro por escopo: nunca oferecer à IA categorias de outro escopo
+        const catScope = rawCats[rc].getString('scope') || 'cliente'
+        if (catScope !== ticketScope) continue
         allCategories.push(rawCats[rc])
       }
     } catch (errCats) {
@@ -926,12 +934,18 @@ routerAdd(
     // 2. Montar catálogo completo de atividades e subatividades
     // CONFORMIDADE: nunca oferecer à IA atividades EXCLUÍDAS (soft-delete) ou
     // inativas (mesma regra do bloco de triagem acima).
+    // ESCOPO: rotas de sugestão usam categorias de CLIENTE (portal do cliente
+    // e chamados filhos herdam a modalidade do chamado pai).
+    const suggestScope = body.scope === 'interno' ? 'interno' : 'cliente'
     let allCategories = []
     try {
       const rawCats2 = $app.findRecordsByFilter('tkt_categories', 'id != ""', 'name', 0, 0)
       for (let rc2 = 0; rc2 < rawCats2.length; rc2++) {
         if (rawCats2[rc2].getBool('deleted')) continue
         if (rawCats2[rc2].get('active') === false) continue
+        // Filtro por escopo: nunca oferecer à IA categorias de outro escopo
+        const catScope2 = rawCats2[rc2].getString('scope') || 'cliente'
+        if (catScope2 !== suggestScope) continue
         allCategories.push(rawCats2[rc2])
       }
     } catch (_) {}

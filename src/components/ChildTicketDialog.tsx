@@ -21,7 +21,12 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { createTicket, TicketRecord } from '@/services/tickets'
-import { getCategories, CategoryRecord } from '@/services/categories'
+import {
+  getCategories,
+  isCategoryVisibleForScope,
+  type CategoryRecord,
+  type CategoryScope,
+} from '@/services/categories'
 import { getContract, ContractRecord } from '@/services/contracts'
 import { getCompanyDepartments, CompanyDepartmentRecord } from '@/services/companies'
 import { calculateSlaFromMinutes } from '@/lib/sla-utils'
@@ -56,6 +61,10 @@ export function ChildTicketDialog({
 }: ChildTicketDialogProps) {
   const { toast } = useToast()
 
+  // O chamado filho herda a modalidade do pai: interno só oferece categorias
+  // de escopo interno; chamado de cliente só oferece categorias de cliente.
+  const childScope: CategoryScope = parent.is_internal ? 'interno' : 'cliente'
+
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [department, setDepartment] = useState(parent.department || '')
@@ -81,10 +90,14 @@ export function ChildTicketDialog({
   const [aiLoading, setAiLoading] = useState(false)
   const [aiApplied, setAiApplied] = useState(false)
 
-  // Categorias pai (atividades principais)
+  // Categorias pai (atividades principais) — filtradas pelo escopo do chamado filho
   const parentCategories = useMemo(
-    () => categories.filter((c) => !c.parent && c.active !== false && !c.deleted),
-    [categories],
+    () =>
+      categories.filter(
+        (c) =>
+          !c.parent && c.active !== false && !c.deleted && isCategoryVisibleForScope(c, childScope),
+      ),
+    [categories, childScope],
   )
 
   // Subatividades pertencentes à categoria principal selecionada
@@ -187,6 +200,7 @@ export function ChildTicketDialog({
         const result = await suggestTriageForText({
           title: trimmedTitle,
           description: trimmedDesc,
+          scope: childScope,
         })
         if (result && result.category_id) {
           setAiSuggestion(result)
