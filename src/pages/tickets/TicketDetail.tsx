@@ -59,6 +59,7 @@ import { TicketSheetTabs, type HistoryRecord } from '@/components/tickets/Ticket
 import { TicketSheetRightColumn } from '@/components/tickets/TicketSheetRightColumn'
 import { TicketSheetHeader } from '@/components/tickets/TicketSheetHeader'
 import { PendingCaptureAlert } from '@/components/tickets/PendingCaptureAlert'
+import { MissingCategoryAlert } from '@/components/tickets/MissingCategoryAlert'
 import { DeleteTicketDialog } from '@/components/tickets/DeleteTicketDialog'
 import { parseHHMMToMinutes, formatSeconds } from '@/lib/duration'
 import { getErrorMessage, getServerValidationMessage } from '@/lib/pocketbase/errors'
@@ -220,6 +221,13 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
   // sozinho após a captura, quando refreshTicket traz o campo preenchido.
   const pendingCapture = !!ticket && !ticket.captured_by && !isClosed
 
+  // GATE DE CATEGORIA (v0.0.697): chamado sem Categoria principal E Atividade
+  // (subcategory) não pode ser capturado — o hook A0_ticket_capture recusa com
+  // 400 e a faixa vermelha (MissingCategoryAlert) orienta o operador a
+  // classificar (manualmente ou pela IA) antes. Some sozinho quando os dois
+  // campos passam a existir (refreshTicket após "Categorizar agora").
+  const missingCategory = !!ticket && !isClosed && (!ticket.category || !ticket.subcategory)
+
   // GATE DE CAPTURA — LANÇAMENTO DE HORAS E CICLO DE TRABALHO (v0.0.689/694): o
   // backend recusa com 400 qualquer lançamento/edição de horas de log, horas
   // trabalhadas, início ou retomada de ciclo em chamado aberto não capturado
@@ -279,7 +287,20 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
   // orientação (o backend também recusa, dupla barreira).
   const CAPTURE_GATE_MESSAGE =
     'Capture o chamado antes de iniciar o ciclo de trabalho / lançar horas (regra de gestão de atendimento).'
+  const CATEGORY_GATE_MESSAGE =
+    'Chamado não pode ser capturado sem Categoria e atividade — classifique o chamado (manualmente ou pela IA) antes de capturar.'
   const handleStartWorkCycle = () => {
+    // GATE DE CATEGORIA (v0.0.697): sem Categoria + Atividade, o Play do ciclo
+    // é recusado com a orientação de classificar o chamado (o backend também
+    // recusa a captura sem categoria — dupla barreira).
+    if (missingCategory) {
+      toast({
+        title: 'Chamado sem Categoria e atividade',
+        description: CATEGORY_GATE_MESSAGE,
+        variant: 'destructive',
+      })
+      return
+    }
     if (captureGateBlocked) {
       toast({
         title: 'Chamado não capturado',
@@ -348,6 +369,16 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
     try {
       const minutes = parseHHMMToMinutes(newInteractionMinutes)
       if (minutes !== null) {
+        // GATE DE CATEGORIA (v0.0.697): sem Categoria + Atividade, interação
+        // com tempo (log de horas) é recusada antes do gate de captura.
+        if (missingCategory) {
+          toast({
+            title: 'Chamado sem Categoria e atividade',
+            description: CATEGORY_GATE_MESSAGE,
+            variant: 'destructive',
+          })
+          return
+        }
         // GATE DE CAPTURA: interação com tempo = log de horas — mesma regra do
         // backend (A0_capture_gate / ticket_start_service /accompaniment).
         if (captureGateBlocked) {
@@ -442,7 +473,7 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
         variant={variant}
         onBack={() => navigate('/tickets')}
         actionLoading={actionLoading}
-        canCapture={canCapture && !isClosed && !ticket.captured_at}
+        canCapture={canCapture && !isClosed && !ticket.captured_at && !missingCategory}
         onCapture={handleCapture}
         capturedLabel={
           ticket.captured_at
@@ -452,6 +483,23 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
         canDelete={canDeleteTicket}
         onDelete={() => setShowDelete(true)}
       />
+
+      {/* GATE DE CATEGORIA (v0.0.697) — faixa vermelha de categoria ausente,
+          ANTES da faixa âmbar de captura pendente: orienta o operador a
+          classificar o chamado (manualmente ou pela IA) via "Categorizar agora".
+          Some sozinho após salvar categoria (refreshTicket). */}
+      {missingCategory && (
+        <MissingCategoryAlert
+          ticket={ticket}
+          capturePending={pendingCapture}
+          canEditCategory={canEditCategory}
+          onCapture={async () => {
+            await captureTicket(id!)
+            await refreshTicket()
+          }}
+          onUpdated={refreshTicket}
+        />
+      )}
 
       {/* Alerta de captura pendente — some imediatamente após capturar, pois
           refreshTicket recarrega o chamado e captured_by passa a existir */}

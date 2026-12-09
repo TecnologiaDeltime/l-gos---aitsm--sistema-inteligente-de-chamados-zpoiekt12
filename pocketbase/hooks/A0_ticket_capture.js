@@ -195,6 +195,50 @@ routerAdd(
       })
     }
 
+    // ---------- GATE DE CATEGORIA (v0.0.697) ----------
+    // Chamado sem Categoria principal e/ou Atividade (subcategoria) NÃO pode
+    // ser capturado: o operador precisa classificar o chamado (manualmente ou
+    // pela IA) antes. Categoria apontando para registro com deleted=true ou
+    // active=false na coleção tkt_categories conta como ausente (soft-delete).
+    // Isentos: os mesmos admins/perfis de captura já validados acima — o gate
+    // vale para todo mundo que consegue CHEGAR até aqui.
+    var gateCatId = ticket.getString('category')
+    var gateSubId = ticket.getString('subcategory')
+    if (!gateCatId || !gateSubId) {
+      return e.json(400, {
+        error:
+          'Chamado não pode ser capturado sem Categoria e atividade — classifique o chamado (manualmente ou pela IA) antes de capturar.',
+      })
+    }
+    try {
+      var gateCatRec = $app.findRecordById('tkt_categories', gateCatId)
+      if (!gateCatRec || gateCatRec.getBool('deleted') || !gateCatRec.getBool('active')) {
+        return e.json(400, {
+          error:
+            'Chamado não pode ser capturado sem Categoria e atividade — classifique o chamado (manualmente ou pela IA) antes de capturar.',
+        })
+      }
+    } catch (_) {
+      return e.json(400, {
+        error:
+          'Chamado não pode ser capturado sem Categoria e atividade — classifique o chamado (manualmente ou pela IA) antes de capturar.',
+      })
+    }
+    try {
+      var gateSubRec = $app.findRecordById('tkt_categories', gateSubId)
+      if (!gateSubRec || gateSubRec.getBool('deleted') || !gateSubRec.getBool('active')) {
+        return e.json(400, {
+          error:
+            'Chamado não pode ser capturado sem Categoria e atividade — classifique o chamado (manualmente ou pela IA) antes de capturar.',
+        })
+      }
+    } catch (_) {
+      return e.json(400, {
+        error:
+          'Chamado não pode ser capturado sem Categoria e atividade — classifique o chamado (manualmente ou pela IA) antes de capturar.',
+      })
+    }
+
     var nowIso = new Date().toISOString()
     var nowTime = new Date(nowIso).getTime()
 
