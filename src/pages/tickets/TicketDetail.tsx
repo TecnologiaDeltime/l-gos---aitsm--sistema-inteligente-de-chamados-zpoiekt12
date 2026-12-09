@@ -593,6 +593,7 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
             history={history}
             attachments={attachments}
             isClosed={isClosed}
+            captureGateBlocked={captureGateBlocked}
             sendingInteraction={sendingInteraction}
             newInteraction={newInteraction}
             newInteractionMinutes={newInteractionMinutes}

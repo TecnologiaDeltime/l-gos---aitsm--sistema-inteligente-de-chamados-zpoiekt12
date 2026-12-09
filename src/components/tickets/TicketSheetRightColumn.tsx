@@ -106,26 +106,31 @@ export function TicketSheetRightColumn({
       {/* Ciclo de Trabalho — botões Play/Pause ACIMA do card (única ocorrência
           na ficha: o Play duplicado do cabeçalho foi removido e a dica "?"
           sobre o ciclo de trabalho veio para cá, junto ao Play permanente) */}
+      {/* GATE DE CAPTURA (v0.0.696): sem captura, os botões de ciclo NEM APARECEM
+          — no lugar, a orientação (a faixa âmbar "Capturar agora" no topo da
+          ficha executa a ação). Capturado ou encerrado: comportamento normal. */}
       {canPauseWorkCycle && (
         <div className="flex flex-wrap items-center gap-2">
-          {!ticket.operator_cycle_start && (
+          {captureGateBlocked && (
+            <p className="rounded-lg border border-amber-500/40 bg-amber-500/[0.06] px-3 py-2 text-xs font-medium text-amber-800 dark:text-amber-300">
+              Capture o chamado antes de iniciar o ciclo de trabalho (regra de gestão de
+              atendimento).
+            </p>
+          )}
+          {!captureGateBlocked && !ticket.operator_cycle_start && (
             <Button
               size="sm"
               className="bg-emerald-600 text-white hover:bg-emerald-700"
-              title={
-                captureGateBlocked
-                  ? 'Chamado não capturado — capture o chamado antes de iniciar o ciclo de trabalho'
-                  : 'Iniciar ciclo de trabalho'
-              }
+              title="Iniciar ciclo de trabalho"
               onClick={() =>
                 onCycleAction(() => startOperatorWorkCycle(ticketId), 'Ciclo de trabalho iniciado')
               }
-              disabled={actionLoading || captureGateBlocked}
+              disabled={actionLoading}
             >
               <Play className="mr-1 h-4 w-4" /> Iniciar
             </Button>
           )}
-          {ticket.operator_cycle_start && !cyclePaused && (
+          {!captureGateBlocked && ticket.operator_cycle_start && !cyclePaused && (
             <Button
               size="sm"
               className="bg-amber-500 text-slate-900 hover:bg-amber-600"
@@ -135,24 +140,20 @@ export function TicketSheetRightColumn({
               <Pause className="mr-1 h-4 w-4" /> Pausar
             </Button>
           )}
-          {cyclePaused && (
+          {!captureGateBlocked && cyclePaused && (
             <Button
               size="sm"
               className="bg-emerald-600 text-white hover:bg-emerald-700"
-              title={
-                captureGateBlocked
-                  ? 'Chamado não capturado — capture o chamado antes de retomar o ciclo de trabalho'
-                  : 'Retomar ciclo de trabalho'
-              }
+              title="Retomar ciclo de trabalho"
               onClick={() =>
                 onCycleAction(() => resumeOperatorWorkCycle(ticketId), 'Ciclo de trabalho retomado')
               }
-              disabled={actionLoading || captureGateBlocked}
+              disabled={actionLoading}
             >
               <Play className="mr-1 h-4 w-4" /> Retomar
             </Button>
           )}
-          {ticket.operator_cycle_start && (
+          {!captureGateBlocked && ticket.operator_cycle_start && (
             <Button
               size="sm"
               variant="outline"

@@ -26,6 +26,8 @@ interface TicketSheetTabsProps {
   history: HistoryRecord[]
   attachments: TicketAttachmentRecord[]
   isClosed: boolean
+  /** Gate de captura (v0.0.696): sem captura, o envio de interação nem aparece. */
+  captureGateBlocked?: boolean
   sendingInteraction: boolean
   newInteraction: string
   newInteractionMinutes: string
@@ -44,6 +46,7 @@ export function TicketSheetTabs({
   history,
   attachments,
   isClosed,
+  captureGateBlocked,
   sendingInteraction,
   newInteraction,
   newInteractionMinutes,
@@ -93,7 +96,16 @@ export function TicketSheetTabs({
             <p className="whitespace-pre-wrap text-sm">{it.content}</p>
           </div>
         ))}
-        {!isClosed && (
+        {/* GATE DE CAPTURA (v0.0.696): chamado aberto não capturado não mostra
+            o composer de interação — no lugar, a orientação de capturar (a faixa
+            âmbar "Capturar agora" no topo da ficha executa a ação). Após a
+            captura o composer volta ao normal. */}
+        {!isClosed && captureGateBlocked && (
+          <p className="rounded-lg border border-amber-500/40 bg-amber-500/[0.06] px-3 py-2 text-xs font-medium text-amber-800 dark:text-amber-300">
+            Capture o chamado antes de registrar interações (regra de gestão de atendimento).
+          </p>
+        )}
+        {!isClosed && !captureGateBlocked && (
           <div className="space-y-2 pt-2">
             <Textarea
               value={newInteraction}
