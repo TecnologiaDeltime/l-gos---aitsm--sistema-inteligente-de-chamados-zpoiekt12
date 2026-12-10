@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { TicketRecord } from '@/services/tickets'
 import { KANBAN_COLUMNS, getKanbanStatusColor } from '@/lib/kanban-constants'
@@ -147,13 +147,12 @@ export function KanbanBoard({
   // Fonte de cards de cada coluna: o status real + os alias (ex.: "Novo"
   // também recebe "Aguardando Atribuição"/"Atribuído") — o alias só vale
   // quando a coluna do status real NÃO está visível, para não duplicar.
-  const columnSourceStatuses = useMemo(
-    () =>
-      Object.fromEntries(
-        boardColumns.map((status) => [status, getColumnSourceStatuses(status, boardColumns)]),
-      ) as Record<string, string[]>,
-    [boardColumns],
-  )
+  // (Computado direto: hiddenColumns chega como array novo a cada render,
+  // então um useMemo aqui nunca efetivaria e só enganaria o leitor.)
+  const columnSourceStatuses: Record<string, string[]> = {}
+  for (const status of boardColumns) {
+    columnSourceStatuses[status] = getColumnSourceStatuses(status, boardColumns)
+  }
 
   return (
     <div
