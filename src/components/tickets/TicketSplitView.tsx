@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Columns2, ListFilter, Search, SlidersHorizontal, X } from 'lucide-react'
+import { Columns2, ListFilter, Search, SlidersHorizontal, X, Building2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -98,11 +98,21 @@ function SplitRow({
         {/* Linha 2: título */}
         <p className="mt-1 line-clamp-2 text-sm font-medium leading-snug">{ticket.title}</p>
 
-        {/* Linha 3: cliente · abertura */}
-        <div className="mt-1 flex items-center gap-2 truncate text-[11px] text-muted-foreground">
-          {companyName && <span className="truncate">{companyName}</span>}
+        {/* Linha 3: cliente em destaque · abertura */}
+        <div className="mt-1 flex items-center gap-2 truncate text-[11px]">
+          {companyName && (
+            <span
+              className="inline-flex min-w-0 items-center gap-1 font-semibold text-primary"
+              title={`Empresa: ${companyName}`}
+            >
+              <Building2 className="h-3 w-3 shrink-0" />
+              <span className="truncate">{companyName}</span>
+            </span>
+          )}
           {companyName && <span aria-hidden="true">·</span>}
-          <span className="whitespace-nowrap">{formatDateTime(ticket.created)}</span>
+          <span className="whitespace-nowrap text-muted-foreground">
+            {formatDateTime(ticket.created)}
+          </span>
         </div>
 
         {/* Linha 4: status + captura + SLA solução */}

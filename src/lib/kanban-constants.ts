@@ -1,4 +1,5 @@
 export const KANBAN_COLUMNS = [
+  'Pendente Captura',
   'Novo',
   'Em Triagem',
   'Aguardando Atribuição',
@@ -56,7 +57,15 @@ const color = (
 ): KanbanStatusColor => ({ stripe, cardBg, cardBorder, dot })
 
 export const KANBAN_STATUS_COLORS: Record<string, KanbanStatusColor> = {
-  // Marrom — Novo
+  // Âmbar/laranja — Pendente Captura (atribuído ao operador logado, não capturado;
+  // distinto do marrom de "Novo" e do laranja-500 de "Aguardando Atribuição")
+  'Pendente Captura': color(
+    'bg-orange-600 dark:bg-orange-400',
+    'bg-orange-50 dark:bg-orange-950/40',
+    'border-orange-200 dark:border-orange-800',
+    'bg-orange-600 dark:bg-orange-400',
+  ),
+  // Marrom — Novo (coluna opcional, ligável no seletor)
   Novo: color(
     'bg-amber-800 dark:bg-amber-600',
     'bg-amber-50 dark:bg-amber-950/40',

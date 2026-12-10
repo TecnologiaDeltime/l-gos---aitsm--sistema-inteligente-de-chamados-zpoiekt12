@@ -13,6 +13,7 @@ import {
   ArrowDown,
   ChevronsUpDown,
   Hand,
+  Building2,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -670,7 +671,21 @@ export default function TicketList() {
                             )}
                           </TableCell>
                           <TableCell className="text-sm">
-                            {t.expand?.company?.trade_name || t.expand?.company?.name || '-'}
+                            {t.expand?.company?.trade_name || t.expand?.company?.name ? (
+                              <span
+                                className="inline-flex max-w-[130px] items-center gap-1 font-semibold text-primary"
+                                title={
+                                  t.expand?.company?.trade_name || t.expand?.company?.name || ''
+                                }
+                              >
+                                <Building2 className="h-3.5 w-3.5 shrink-0" />
+                                <span className="truncate">
+                                  {t.expand?.company?.trade_name || t.expand?.company?.name}
+                                </span>
+                              </span>
+                            ) : (
+                              '-'
+                            )}
                           </TableCell>
                           <TableCell className="whitespace-nowrap">
                             <div className="text-xs">{formatDateTime(t.created)}</div>

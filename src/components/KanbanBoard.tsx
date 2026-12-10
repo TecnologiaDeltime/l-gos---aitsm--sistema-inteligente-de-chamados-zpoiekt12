@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { useIsMobile } from '@/hooks/use-mobile'
+import { useAuth } from '@/hooks/use-auth'
 import { TicketRecord } from '@/services/tickets'
 import { KANBAN_COLUMNS, getKanbanStatusColor } from '@/lib/kanban-constants'
 import { getColumnSourceStatuses } from '@/lib/kanban-columns'
@@ -29,6 +30,8 @@ export function KanbanBoard({
   onSelectTicket,
 }: KanbanBoardProps) {
   const isMobile = useIsMobile()
+  const { user } = useAuth()
+  const userId = user?.id
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [dragOverColumn, setDragOverColumn] = useState<string | null>(null)
   const touchDragRef = useRef<{
@@ -53,9 +56,10 @@ export function KanbanBoard({
     e.preventDefault()
     setDragOverColumn(null)
     setDraggingId(null)
-    // "Pausado" é uma coluna derivada do SLA — não é um status válido do
-    // chamado, então não é destino de arrastar-e-soltar.
-    if (newStatus === 'Pausado') return
+    // "Pausado" é uma coluna derivada do SLA e "Pendente Captura" é uma coluna
+    // DERIVADA da captura — nenhum dos dois é um status válido do chamado,
+    // então não são destino de arrastar-e-soltar.
+    if (newStatus === 'Pausado' || newStatus === 'Pendente Captura') return
     try {
       const { id, status } = JSON.parse(e.dataTransfer.getData('text/plain'))
       if (status !== newStatus) onStatusChangeRef.current(id, newStatus, status)
@@ -118,8 +122,9 @@ export function KanbanBoard({
       touchDragRef.current = null
       setDraggingId(null)
       setDragOverColumn(null)
-      // "Pausado" é coluna derivada do SLA — não é destino de arrastar-e-soltar.
-      if (newStatus === 'Pausado') return
+      // "Pausado" é coluna derivada do SLA e "Pendente Captura" é derivada da
+      // captura — nenhum dos dois é destino de arrastar-e-soltar.
+      if (newStatus === 'Pausado' || newStatus === 'Pendente Captura') return
       if (newStatus && newStatus !== drag.oldStatus) {
         onStatusChangeRef.current(drag.id, newStatus, drag.oldStatus)
       }
@@ -160,14 +165,28 @@ export function KanbanBoard({
     >
       {boardColumns.map((status) => {
         const isDerivedPaused = status === 'Pausado'
+        const isPendingCapture = status === 'Pendente Captura'
         const sourceStatuses = columnSourceStatuses[status] || [status]
+        // Coluna "Pendente Captura": além dos status alias, mostra TODO
+        // chamado atribuído ao operador logado que ainda não foi capturado
+        // (status, captured_at e expand.assigned_to), independentemente de
+        // em qual coluna o chamado esteja.
+        const pendingCapturePredicate = (t: TicketRecord) =>
+          t.captured_at ? false : t.expand?.assigned_to?.id === userId
         const columnTickets = hasPausedColumn
           ? tickets.filter((t) =>
               isDerivedPaused
                 ? t.sla_paused === true
-                : sourceStatuses.includes(t.status) && t.sla_paused !== true,
+                : (isPendingCapture
+                    ? sourceStatuses.includes(t.status) || pendingCapturePredicate(t)
+                    : sourceStatuses.includes(t.status) && t.sla_paused !== true) &&
+                  t.sla_paused !== true,
             )
-          : tickets.filter((t) => sourceStatuses.includes(t.status))
+          : tickets.filter((t) =>
+              isPendingCapture
+                ? sourceStatuses.includes(t.status) || pendingCapturePredicate(t)
+                : sourceStatuses.includes(t.status),
+            )
         const isOver = dragOverColumn === status
         const colColor = getKanbanStatusColor(status)
         return (

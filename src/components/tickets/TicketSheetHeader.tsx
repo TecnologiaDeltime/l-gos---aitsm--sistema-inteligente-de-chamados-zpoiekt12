@@ -1,4 +1,4 @@
-import { ArrowLeft, Hand, Loader2, Trash2 } from 'lucide-react'
+import { ArrowLeft, Hand, Loader2, Trash2, Building2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { StatusBadge } from '@/components/StatusBadge'
@@ -28,6 +28,13 @@ interface TicketSheetHeaderProps {
  * botão CAPTURAR e EXCLUIR no canto superior direito. O Excluir fica gated
  * pela permissão 'ticket_delete' (só administrador e qualidade o veem).
  */
+/**
+ * Resolução do nome da empresa (padrão do sistema: trade_name || name).
+ */
+function getCompanyName(ticket: TicketRecord): string {
+  return ticket.expand?.company?.trade_name || ticket.expand?.company?.name || ''
+}
+
 export function TicketSheetHeader({
   ticket,
   variant,
@@ -41,6 +48,7 @@ export function TicketSheetHeader({
   deleteLoading,
 }: TicketSheetHeaderProps) {
   const isPanel = variant === 'panel'
+  const companyName = getCompanyName(ticket)
 
   return (
     <div className="flex items-start justify-between gap-3">
@@ -65,12 +73,33 @@ export function TicketSheetHeader({
             </Badge>
           )}
         </h1>
+        {/* EMPRESA DO CHAMADO — bloco de destaque: o operador precisa saber
+            imediatamente de qual empresa o chamado é (pedido do usuário).
+            Tema claro "Marrom & Branco": âmbar sobre fundo âmbar sutil;
+            tema escuro "Amber Alert": âmbar sobre fundo âmbar escuro. */}
+        {companyName && (
+          <div
+            className={cn(
+              'mt-2 flex items-center gap-2 rounded-lg border px-3 py-2',
+              'border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40',
+            )}
+            title={`Este chamado pertence à empresa ${companyName}`}
+          >
+            <Building2
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300"
+            />
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-amber-700/80 dark:text-amber-300/80">
+              Empresa
+            </span>
+            <span className="truncate text-sm font-bold text-amber-900 dark:text-amber-200">
+              {companyName}
+            </span>
+          </div>
+        )}
         <div className="mt-1.5 flex flex-wrap items-center gap-2">
           <StatusBadge status={ticket.status} />
           <PriorityBadge priority={ticket.priority} />
-          {ticket.expand?.company?.trade_name && (
-            <Badge variant="outline">{ticket.expand.company.trade_name}</Badge>
-          )}
           {ticket.expand?.queue?.name && (
             <Badge variant="outline">{ticket.expand.queue.name}</Badge>
           )}

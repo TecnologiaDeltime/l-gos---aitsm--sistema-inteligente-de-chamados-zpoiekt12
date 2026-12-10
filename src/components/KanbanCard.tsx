@@ -121,7 +121,10 @@ export function KanbanCard({
           <span className="truncate">{operatorName}</span>
         </div>
         {companyName && (
-          <div className="flex items-center gap-1.5 truncate">
+          <div
+            className="flex items-center gap-1.5 truncate font-semibold text-primary"
+            title={`Empresa: ${companyName}`}
+          >
             <Building2 className="h-3.5 w-3.5 flex-shrink-0" />
             <span className="truncate">{companyName}</span>
           </div>
