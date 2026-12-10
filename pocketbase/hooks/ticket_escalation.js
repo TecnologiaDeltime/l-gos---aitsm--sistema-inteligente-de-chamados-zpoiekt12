@@ -1,7 +1,12 @@
 cronAdd('ticket_escalation', '* * * * *', function () {
   var threshold = 30
   var now = new Date()
-  var cutoff = new Date(now.getTime() - threshold * 60000).toISOString()
+  // O autodate gravado no banco usa ESPAÇO como separador ("2026-12-10
+  // 20:50:08.372Z"); toISOString() devolve "T". A comparação do filtro é
+  // LEXICOGRÁFICA e " " (0x20) < "T" (0x54): sem o replace, TODO chamado
+  // "Aguardando Atribuição" casava com created <= cutoff imediatamente e
+  // era escalonado segundos após a criação (chamado some do Kanban).
+  var cutoff = new Date(now.getTime() - threshold * 60000).toISOString().replace('T', ' ')
 
   var tickets = []
   try {

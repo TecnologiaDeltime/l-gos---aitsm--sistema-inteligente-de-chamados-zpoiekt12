@@ -1,7 +1,8 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { TicketRecord } from '@/services/tickets'
 import { KANBAN_COLUMNS, getKanbanStatusColor } from '@/lib/kanban-constants'
+import { getColumnSourceStatuses } from '@/lib/kanban-columns'
 import { KanbanCard } from '@/components/KanbanCard'
 import { cn } from '@/lib/utils'
 
@@ -143,6 +144,16 @@ export function KanbanBoard({
   const boardColumns = (KANBAN_COLUMNS as readonly string[]).filter(
     (status) => !hiddenColumns.includes(status),
   )
+  // Fonte de cards de cada coluna: o status real + os alias (ex.: "Novo"
+  // também recebe "Aguardando Atribuição"/"Atribuído") — o alias só vale
+  // quando a coluna do status real NÃO está visível, para não duplicar.
+  const columnSourceStatuses = useMemo(
+    () =>
+      Object.fromEntries(
+        boardColumns.map((status) => [status, getColumnSourceStatuses(status, boardColumns)]),
+      ) as Record<string, string[]>,
+    [boardColumns],
+  )
 
   return (
     <div
@@ -150,13 +161,14 @@ export function KanbanBoard({
     >
       {boardColumns.map((status) => {
         const isDerivedPaused = status === 'Pausado'
+        const sourceStatuses = columnSourceStatuses[status] || [status]
         const columnTickets = hasPausedColumn
           ? tickets.filter((t) =>
               isDerivedPaused
                 ? t.sla_paused === true
-                : t.status === status && t.sla_paused !== true,
+                : sourceStatuses.includes(t.status) && t.sla_paused !== true,
             )
-          : tickets.filter((t) => t.status === status)
+          : tickets.filter((t) => sourceStatuses.includes(t.status))
         const isOver = dragOverColumn === status
         const colColor = getKanbanStatusColor(status)
         return (
