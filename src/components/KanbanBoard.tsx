@@ -52,6 +52,9 @@ export function KanbanBoard({
     e.preventDefault()
     setDragOverColumn(null)
     setDraggingId(null)
+    // "Pausado" é uma coluna derivada do SLA — não é um status válido do
+    // chamado, então não é destino de arrastar-e-soltar.
+    if (newStatus === 'Pausado') return
     try {
       const { id, status } = JSON.parse(e.dataTransfer.getData('text/plain'))
       if (status !== newStatus) onStatusChangeRef.current(id, newStatus, status)
@@ -114,6 +117,8 @@ export function KanbanBoard({
       touchDragRef.current = null
       setDraggingId(null)
       setDragOverColumn(null)
+      // "Pausado" é coluna derivada do SLA — não é destino de arrastar-e-soltar.
+      if (newStatus === 'Pausado') return
       if (newStatus && newStatus !== drag.oldStatus) {
         onStatusChangeRef.current(drag.id, newStatus, drag.oldStatus)
       }
@@ -129,12 +134,29 @@ export function KanbanBoard({
     }
   }, [])
 
+  // Coluna DERIVADA "Pausado" (SLA pausado): não existe no select de status do
+  // chamado — o chamado pausado mantém seu status real (ex.: "Aguardando
+  // Cliente"). Com a coluna visível, o card aparece NELA (nunca também na
+  // coluna do status — evita card duplicado); com ela oculta, o card volta
+  // para a coluna do status real.
+  const hasPausedColumn = !hiddenColumns.includes('Pausado')
+  const boardColumns = (KANBAN_COLUMNS as readonly string[]).filter(
+    (status) => !hiddenColumns.includes(status),
+  )
+
   return (
     <div
       className={cn('flex gap-3 overflow-x-auto pb-4', isMobile && 'flex-col overflow-x-visible')}
     >
-      {KANBAN_COLUMNS.filter((status) => !hiddenColumns.includes(status)).map((status) => {
-        const columnTickets = tickets.filter((t) => t.status === status)
+      {boardColumns.map((status) => {
+        const isDerivedPaused = status === 'Pausado'
+        const columnTickets = hasPausedColumn
+          ? tickets.filter((t) =>
+              isDerivedPaused
+                ? t.sla_paused === true
+                : t.status === status && t.sla_paused !== true,
+            )
+          : tickets.filter((t) => t.status === status)
         const isOver = dragOverColumn === status
         return (
           <div

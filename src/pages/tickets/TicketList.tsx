@@ -48,7 +48,9 @@ import { KanbanBoard } from '@/components/KanbanBoard'
 import { TicketSplitView } from '@/components/tickets/TicketSplitView'
 import TicketDetail from '@/pages/tickets/TicketDetail'
 import { BatchDelegateDialog } from '@/components/BatchDelegateDialog'
-import { getHiddenColumns } from '@/lib/kanban-columns'
+import { getVisibleColumns, setVisibleColumns, DEFAULT_KANBAN_STATUSES } from '@/lib/kanban-columns'
+import { KanbanColumnPicker } from '@/components/tickets/KanbanColumnPicker'
+import { KANBAN_COLUMNS } from '@/lib/kanban-constants'
 import { splitTextWithHighlight, normalizeSearchText } from '@/lib/search-text'
 import { StatusBadge } from '@/components/StatusBadge'
 import { PriorityBadge } from '@/components/PriorityBadge'
@@ -143,6 +145,12 @@ export default function TicketList() {
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
   const [sortKey, setSortKey] = useState<SortKey>('created')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
+  // Kanban: colunas visíveis (preferência do operador, persistida em localStorage).
+  const [kanbanColumns, setKanbanColumns] = useState<string[]>(() => getVisibleColumns())
+  const changeKanbanColumns = useCallback((next: string[]) => {
+    setKanbanColumns(next)
+    setVisibleColumns(next)
+  }, [])
   const [analysts, setAnalysts] = useState<UserItem[]>([])
   const [clients, setClients] = useState<CompanyRecord[]>([])
   // EXCLUIR chamado — item 'ticket_delete' do catálogo (só admin/qualidade veem o botão)
@@ -381,13 +389,25 @@ export default function TicketList() {
       ),
     )
 
+  // Coluna "Pausado" é DERIVADA do SLA (sla_paused = true) — o chamado mantém o
+  // status real e aparece uma ÚNICA vez no quadro (a duplicação era feita aqui,
+  // mas a atribuição por coluna agora é responsabilidade do KanbanBoard).
+  const kanbanTickets = filtered
+
   const kanbanView = (
-    <KanbanBoard
-      tickets={filtered}
-      canEdit={canEdit('tickets')}
-      onStatusChange={handleStatusChange}
-      hiddenColumns={getHiddenColumns()}
-    />
+    <div className="space-y-2">
+      <div className="flex justify-end">
+        <KanbanColumnPicker visible={kanbanColumns} onChange={changeKanbanColumns} />
+      </div>
+      <KanbanBoard
+        tickets={kanbanTickets}
+        canEdit={canEdit('tickets')}
+        onStatusChange={handleStatusChange}
+        hiddenColumns={(KANBAN_COLUMNS as readonly string[]).filter(
+          (s) => !kanbanColumns.includes(s),
+        )}
+      />
+    </div>
   )
 
   const SortHead = ({ label, k }: { label: string; k: SortKey }) => (
