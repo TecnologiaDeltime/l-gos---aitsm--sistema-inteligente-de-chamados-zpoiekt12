@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T22:08:32.376Z",
+  "generatedAt": "2026-12-10T22:11:30.782Z",
   "collections": [
     {
       "name": "users",
@@ -12255,6 +12255,12 @@
         {
           "name": "collaborator_survey_required",
           "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "escalation_timeout_minutes",
+          "type": "number",
           "required": false,
           "system": false
         }

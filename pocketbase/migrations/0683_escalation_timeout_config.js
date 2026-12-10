@@ -8,28 +8,17 @@
 migrate(
   (app) => {
     // ---- 1. Campo na coleção system_settings ----
-    try {
-      var col = app.findCollectionByNameOrId('system_settings')
-      var has = false
-      try {
-        col.fields.getByName('escalation_timeout_minutes')
-        has = true
-      } catch (_) {
-        has = false
-      }
-      if (!has) {
-        col.fields.add(
-          new NumberField({
-            name: 'escalation_timeout_minutes',
-            min: 1,
-            max: 1440,
-            onlyInt: true,
-          }),
-        )
-        app.save(col)
-      }
-    } catch (e) {
-      app.logger().warn('0683: system_settings field ignored', 'error', e.message)
+    var col = app.findCollectionByNameOrId('system_settings')
+    if (col && !col.fields.getByName('escalation_timeout_minutes')) {
+      col.fields.add(
+        new NumberField({
+          name: 'escalation_timeout_minutes',
+          min: 1,
+          max: 1440,
+          onlyInt: true,
+        }),
+      )
+      app.save(col)
     }
 
     // ---- 2. Seed da permissão settings_escalation_timeout por perfil ----
