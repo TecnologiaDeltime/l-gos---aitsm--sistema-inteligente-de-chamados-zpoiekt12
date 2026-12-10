@@ -1,5 +1,19 @@
 cronAdd('ticket_escalation', '* * * * *', function () {
+  // Tempo (em minutos) sem responsável antes de escalar. Vem de
+  // system_settings(key="global").escalation_timeout_minutes, editável em
+  // Configurações > Distribuição Automática. Padrão 30 quando ausente/inválido.
   var threshold = 30
+  try {
+    var settings = $app.findRecordsByFilter('system_settings', 'key = "global"', '', 1, 0)
+    if (settings.length > 0) {
+      var configured = settings[0].getFloat('escalation_timeout_minutes')
+      if (configured && configured > 0) threshold = Math.floor(configured)
+    }
+  } catch (err) {
+    $app
+      .logger()
+      .warn('ticket_escalation: settings read failed, usando padrão 30 min', 'error', err.message)
+  }
   var now = new Date()
   // O autodate gravado no banco usa ESPAÇO como separador ("2026-12-10
   // 20:50:08.372Z"); toISOString() devolve "T". A comparação do filtro é

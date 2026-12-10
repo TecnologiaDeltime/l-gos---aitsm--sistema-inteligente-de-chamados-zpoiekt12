@@ -1136,6 +1136,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         path: '/settings?tab=auto_assign',
       },
       {
+        key: 'settings_escalation_timeout',
+        label: 'Tempo para Escalonamento Automático',
+        description:
+          'Configurar em minutos após quanto tempo sem responsável um chamado é escalonado automaticamente (padrão 30 minutos)',
+        path: '/settings?tab=auto_assign',
+      },
+      {
         key: 'settings_prtg_monitoring',
         label: 'Monitoramento & PRTG',
         description:

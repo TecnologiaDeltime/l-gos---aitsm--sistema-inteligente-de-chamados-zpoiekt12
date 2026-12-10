@@ -18,9 +18,14 @@ import { Bot, RefreshCw, CheckCircle2, ShieldAlert, Users, Clock, Zap } from 'lu
 interface AutoAssignTabProps {
   canConfigure: boolean
   canEdit: boolean
+  canConfigureEscalation: boolean
 }
 
-export function AutoAssignSettingsTab({ canConfigure, canEdit }: AutoAssignTabProps) {
+export function AutoAssignSettingsTab({
+  canConfigure,
+  canEdit,
+  canConfigureEscalation,
+}: AutoAssignTabProps) {
   const { toast } = useToast()
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -30,8 +35,10 @@ export function AutoAssignSettingsTab({ canConfigure, canEdit }: AutoAssignTabPr
   const [enabled, setEnabled] = useState(true)
   const [intervalMinutes, setIntervalMinutes] = useState(5)
   const [rule, setRule] = useState('Cascata Inteligente')
+  const [escalationTimeout, setEscalationTimeout] = useState(30)
 
   const isReadOnly = !canConfigure && !canEdit
+  const escalationReadOnly = !canConfigureEscalation
 
   useEffect(() => {
     loadSettings()
@@ -49,6 +56,8 @@ export function AutoAssignSettingsTab({ canConfigure, canEdit }: AutoAssignTabPr
         setEnabled(item.auto_assign_enabled ?? true)
         setIntervalMinutes(item.auto_assign_interval_minutes || 5)
         setRule(item.auto_assign_rule || 'Cascata Inteligente')
+        const escalation = Number(item.escalation_timeout_minutes)
+        setEscalationTimeout(Number.isFinite(escalation) && escalation > 0 ? escalation : 30)
       }
     } catch (err: any) {
       console.error('Erro ao carregar configurações de auto assign:', err)
@@ -61,11 +70,21 @@ export function AutoAssignSettingsTab({ canConfigure, canEdit }: AutoAssignTabPr
     if (isReadOnly) return
     setSaving(true)
     try {
-      const payload = {
+      const payload: Record<string, any> = {
         key: 'global',
         auto_assign_enabled: enabled,
         auto_assign_interval_minutes: Math.max(1, Math.min(1440, Number(intervalMinutes) || 5)),
         auto_assign_rule: rule,
+      }
+
+      // Tempo de escalonamento: só gravado por quem tem a permissão própria
+      // (regra permanente — item settings_escalation_timeout no catálogo).
+      if (!escalationReadOnly) {
+        const parsed = Number(escalationTimeout)
+        payload.escalation_timeout_minutes =
+          Number.isFinite(parsed) && parsed > 0
+            ? Math.max(1, Math.min(1440, Math.floor(parsed)))
+            : 30
       }
 
       if (recordId) {
@@ -213,6 +232,39 @@ export function AutoAssignSettingsTab({ canConfigure, canEdit }: AutoAssignTabPr
                 Prioriza quem tem status "Disponível" e menor quantidade de chamados em aberto.
               </p>
             </div>
+          </div>
+
+          {/* Tempo para escalonamento automático (permissão própria) */}
+          <div className="space-y-2">
+            <Label
+              htmlFor="escalation_timeout"
+              className="text-sm font-medium flex items-center gap-2"
+            >
+              <Clock className="h-4 w-4 text-amber-500" />
+              Tempo para escalonamento automático (minutos)
+            </Label>
+            <Input
+              id="escalation_timeout"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={1440}
+              value={escalationTimeout}
+              onChange={(e) => setEscalationTimeout(Number(e.target.value))}
+              disabled={escalationReadOnly}
+              className="itsm-input"
+            />
+            <p className="text-xs text-slate-500">
+              Após quanto tempo sem responsável o chamado é escalonado automaticamente pelo cron.
+              Vazio ou inválido volta a usar o padrão de 30 minutos.
+            </p>
+            {escalationReadOnly && (
+              <p className="text-xs text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                <ShieldAlert className="h-3.5 w-3.5 flex-shrink-0" />
+                Somente leitura: seu perfil não tem a permissão "Tempo para Escalonamento
+                Automático".
+              </p>
+            )}
           </div>
 
           {/* Card explicativo das prioridades */}

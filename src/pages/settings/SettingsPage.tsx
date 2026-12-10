@@ -994,6 +994,7 @@ export default function SettingsPage() {
           <AutoAssignSettingsTab
             canConfigure={permissions.canConfigure('settings_auto_assign')}
             canEdit={permissions.canEdit('settings_auto_assign')}
+            canConfigureEscalation={permissions.canEdit('settings_escalation_timeout')}
           />
         )}
 
