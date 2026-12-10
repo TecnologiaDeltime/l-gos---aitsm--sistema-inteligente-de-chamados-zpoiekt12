@@ -1,15 +1,18 @@
 import { KANBAN_COLUMNS } from '@/lib/kanban-constants'
 
 /**
- * Status que COMPARTILHAM a coluna "Novo" no Kanban: chamado criado sem
- * responsável nasce "Novo" e o hook de auto-atribuição o move para
+ * Status que COMPARTILHAM a coluna "Pendente Captura" no Kanban: chamado
+ * criado sem responsável nasce "Novo" e o hook de auto-atribuição o move para
  * "Aguardando Atribuição" em milissegundos — sem o alias, o card sumiria da
- * coluna padrão na hora (bug do chamado que "não aparecia como novo").
+ * coluna padrão na hora (bug do chamado que "não aparecia como novo",
+ * corrigido na 0.0.706 — NÃO regredir).
  */
 export const KANBAN_COLUMN_ALIASES: Record<string, string[]> = {
-  // Chamado recém-criado: o hook de auto-atribuição define 'Aguardando
-  // Atribuição' (sem candidato) ou 'Atribuído' (com candidato) em milissegundos.
-  Novo: ['Aguardando Atribuição', 'Atribuído'],
+  // A coluna "Pendente Captura" substituiu a antiga "Novo" (0.0.713): recebe o
+  // chamado recém-criado ('Novo' — o hook de auto-atribuição define 'Aguardando
+  // Atribuição' sem candidato ou 'Atribuído' com candidato em milissegundos)
+  // e ainda mostra TODO chamado atribuído ao operador logado e não capturado.
+  'Pendente Captura': ['Novo', 'Aguardando Atribuição', 'Atribuído'],
 }
 
 /**
@@ -40,7 +43,7 @@ const LEGACY_KEY = 'kanban_hidden_columns'
  * select de status do chamado.
  */
 export const DEFAULT_KANBAN_STATUSES = [
-  'Novo',
+  'Pendente Captura',
   'Em Atendimento',
   'Pausado',
   'Aguardando Aprovação',
@@ -52,8 +55,11 @@ const ALL_COLUMNS = KANBAN_COLUMNS as readonly string[]
 function sanitize(list: unknown): string[] {
   if (!Array.isArray(list)) return []
   const valid = list.filter((s): s is string => typeof s === 'string' && ALL_COLUMNS.includes(s))
+  // Migração da preferência antiga: quem tinha a coluna "Novo" marcada passa a
+  // ver "Pendente Captura" (que a substituiu no padrão do quadro).
+  const migrated = valid.map((s) => (s === 'Novo' ? 'Pendente Captura' : s))
   // ordem canônica do domínio + sem duplicatas
-  return ALL_COLUMNS.filter((s) => valid.includes(s))
+  return ALL_COLUMNS.filter((s) => migrated.includes(s))
 }
 
 /** Colunas visíveis do Kanban (preferência do operador persistida). */
