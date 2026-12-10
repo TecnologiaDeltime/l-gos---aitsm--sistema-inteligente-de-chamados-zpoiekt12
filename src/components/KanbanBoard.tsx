@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { TicketRecord } from '@/services/tickets'
-import { KANBAN_COLUMNS } from '@/lib/kanban-constants'
+import { KANBAN_COLUMNS, getKanbanStatusColor } from '@/lib/kanban-constants'
 import { KanbanCard } from '@/components/KanbanCard'
 import { cn } from '@/lib/utils'
 
@@ -158,6 +158,7 @@ export function KanbanBoard({
             )
           : tickets.filter((t) => t.status === status)
         const isOver = dragOverColumn === status
+        const colColor = getKanbanStatusColor(status)
         return (
           <div
             key={status}
@@ -169,22 +170,28 @@ export function KanbanBoard({
             onDrop={(e) => handleDrop(e, status)}
             onDragLeave={() => setDragOverColumn((p) => (p === status ? null : p))}
             className={cn(
-              'flex-shrink-0 w-72 rounded-xl border bg-slate-50/50 dark:bg-slate-900/50',
+              'flex flex-shrink-0 flex-col w-80 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60',
               isMobile && 'w-full',
               isOver && 'ring-2 ring-primary bg-primary/5',
             )}
           >
-            <div className="flex items-center justify-between px-3 py-2.5 border-b">
-              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                {getStatusDisplayName(status)}
-              </span>
-              <span className="text-xs font-bold text-slate-400 bg-slate-100 dark:bg-slate-800 rounded-full px-2 py-0.5">
+            <div className="flex items-center justify-between gap-2 px-3.5 py-3 border-b bg-slate-100/60 dark:bg-slate-800/40 rounded-t-xl">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  aria-hidden="true"
+                  className={cn('h-3 w-3 rounded-full flex-shrink-0', colColor.dot)}
+                />
+                <span className="text-sm font-bold text-slate-800 dark:text-slate-100 truncate">
+                  {getStatusDisplayName(status)}
+                </span>
+              </div>
+              <span className="text-xs font-bold text-slate-500 dark:text-slate-300 bg-slate-200/80 dark:bg-slate-700/80 rounded-full px-2.5 py-0.5">
                 {columnTickets.length}
               </span>
             </div>
-            <div className="flex flex-col gap-2 p-2 min-h-[80px] max-h-[calc(100vh-200px)] overflow-y-auto">
+            <div className="flex flex-col gap-3 p-2.5 min-h-[80px] max-h-[calc(100vh-200px)] overflow-y-auto">
               {columnTickets.length === 0 ? (
-                <p className="text-xs text-slate-400 text-center py-4">
+                <p className="text-xs text-slate-400 dark:text-slate-500 text-center py-4">
                   Nenhum chamado nesta coluna
                 </p>
               ) : (
