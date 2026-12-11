@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T01:05:33.294Z",
+  "generatedAt": "2026-12-11T01:17:01.016Z",
   "collections": [
     {
       "name": "users",
@@ -12261,6 +12261,12 @@
         {
           "name": "escalation_timeout_minutes",
           "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "moonpc_ingest_token",
+          "type": "text",
           "required": false,
           "system": false
         }
