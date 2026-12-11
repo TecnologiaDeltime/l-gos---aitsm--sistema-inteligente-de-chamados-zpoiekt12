@@ -597,10 +597,31 @@ routerAdd(
     var ticketId = e.request.pathValue('id')
     if (!ticketId) return e.badRequestError('ID do chamado é obrigatório')
 
+    var ticketRec = null
     try {
-      $app.findRecordById('tickets', ticketId)
+      ticketRec = $app.findRecordById('tickets', ticketId)
     } catch (_) {
       return e.notFoundError('Chamado não encontrado')
+    }
+
+    // Mesma regra de visualização da coleção tickets (view rule): só lê os campos
+    // quem pode ver o chamado — papel interno, cliente_gestor da mesma empresa ou
+    // cliente_solicitante cujo e-mail é o do solicitante.
+    var authRole = authRecord.getString('role')
+    var ticketCompany = ticketRec.getString('company')
+    var authCompany = authRecord.getString('company')
+    var canViewTicket =
+      authRole === 'admin' ||
+      authRole === 'gestor' ||
+      authRole === 'operador' ||
+      authRole === 'tecnico' ||
+      authRole === 'auditor' ||
+      authRole === '' ||
+      (authRole === 'cliente_gestor' && authCompany !== '' && ticketCompany === authCompany) ||
+      (authRole === 'cliente_solicitante' &&
+        ticketRec.getString('requester_email') === authRecord.getString('email'))
+    if (!canViewTicket) {
+      return e.forbiddenError('Sem permissão para ver os campos deste chamado')
     }
 
     // Tipo de cada campo (inclui inativos: os valores já gravados continuam visíveis)

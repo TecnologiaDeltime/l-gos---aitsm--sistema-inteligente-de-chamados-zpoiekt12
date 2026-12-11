@@ -34,6 +34,35 @@
 
 routerAdd('POST', '/backend/v1/moonpc/ingest', (e) => {
   var OK = 'true;OK'
+
+  // ---- gate de segredo compartilhado (antes de qualquer processamento) ----
+  // Token configurado pelo dono do app em system_settings (key='global', campo
+  // moonpc_ingest_token). O agente envia o mesmo valor no campo activation_code.
+  // Sem token configurado, ou token ausente/errado → 401, nada é lido nem gravado.
+  var gateBody = {}
+  try {
+    gateBody = e.requestInfo().body || {}
+  } catch (_) {
+    gateBody = {}
+  }
+  var providedToken = ''
+  try {
+    var rawToken = gateBody['activation_code']
+    providedToken = rawToken === undefined || rawToken === null ? '' : String(rawToken).trim()
+  } catch (_) {
+    providedToken = ''
+  }
+  var expectedToken = ''
+  try {
+    var gateSettings = $app.findFirstRecordByFilter('system_settings', 'key = "global"', '', 0, 0)
+    expectedToken = (gateSettings.getString('moonpc_ingest_token') || '').trim()
+  } catch (_) {
+    expectedToken = ''
+  }
+  if (!expectedToken || !providedToken || expectedToken !== providedToken) {
+    return e.unauthorizedError('Token de ingestão MoonPC inválido ou ausente.')
+  }
+
   try {
     var body = e.requestInfo().body || {}
 

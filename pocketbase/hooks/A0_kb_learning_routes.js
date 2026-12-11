@@ -355,6 +355,12 @@ routerAdd(
     const auth = e.auth
     if (!auth) return e.unauthorizedError('Autenticação necessária.')
 
+    // Só administrador ou gestor exclui fontes da base de conhecimento.
+    const authRole = auth.getString('role')
+    if (authRole !== 'admin' && authRole !== 'gestor') {
+      return e.forbiddenError('Sem permissão para excluir fontes da base de conhecimento.')
+    }
+
     try {
       const id = e.request.pathValue('id')
       const rec = $app.findRecordById('kb_sources', id)
