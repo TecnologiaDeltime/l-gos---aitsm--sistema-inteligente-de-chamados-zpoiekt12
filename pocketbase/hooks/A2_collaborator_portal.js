@@ -95,9 +95,39 @@ routerAdd('POST', '/backend/v1/collaborator/impersonate', (e) => {
       }
     } catch (_) {}
   }
-  if (!authUser || authUser.getString('role') !== 'admin') {
+  if (!authUser) {
     return e.json(403, {
       error: 'Apenas administradores podem visualizar o portal do colaborador.',
+    })
+  }
+
+  // Gate de permissão (dupla barreira, padrão operator_team_links):
+  // role 'admin' OU item 'portal_preview_view' (módulo 'portais') concedido
+  // no perfil do usuário (profile_permissions.granted = true). 403 caso contrário.
+  var canPreview = false
+  try {
+    canPreview = String(authUser.getString('role') || '') === 'admin'
+  } catch (_) {}
+  if (!canPreview) {
+    try {
+      var profId = authUser.getString('profile_id')
+      if (profId) {
+        var previewPermRows = $app.findRecordsByFilter(
+          'profile_permissions',
+          'profile = "' +
+            profId +
+            '" && module_key = "portais" && item_key = "portal_preview_view" && granted = true',
+          '',
+          1,
+          0,
+        )
+        canPreview = previewPermRows.length > 0
+      }
+    } catch (_) {}
+  }
+  if (!canPreview) {
+    return e.json(403, {
+      error: 'Sem permissão para visualizar o portal do colaborador (portal_preview_view).',
     })
   }
 
@@ -382,6 +412,17 @@ routerAdd('POST', '/backend/v1/collaborator/tickets', (e) => {
   } catch (_) {}
   if (!collab) return e.json(401, { error: 'Sessão expirada.' })
 
+  // Modo leitura (visualização do admin): o support_token NUNCA abre chamado.
+  var isSupportToken = false
+  try {
+    isSupportToken = String(collab.getString('support_token') || '') === token
+  } catch (_) {}
+  if (isSupportToken) {
+    return e.json(403, {
+      error: 'Visualização em modo leitura: não é possível abrir chamados durante a visualização.',
+    })
+  }
+
   // Setting global de obrigatoriedade.
   var surveyRequired = false
   try {
@@ -482,6 +523,18 @@ routerAdd('POST', '/backend/v1/collaborator/surveys', (e) => {
     )
   } catch (_) {}
   if (!collab) return e.json(401, { error: 'Sessão expirada.' })
+
+  // Modo leitura (visualização do admin): o support_token NUNCA responde pesquisa.
+  var isSupportSurvey = false
+  try {
+    isSupportSurvey = String(collab.getString('support_token') || '') === token
+  } catch (_) {}
+  if (isSupportSurvey) {
+    return e.json(403, {
+      error:
+        'Visualização em modo leitura: não é possível responder a pesquisa durante a visualização.',
+    })
+  }
 
   var ticketId = String(body.ticket_id || '')
   var rating = parseInt(String(body.rating || '0'), 10)

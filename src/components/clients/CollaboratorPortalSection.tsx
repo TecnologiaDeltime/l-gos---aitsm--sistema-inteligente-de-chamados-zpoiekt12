@@ -21,6 +21,7 @@ import { usePermissions } from '@/hooks/use-permissions'
 import { useRealtime } from '@/hooks/use-realtime'
 import { CollaboratorPortalDialog } from '@/components/clients/CollaboratorPortalDialog'
 import { startImpersonation } from '@/services/collaborator-impersonation'
+import { PORTAL_PREVIEW_ITEM_KEY } from '@/types/profiles'
 import {
   getPortalCollaborators,
   deletePortalCollaborator,
@@ -34,11 +35,13 @@ import {
  * Portal do Ponto Focal (client_portal_access).
  *
  * Item do catálogo de permissões: clients / clients_collaborator_portal.
+ * Botão "Ver portal como ..." exigido pelo item portais / portal_preview_view
+ * (visualização em modo leitura, impersonação via hook A2).
  */
 export function CollaboratorPortalSection({ clientId }: { clientId: string }) {
   const { user } = useAuth()
   const { toast } = useToast()
-  const { canView, canEdit, canDelete } = usePermissions()
+  const { canView, canEdit, canDelete, isAdmin } = usePermissions()
   const [items, setItems] = useState<PortalCollaboratorRecord[]>([])
   const [loading, setLoading] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -47,7 +50,10 @@ export function CollaboratorPortalSection({ clientId }: { clientId: string }) {
   const [deleting, setDeleting] = useState(false)
   const [impersonatingId, setImpersonatingId] = useState<string | null>(null)
   const navigate = useNavigate()
-  const canImpersonate = canView('clients_collaborator_portal')
+  // Visualização do portal: item novo do catálogo (portais / portal_preview_view)
+  // OU papel admin — nunca apenas o gerenciamento dos acessos do portal.
+  const canPreviewPortal =
+    isAdmin || canView(`${PORTAL_PREVIEW_MODULE_KEY}.${PORTAL_PREVIEW_ITEM_KEY}`)
 
   const canManage =
     canEdit('clients_collaborator_portal') || canEdit('clients_cadastro') || canEdit('clients')
@@ -179,7 +185,7 @@ export function CollaboratorPortalSection({ clientId }: { clientId: string }) {
                 <p className="text-xs text-slate-500 truncate">{r.email}</p>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                {canImpersonate && r.active && (
+                {canPreviewPortal && r.active && (
                   <Button
                     size="sm"
                     variant="ghost"
