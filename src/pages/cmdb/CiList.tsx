@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   Search,
+  User,
   Upload,
   ArrowUpDown,
   Plus,
@@ -59,7 +60,7 @@ export default function CiList() {
   const [manufacturerFilter, setManufacturerFilter] = useState('all')
   const [hostnameFilter, setHostnameFilter] = useState('all')
   const [deviceTypeFilter, setDeviceTypeFilter] = useState('all')
-  const [ownerFilter, setOwnerFilter] = useState('all')
+  const [machineUserFilter, setMachineUserFilter] = useState('')
   const [sortCol, setSortCol] = useState('updated')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
 
@@ -115,10 +116,6 @@ export default function CiList() {
     () => [...new Set(equipments.map((e) => e.hostname).filter(Boolean))],
     [equipments],
   )
-  const owners = useMemo(
-    () => [...new Set(equipments.map((e) => e.owner).filter(Boolean))],
-    [equipments],
-  )
 
   const filtered = useMemo(() => {
     return equipments
@@ -133,7 +130,13 @@ export default function CiList() {
         if (manufacturerFilter !== 'all' && e.manufacturer !== manufacturerFilter) return false
         if (hostnameFilter !== 'all' && e.hostname !== hostnameFilter) return false
         if (deviceTypeFilter !== 'all' && e.device_type !== deviceTypeFilter) return false
-        if (ownerFilter !== 'all' && e.owner !== ownerFilter) return false
+        if (
+          machineUserFilter.trim() &&
+          !`${e.responsible_user || ''}`
+            .toLowerCase()
+            .includes(machineUserFilter.trim().toLowerCase())
+        )
+          return false
         if (search) {
           const s = search.toLowerCase()
           return [e.name, e.serial_number, e.patrimony_number, e.ip_address, e.hostname].some((v) =>
@@ -155,7 +158,7 @@ export default function CiList() {
     manufacturerFilter,
     hostnameFilter,
     deviceTypeFilter,
-    ownerFilter,
+    machineUserFilter,
     search,
     sortCol,
     sortDir,
@@ -356,19 +359,16 @@ export default function CiList() {
               ))}
             </SelectContent>
           </Select>
-          <Select value={ownerFilter} onValueChange={setOwnerFilter}>
-            <SelectTrigger className="w-36">
-              <SelectValue placeholder="Dono" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todos Donos</SelectItem>
-              {owners.map((o) => (
-                <SelectItem key={o} value={o}>
-                  {o}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="relative w-44">
+            <User className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input
+              placeholder="Usuário da máquina…"
+              aria-label="Filtrar por usuário da máquina"
+              value={machineUserFilter}
+              onChange={(e) => setMachineUserFilter(e.target.value)}
+              className="pl-9"
+            />
+          </div>
         </div>
         <div className="flex items-center gap-2">
           {canImportAssets && (
