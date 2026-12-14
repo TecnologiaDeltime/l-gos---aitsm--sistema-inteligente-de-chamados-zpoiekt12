@@ -133,6 +133,9 @@ export default function CollaboratorDashboard() {
   } = useCollaboratorAuth()
   const token = impersonation ? impersonation.token : readToken()
   const { tickets, loading: ticketsLoading, reload } = useCollaboratorTickets(token)
+  // Visualização do admin (portal_preview_view): modo leitura — nenhuma
+  // ação de escrita (Abrir Chamado, pesquisa de satisfação) é permitida.
+  const readOnly = !!impersonation
 
   const [search, setSearch] = useState('')
   const [detail, setDetail] = useState<TicketDetail | null>(null)
@@ -210,7 +213,8 @@ export default function CollaboratorDashboard() {
         `/tickets/${t.id}?token=${encodeURIComponent(token || '')}`,
       )
       setDetail(data)
-      if (['Resolvido', 'Encerrado'].includes(data.ticket.status) && !data.survey) {
+      // Modo leitura (visualização do admin): nunca abre o diálogo da pesquisa.
+      if (!readOnly && ['Resolvido', 'Encerrado'].includes(data.ticket.status) && !data.survey) {
         setSurveyTicket({ id: t.id, number: data.ticket.number })
         setRating(0)
         setComment('')
@@ -280,9 +284,10 @@ export default function CollaboratorDashboard() {
 
   const handleLogout = () => {
     if (impersonation) {
-      // Encerra APENAS a sessão de suporte (token de impersonação em
-      // sessionStorage). A sessão real do colaborador (session_token) fica
-      // intacta — "Encerrar suporte" nunca derruba o colaborador.
+      // "Sair da visualização": encerra APENAS a sessão de visualização
+      // (support_token de impersonação em sessionStorage) e devolve o admin à
+      // edição do cliente. A sessão real do colaborador (session_token) fica
+      // intacta — nunca derruba o colaborador.
       const companyId = impersonation.companyId
       try {
         collaboratorApi('/logout', { method: 'POST', body: { token: impersonation.token } })
@@ -331,7 +336,10 @@ export default function CollaboratorDashboard() {
             <Button
               size="sm"
               variant="outline"
-              className="h-8 border-slate-600 text-slate-200 hover:bg-slate-700 hover:text-white gap-1.5"
+              className="h-8 border-slate-600 text-slate-200 hover:bg-slate-700 hover:text-white gap-1.5 disabled:opacity-50"
+              disabled={readOnly}
+              title={readOnly ? 'Indisponível na visualização (modo leitura)' : undefined}
+              aria-label="Abrir Chamado"
               onClick={() => setNewOpen(true)}
             >
               <Plus className="h-3.5 w-3.5" /> Abrir Chamado
@@ -348,25 +356,27 @@ export default function CollaboratorDashboard() {
         </div>
       </div>
 
-      {/* Banner de modo suporte (impersonação do admin) — sessão própria, não
-          toca no session_token do colaborador */}
+      {/* Banner de visualização do admin (portal_preview_view): modo leitura —
+          sessão própria (support_token), não toca no session_token do
+          colaborador */}
       {impersonation && (
         <div className="bg-amber-400 text-[#17181C]">
           <div className="max-w-5xl mx-auto px-4 py-2 flex items-center justify-between gap-3">
             <p className="text-xs font-semibold flex items-center gap-1.5 truncate">
               <Eye className="h-3.5 w-3.5 shrink-0" />
               <Badge className="bg-[#17181C] text-amber-300 hover:bg-[#17181C] text-[10px] font-mono uppercase tracking-wider h-5 px-1.5">
-                Modo suporte
+                Modo leitura
               </Badge>
-              Visualizando como {impersonation.collaboratorName} — o que você vê é o que ele vê.
+              Visualizando como: {impersonation.collaboratorName} (modo leitura)
             </p>
             <Button
               size="sm"
               variant="outline"
               className="h-7 border-[#17181C]/40 text-[#17181C] hover:bg-[#17181C]/10 shrink-0"
               onClick={handleLogout}
+              aria-label="Sair da visualização"
             >
-              <LogOut className="h-3.5 w-3.5" /> Encerrar suporte
+              <LogOut className="h-3.5 w-3.5" /> Sair da visualização
             </Button>
           </div>
         </div>
@@ -397,6 +407,8 @@ export default function CollaboratorDashboard() {
                   size="sm"
                   variant="outline"
                   className="ml-2 h-6 text-[11px] border-amber-500/50 text-amber-700 dark:text-amber-300"
+                  disabled={readOnly}
+                  title={readOnly ? 'Indisponível na visualização (modo leitura)' : undefined}
                   onClick={() => {
                     const t = tickets.find((x) => x.id === pendingSurvey.ticket_id)
                     if (t) openDetail(t)
@@ -693,8 +705,8 @@ export default function CollaboratorDashboard() {
             </Button>
             <Button
               onClick={submitSurvey}
-              disabled={surveySending || rating < 1}
-              className="bg-slate-700 hover:bg-slate-800 text-white"
+              disabled={surveySending || rating < 1 || readOnly}
+              className="bg-slate-700 hover:bg-slate-800 text-white disabled:opacity-50"
             >
               {surveySending ? (
                 <>
@@ -777,8 +789,8 @@ export default function CollaboratorDashboard() {
             </Button>
             <Button
               onClick={submitNewTicket}
-              disabled={newSending}
-              className="bg-slate-700 hover:bg-slate-800 text-white"
+              disabled={newSending || readOnly}
+              className="bg-slate-700 hover:bg-slate-800 text-white disabled:opacity-50"
             >
               {newSending ? (
                 <>

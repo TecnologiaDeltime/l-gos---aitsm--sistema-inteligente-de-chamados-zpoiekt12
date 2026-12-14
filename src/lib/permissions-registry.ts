@@ -1214,6 +1214,12 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
   },
 ]
 
+// Chaves do item de visualização de portais (módulo 'portais' /
+// portal_preview_view) — consumidas pelo botão "Ver portal" do
+// CollaboratorPortalSection e reexportadas por src/types/profiles.ts.
+export const PORTAL_PREVIEW_MODULE_KEY = 'portais'
+export const PORTAL_PREVIEW_ITEM_KEY = 'portal_preview_view'
+
 // Array mutável compartilhado em tempo de execução
 export const GRANULAR_SYSTEM_MODULES: GranularModuleDefinition[] = JSON.parse(
   JSON.stringify(BASE_SYSTEM_MODULES),

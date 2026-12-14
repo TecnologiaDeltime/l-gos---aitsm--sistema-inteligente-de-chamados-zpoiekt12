@@ -21,7 +21,7 @@ import { usePermissions } from '@/hooks/use-permissions'
 import { useRealtime } from '@/hooks/use-realtime'
 import { CollaboratorPortalDialog } from '@/components/clients/CollaboratorPortalDialog'
 import { startImpersonation } from '@/services/collaborator-impersonation'
-import { PORTAL_PREVIEW_ITEM_KEY } from '@/types/profiles'
+import { PORTAL_PREVIEW_ITEM_KEY, PORTAL_PREVIEW_MODULE_KEY } from '@/types/profiles'
 import {
   getPortalCollaborators,
   deletePortalCollaborator,

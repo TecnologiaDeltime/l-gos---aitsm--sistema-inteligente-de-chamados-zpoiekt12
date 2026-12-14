@@ -59,6 +59,10 @@ export {
   autoRegisterMenuItems,
   getGranularSystemModules,
 } from '@/lib/permissions-registry'
+// Chaves do item de visualização de portais (módulo 'portais' /
+// portal_preview_view) — consumidas pelo botão "Ver portal" do
+// CollaboratorPortalSection.
+export { PORTAL_PREVIEW_MODULE_KEY, PORTAL_PREVIEW_ITEM_KEY } from '@/lib/permissions-registry'
 // Mapeamento compatível legado
 export const SYSTEM_MODULES = GRANULAR_SYSTEM_MODULES.map((m) => ({
   key: m.key,
