@@ -826,6 +826,23 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
   },
 
   {
+    key: 'portais',
+    label: 'Portais',
+    description: 'Portal do Colaborador e visualização de portais por administradores',
+    category: 'Administração',
+    items: [
+      {
+        key: 'portal_preview_view',
+        label: 'Ver Portal do Colaborador como o Colaborador',
+        description:
+          'Visualizar o Portal do Colaborador de um colaborador específico em modo leitura, sem as credenciais dele (a partir da lista de acessos do portal, no cadastro do cliente)',
+        path: '/clients',
+        defaultGranted: true,
+      },
+    ],
+  },
+
+  {
     key: 'help',
     label: 'Ajuda',
     description: 'Central de Ajuda com manual de utilização por módulo e busca',

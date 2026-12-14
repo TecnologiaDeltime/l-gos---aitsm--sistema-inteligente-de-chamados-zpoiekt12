@@ -32,6 +32,7 @@ export type ModuleKey =
   | 'laudos'
   | 'help'
   | 'inventory'
+  | 'portais'
 
 export interface GranularPermissionItem {
   key: string
