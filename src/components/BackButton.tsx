@@ -8,7 +8,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
  * internas do sistema. A fila principal (/tickets), o destino pós-login, não o
  * exibe — é o "começo" do app para quem já está logado.
  */
-const ROOT_ROUTES = new Set<string>(['/', '/tickets'])
+export const ROOT_ROUTES = new Set<string>(['/', '/tickets'])
 
 export function BackButton() {
   const location = useLocation()

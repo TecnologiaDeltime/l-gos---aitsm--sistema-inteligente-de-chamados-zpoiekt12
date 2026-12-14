@@ -99,6 +99,7 @@ import {
   NotificationRecord,
 } from '@/services/notifications'
 import { BackButton } from '@/components/BackButton'
+import { Breadcrumbs } from '@/components/Breadcrumbs'
 import { AiAssistantDrawer } from '@/components/AiAssistantDrawer'
 import { NewTicketToast } from '@/components/NewTicketToast'
 import { RefreshIndicator } from '@/components/RefreshIndicator'
@@ -1536,6 +1537,7 @@ export default function Layout() {
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-border/80 bg-card/80 backdrop-blur-md px-4 md:px-6 transition-colors duration-300 shadow-xs">
           <div className="flex items-center gap-3">
             <BackButton />
+            <Breadcrumbs />
             {isMobile ? (
               <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
                 <SheetTrigger asChild>
