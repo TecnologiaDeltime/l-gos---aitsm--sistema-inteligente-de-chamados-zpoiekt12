@@ -1,6 +1,14 @@
 import { useEffect, useState, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Search, Upload, ArrowUpDown, Plus, FileSpreadsheet } from 'lucide-react'
+import {
+  Search,
+  Upload,
+  ArrowUpDown,
+  Plus,
+  FileSpreadsheet,
+  Table2,
+  LayoutGrid,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AssetBulkImportDialog } from '@/components/cmdb/AssetBulkImportDialog'
 import { Input } from '@/components/ui/input'
@@ -14,7 +22,6 @@ import {
 import {
   getEquipments,
   EquipmentRecord,
-  CI_STATUSES,
   AVAILABILITY_STATUSES,
   DEVICE_TYPES,
 } from '@/services/equipments'
@@ -27,6 +34,7 @@ import { usePermissions } from '@/hooks/use-permissions'
 import { deleteEquipment, updateEquipment } from '@/services/equipments'
 import { createAssetAutomationLog } from '@/services/asset-automation-logs'
 import { useToast } from '@/hooks/use-toast'
+import { AssetCardGrid } from '@/components/cmdb/AssetCardGrid'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -47,7 +55,6 @@ export default function CiList() {
   const [search, setSearch] = useState('')
   const [companyFilter, setCompanyFilter] = useState('all')
   const [typeFilter, setTypeFilter] = useState('all')
-  const [statusFilter, setStatusFilter] = useState('all')
   const [availabilityFilter, setAvailabilityFilter] = useState('all')
   const [manufacturerFilter, setManufacturerFilter] = useState('all')
   const [hostnameFilter, setHostnameFilter] = useState('all')
@@ -55,6 +62,15 @@ export default function CiList() {
   const [ownerFilter, setOwnerFilter] = useState('all')
   const [sortCol, setSortCol] = useState('updated')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
+
+  // Alternador de visualização (persistido): 'table' | 'cards'
+  const [viewMode, setViewMode] = useState<'table' | 'cards'>(() => {
+    const saved = window.localStorage.getItem('cmdb_assets_view')
+    return saved === 'cards' ? 'cards' : 'table'
+  })
+  useEffect(() => {
+    window.localStorage.setItem('cmdb_assets_view', viewMode)
+  }, [viewMode])
 
   const { canDelete, canView, canEdit } = usePermissions()
   const canDeleteEquipment = canDelete('cmdb_assets') || canDelete('cmdb')
@@ -109,7 +125,6 @@ export default function CiList() {
       .filter((e) => {
         if (companyFilter !== 'all' && e.company !== companyFilter) return false
         if (typeFilter !== 'all' && e.type !== typeFilter) return false
-        if (statusFilter !== 'all' && e.status !== statusFilter) return false
         if (
           availabilityFilter !== 'all' &&
           (e.availability_status || 'Em uso') !== availabilityFilter
@@ -136,7 +151,6 @@ export default function CiList() {
     equipments,
     companyFilter,
     typeFilter,
-    statusFilter,
     availabilityFilter,
     manufacturerFilter,
     hostnameFilter,
@@ -316,19 +330,6 @@ export default function CiList() {
               ))}
             </SelectContent>
           </Select>
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-32">
-              <SelectValue placeholder="Status" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todos Status</SelectItem>
-              {CI_STATUSES.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {s}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
           <Select value={availabilityFilter} onValueChange={setAvailabilityFilter}>
             <SelectTrigger className="w-36">
               <SelectValue placeholder="Disponibilidade" />
@@ -394,101 +395,150 @@ export default function CiList() {
         </div>
       </div>
 
-      <div className="rounded-xl border bg-white shadow-sm overflow-hidden dark:bg-slate-900">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-slate-600">
-            <thead className="bg-slate-50 border-b font-semibold text-slate-700 dark:bg-slate-800">
-              <tr>
-                {cols.map((c) => (
-                  <SortHeader key={c.key} col={c.key} label={c.label} />
-                ))}
-                <SortHeader col="status" label="Status Oper." />
-                <SortHeader col="availability_status" label="Disponibilidade" />
-                <SortHeader label="Chamados" />
-                <SortHeader label="Empresa" />
-                <SortHeader label="Unidade" />
-                <SortHeader col="updated" label="Atualizado" />
-                {canDeleteEquipment && <th className="p-3 text-right">Ações</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={18} className="p-8 text-center text-slate-500">
-                    Nenhum ativo encontrado.
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((e) => (
-                  <tr
-                    key={e.id}
-                    className="cursor-pointer hover:bg-slate-50/60 dark:hover:bg-slate-800/50"
-                    onClick={() => navigate(`/cmdb/assets/${e.id}`)}
-                  >
-                    <td className="p-3 font-mono text-slate-700 dark:text-slate-300">
-                      {e.hostname || '-'}
-                    </td>
-                    <td className="p-3 font-medium text-slate-900 dark:text-slate-100">{e.name}</td>
-                    <td className="p-3">{e.device_type || '-'}</td>
-                    <td className="p-3 font-mono">{e.ip_address || '-'}</td>
-                    <td className="p-3">{e.operating_system || '-'}</td>
-                    <td className="p-3">{e.processor || '-'}</td>
-                    <td className="p-3">{e.ram_total || '-'}</td>
-                    <td className="p-3">
-                      {e.storage
-                        ? `${e.storage}${e.storage_type ? ` (${e.storage_type})` : ''}`
-                        : '-'}
-                    </td>
-                    <td className="p-3">
-                      <div>
-                        <span>{e.owner || e.responsible_user || '-'}</span>
-                        {e.expand?.department?.name && (
-                          <span className="block text-[11px] text-muted-foreground">
-                            {e.expand.department.name}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="p-3">{e.manufacturer || '-'}</td>
-                    <td className="p-3">{e.model || '-'}</td>
-                    <td className="p-3">{e.serial_number || '-'}</td>
-                    <td className="p-3">{e.patrimony_number || '-'}</td>
-                    <td className="p-3">
-                      <CiStatusBadge status={e.status} />
-                    </td>
-                    <td className="p-3">
-                      <AvailabilityStatusBadge status={e.availability_status || 'Em uso'} />
-                    </td>
-                    <td className="p-3">
-                      <span
-                        className={`inline-flex items-center justify-center rounded-full px-2 py-0.5 text-xs font-medium ${(ticketCounts[e.id] || 0) > 0 ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-400'}`}
-                      >
-                        {ticketCounts[e.id] || 0}
-                      </span>
-                    </td>
-                    <td className="p-3">{e.expand?.company?.trade_name || '-'}</td>
-                    <td className="p-3">{e.expand?.unit?.name || '-'}</td>
-                    <td className="p-3">{new Date(e.updated).toLocaleDateString('pt-BR')}</td>
-                    {canDeleteEquipment && (
-                      <td className="p-3 text-right" onClick={(evt) => evt.stopPropagation()}>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-7 w-7 p-0 text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/50"
-                          title="Excluir Ativo"
-                          onClick={() => setDeleteTarget(e)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </td>
-                    )}
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          {filtered.length} de {equipments.length} ativos
+        </p>
+        <div className="flex items-center p-1 bg-muted/80 rounded-xl border border-border/70 shadow-2xs">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setViewMode('table')}
+            aria-label="Visualização em tabela"
+            aria-pressed={viewMode === 'table'}
+            className={`h-7.5 px-3 text-xs font-bold rounded-lg transition-all ${
+              viewMode === 'table'
+                ? 'bg-card text-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <Table2 className="h-3.5 w-3.5 mr-1 text-amber-500" /> Tabela
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setViewMode('cards')}
+            aria-label="Visualização em cartões"
+            aria-pressed={viewMode === 'cards'}
+            className={`h-7.5 px-3 text-xs font-bold rounded-lg transition-all ${
+              viewMode === 'cards'
+                ? 'bg-card text-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <LayoutGrid className="h-3.5 w-3.5 mr-1 text-amber-500" /> Cartões
+          </Button>
         </div>
       </div>
+
+      {viewMode === 'cards' ? (
+        <AssetCardGrid
+          assets={filtered}
+          ticketCounts={ticketCounts}
+          canDelete={canDeleteEquipment}
+          onDelete={setDeleteTarget}
+        />
+      ) : (
+        <div className="rounded-xl border bg-white shadow-sm overflow-hidden dark:bg-slate-900">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs text-slate-600">
+              <thead className="bg-slate-50 border-b font-semibold text-slate-700 dark:bg-slate-800">
+                <tr>
+                  {cols.map((c) => (
+                    <SortHeader key={c.key} col={c.key} label={c.label} />
+                  ))}
+                  <SortHeader col="status" label="Status Oper." />
+                  <SortHeader col="availability_status" label="Disponibilidade" />
+                  <SortHeader label="Chamados" />
+                  <SortHeader label="Empresa" />
+                  <SortHeader label="Unidade" />
+                  <SortHeader col="updated" label="Atualizado" />
+                  {canDeleteEquipment && <th className="p-3 text-right">Ações</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={18} className="p-8 text-center text-slate-500">
+                      Nenhum ativo encontrado.
+                    </td>
+                  </tr>
+                ) : (
+                  filtered.map((e) => (
+                    <tr
+                      key={e.id}
+                      className="cursor-pointer hover:bg-slate-50/60 dark:hover:bg-slate-800/50"
+                      onClick={() => navigate(`/cmdb/assets/${e.id}`)}
+                    >
+                      <td className="p-3 font-mono text-slate-700 dark:text-slate-300">
+                        {e.hostname || '-'}
+                      </td>
+                      <td className="p-3 font-medium text-slate-900 dark:text-slate-100">
+                        {e.name}
+                      </td>
+                      <td className="p-3">{e.device_type || '-'}</td>
+                      <td className="p-3 font-mono">{e.ip_address || '-'}</td>
+                      <td className="p-3">{e.operating_system || '-'}</td>
+                      <td className="p-3">{e.processor || '-'}</td>
+                      <td className="p-3">{e.ram_total || '-'}</td>
+                      <td className="p-3">
+                        {e.storage
+                          ? `${e.storage}${e.storage_type ? ` (${e.storage_type})` : ''}`
+                          : '-'}
+                      </td>
+                      <td className="p-3">
+                        <div>
+                          <span>{e.owner || e.responsible_user || '-'}</span>
+                          {e.expand?.department?.name && (
+                            <span className="block text-[11px] text-muted-foreground">
+                              {e.expand.department.name}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="p-3">{e.manufacturer || '-'}</td>
+                      <td className="p-3">{e.model || '-'}</td>
+                      <td className="p-3">{e.serial_number || '-'}</td>
+                      <td className="p-3">{e.patrimony_number || '-'}</td>
+                      <td className="p-3">
+                        <CiStatusBadge status={e.status} />
+                      </td>
+                      <td className="p-3">
+                        <AvailabilityStatusBadge status={e.availability_status || 'Em uso'} />
+                      </td>
+                      <td className="p-3">
+                        <span
+                          className={`inline-flex items-center justify-center rounded-full px-2 py-0.5 text-xs font-medium ${(ticketCounts[e.id] || 0) > 0 ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-400'}`}
+                        >
+                          {ticketCounts[e.id] || 0}
+                        </span>
+                      </td>
+                      <td className="p-3">{e.expand?.company?.trade_name || '-'}</td>
+                      <td className="p-3">{e.expand?.unit?.name || '-'}</td>
+                      <td className="p-3">{new Date(e.updated).toLocaleDateString('pt-BR')}</td>
+                      {canDeleteEquipment && (
+                        <td className="p-3 text-right" onClick={(evt) => evt.stopPropagation()}>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 w-7 p-0 text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/50"
+                            title="Excluir Ativo"
+                            onClick={() => setDeleteTarget(e)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </td>
+                      )}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <AssetBulkImportDialog
         open={bulkImportOpen}
