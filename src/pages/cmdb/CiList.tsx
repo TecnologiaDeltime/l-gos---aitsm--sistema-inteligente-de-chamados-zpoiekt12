@@ -278,12 +278,12 @@ export default function CiList() {
     extraAction?: () => void
   }) => (
     <th
-      className={`p-3 ${col ? 'cursor-pointer hover:bg-slate-100' : ''}`}
+      className={`p-3 ${col ? 'cursor-pointer hover:bg-muted' : ''}`}
       onClick={col ? () => handleSort(col) : extraAction}
     >
       {col ? (
         <span className="flex items-center gap-1">
-          {label} <ArrowUpDown className="h-3 w-3 text-slate-400" />
+          {label} <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
         </span>
       ) : (
         label
@@ -296,7 +296,7 @@ export default function CiList() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-1 flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[200px] max-w-md">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input
               placeholder="Buscar por nome, série, patrimônio, IP, hostname..."
               value={search}
@@ -441,10 +441,10 @@ export default function CiList() {
           onDelete={setDeleteTarget}
         />
       ) : (
-        <div className="rounded-xl border bg-white shadow-sm overflow-hidden dark:bg-slate-900">
+        <div className="rounded-xl border bg-card shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-600">
-              <thead className="bg-slate-50 border-b font-semibold text-slate-700 dark:bg-slate-800">
+            <table className="w-full text-left text-xs text-foreground/80">
+              <thead className="bg-muted/60 border-b font-semibold text-foreground">
                 <tr>
                   {cols.map((c) => (
                     <SortHeader key={c.key} col={c.key} label={c.label} />
@@ -461,7 +461,7 @@ export default function CiList() {
               <tbody className="divide-y">
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={18} className="p-8 text-center text-slate-500">
+                    <td colSpan={18} className="p-8 text-center text-muted-foreground">
                       Nenhum ativo encontrado.
                     </td>
                   </tr>
@@ -469,15 +469,11 @@ export default function CiList() {
                   filtered.map((e) => (
                     <tr
                       key={e.id}
-                      className="cursor-pointer hover:bg-slate-50/60 dark:hover:bg-slate-800/50"
+                      className="cursor-pointer hover:bg-muted/50"
                       onClick={() => navigate(`/cmdb/assets/${e.id}`)}
                     >
-                      <td className="p-3 font-mono text-slate-700 dark:text-slate-300">
-                        {e.hostname || '-'}
-                      </td>
-                      <td className="p-3 font-medium text-slate-900 dark:text-slate-100">
-                        {e.name}
-                      </td>
+                      <td className="p-3 font-mono">{e.hostname || '-'}</td>
+                      <td className="p-3 font-medium text-foreground">{e.name}</td>
                       <td className="p-3">{e.device_type || '-'}</td>
                       <td className="p-3 font-mono">{e.ip_address || '-'}</td>
                       <td className="p-3">{e.operating_system || '-'}</td>
@@ -510,7 +506,7 @@ export default function CiList() {
                       </td>
                       <td className="p-3">
                         <span
-                          className={`inline-flex items-center justify-center rounded-full px-2 py-0.5 text-xs font-medium ${(ticketCounts[e.id] || 0) > 0 ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-400'}`}
+                          className={`inline-flex items-center justify-center rounded-full px-2 py-0.5 text-xs font-medium ${(ticketCounts[e.id] || 0) > 0 ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300' : 'bg-muted text-muted-foreground'}`}
                         >
                           {ticketCounts[e.id] || 0}
                         </span>

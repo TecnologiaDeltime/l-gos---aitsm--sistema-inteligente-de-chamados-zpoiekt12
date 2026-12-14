@@ -58,7 +58,7 @@ export function AssetCardGrid({ assets, ticketCounts, canDelete, onDelete }: Ass
 
   if (assets.length === 0) {
     return (
-      <div className="rounded-xl border bg-white shadow-sm p-8 text-center text-sm text-slate-500 dark:bg-slate-900">
+      <div className="rounded-xl border bg-card shadow-sm p-8 text-center text-sm text-muted-foreground">
         Nenhum ativo encontrado.
       </div>
     )
