@@ -1,9 +1,10 @@
 // Cron: alertas de consumo de horas contratuais POR NÍVEL de atendimento.
 //
 // Roda a cada 5 minutos (*/5 * * * *) e, para cada contrato ativo, calcula o
-// consumo por nível (Nível 1, Nível 2, Nível 3, Consultoria, Backoffice,
-// Administrativo) somando as durações das interações dos tickets cuja fila
-// pertence ao nível correspondente. Ao cruzar 80% / 90% / 100% (e ainda não
+// consumo por nível (Nível 1, Nível 2, Nível 3, Consultoria, Administrativo —
+// Backoffice é subárea do Nível 1 e debita de hours_level1) somando as durações
+// das interações dos tickets cuja fila pertence ao nível correspondente.
+// Ao cruzar 80% / 90% / 100% (e ainda não
 // tiver notificado aquele threshold para o par contrato+nível), dispara:
 //   - Notificação in-app (notifications, type="Alerta")
 //   - E-mail (MailMessage) para o mesmo conjunto + quality_team_emails
@@ -19,7 +20,6 @@ cronAdd('level_consumption_alerts', '*/5 * * * *', function () {
     { key: 'nivel2', label: 'Nível 2', field: 'hours_level2' },
     { key: 'nivel3', label: 'Nível 3', field: 'hours_level3' },
     { key: 'consultoria', label: 'Consultoria', field: 'hours_consultoria' },
-    { key: 'backoffice', label: 'Backoffice', field: 'hours_backoffice' },
     { key: 'administrativo', label: 'Administrativo', field: 'hours_administrativo' },
   ]
   // Mapa label (valor do select queue.level) -> chave interna
@@ -28,7 +28,8 @@ cronAdd('level_consumption_alerts', '*/5 * * * *', function () {
     'Nível 2': 'nivel2',
     'Nível 3': 'nivel3',
     Consultoria: 'consultoria',
-    Backoffice: 'backoffice',
+    // Backoffice é subárea do Nível 1: seu consumo debita de hours_level1
+    Backoffice: 'nivel1',
     Administrativo: 'administrativo',
   }
 
