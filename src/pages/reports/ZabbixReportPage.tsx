@@ -1,11 +1,12 @@
 import { useCallback, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useToast } from '@/hooks/use-toast'
-import { usePermissions } from '@/hooks/use-permissions'
 import { fetchZabbixReportData, ZabbixReportData } from '@/services/zabbix-report'
-import { buildZabbixReportBlocks, ZabbixReportPeriod } from '@/lib/zabbix-report-pdf'
-import { downloadPeriodPdf } from '@/lib/pdf-export'
-import { ReportFilterBar } from '@/components/reports/ReportFilterBar'
+import { exportZabbixReportPdf, ZabbixReportPeriod } from '@/lib/zabbix-report-pdf'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { RefreshCw } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -125,8 +126,6 @@ function DistributionTable({
 /* ------------------------------- Página ------------------------------- */
 export default function ZabbixReportPage() {
   const { toast } = useToast()
-  const { canAccessItem } = usePermissions()
-  const canExport = canAccessItem('reports', 'rep_tickets')
 
   const [period, setPeriod] = useState<ZabbixReportPeriod>(() => {
     const now = new Date()
@@ -138,6 +137,21 @@ export default function ZabbixReportPage() {
   const [data, setData] = useState<ZabbixReportData | null>(null)
   const [loading, setLoading] = useState(false)
   const [loaded, setLoaded] = useState(false)
+
+  const dateValue = (d: Date) => format(d, 'yyyy-MM-dd')
+  const fromDate = dateValue(period.start)
+  const toDate = dateValue(period.end)
+  const setFrom = (value: string) => {
+    if (!value) return
+    const d = new Date(`${value}T00:00:00`)
+    setPeriod((prev) => ({ start: d, end: prev.end }))
+  }
+  const setTo = (value: string) => {
+    if (!value) return
+    const d = new Date(`${value}T23:59:59`)
+    setPeriod((prev) => ({ start: prev.start, end: d }))
+  }
+  const applyPeriod = () => void load({ start: period.start, end: period.end })
 
   const load = useCallback(
     async (p: ZabbixReportPeriod) => {
@@ -163,12 +177,7 @@ export default function ZabbixReportPage() {
   const handleExport = useCallback(async () => {
     if (!data) return
     try {
-      const blocks = buildZabbixReportBlocks(data)
-      downloadPeriodPdf(blocks, {
-        fileName: `relatorio-chamados-zabbix_${format(period.start, 'yyyy-MM-dd')}_${format(period.end, 'yyyy-MM-dd')}.pdf`,
-        title: 'Relatório de Chamados Zabbix',
-        period,
-      })
+      await exportZabbixReportPdf(data)
       toast({ title: 'PDF do relatório gerado com sucesso.' })
     } catch (err: unknown) {
       console.error('Erro ao gerar PDF', err)
@@ -178,9 +187,7 @@ export default function ZabbixReportPage() {
         variant: 'destructive',
       })
     }
-  }, [data, period, toast])
-
-  const canView = canAccessItem('reports', 'rep_zabbix_report')
+  }, [data, toast])
 
   return (
     <div className="space-y-6 p-4 md:p-6">
@@ -213,7 +220,42 @@ export default function ZabbixReportPage() {
       {/* Filtros de período */}
       <Card>
         <CardContent className="pt-4">
-          <ReportFilterBar onFilter={setPeriod} onGenerate={() => load(period)} loading={loading} />
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="space-y-1">
+              <Label htmlFor="zabbix-from" className="text-xs font-medium text-muted-foreground">
+                De
+              </Label>
+              <Input
+                id="zabbix-from"
+                type="date"
+                value={fromDate}
+                onChange={(e) => setFrom(e.target.value)}
+                className="h-8 w-[150px] text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="zabbix-to" className="text-xs font-medium text-muted-foreground">
+                Até
+              </Label>
+              <Input
+                id="zabbix-to"
+                type="date"
+                value={toDate}
+                onChange={(e) => setTo(e.target.value)}
+                className="h-8 w-[150px] text-xs"
+              />
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              onClick={applyPeriod}
+              disabled={loading}
+              aria-label="Gerar relatório de chamados Zabbix"
+            >
+              <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden />
+              Gerar relatório
+            </Button>
+          </div>
         </CardContent>
       </Card>
 
@@ -272,7 +314,7 @@ export default function ZabbixReportPage() {
             <KpiCard
               icon={ShieldAlert}
               label="Críticos"
-              value={nf(data.byPriority['Crítica'] || 0)}
+              value={nf(data.byPriorityRows.find((r) => r.label === 'Crítica')?.count || 0)}
               hint="chamados de prioridade Crítica no período"
               tone="warn"
             />
@@ -359,7 +401,7 @@ export default function ZabbixReportPage() {
                               asChild
                               aria-label={`Abrir ficha do chamado ${t.number}`}
                             >
-                              <a href={`/tickets/${t.id}`}>Abrir</a>
+                              <Link to={`/tickets/${t.id}`}>Abrir</Link>
                             </Button>
                           </TableCell>
                         </TableRow>

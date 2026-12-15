@@ -130,6 +130,7 @@ import AlertAuditPage from '@/pages/reports/AlertAuditPage'
 import AssetAutomationLogsPage from '@/pages/reports/AssetAutomationLogsPage'
 import ImplementedFeaturesReport from '@/pages/reports/ImplementedFeaturesReport'
 import PeriodClosingPage from '@/pages/reports/PeriodClosingPage'
+import ZabbixReportPage from '@/pages/reports/ZabbixReportPage'
 import ProjectsPage from '@/pages/projects/ProjectsPage'
 import ProjectCreatePage from '@/pages/projects/ProjectCreatePage'
 import ProjectDetailPage from '@/pages/projects/ProjectDetailPage'
@@ -430,6 +431,14 @@ const App = () => (
                 <Route
                   path="/reports/implemented-features"
                   element={<ImplementedFeaturesReport />}
+                />
+                <Route
+                  path="/reports/zabbix"
+                  element={
+                    <ProtectedRoute requiredModule="reports" requiredItem="rep_zabbix_report">
+                      <ZabbixReportPage />
+                    </ProtectedRoute>
+                  }
                 />
                 <Route
                   path="/reports/fechamento-periodo"

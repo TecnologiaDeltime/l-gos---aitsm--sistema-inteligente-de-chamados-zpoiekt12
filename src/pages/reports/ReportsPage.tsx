@@ -133,6 +133,12 @@ const OTHER_REPORTS = [
     path: '/reports/asset-automations',
     itemKey: 'rep_asset_automation_logs',
   },
+  {
+    title: 'Relatório de Chamados Zabbix',
+    desc: 'Chamados abertos automaticamente pela integração Zabbix: totais, prioridade, fila/categoria, hosts mais afetados e taxa de dedupe de eventos.',
+    path: '/reports/zabbix',
+    itemKey: 'rep_zabbix_report',
+  },
 ]
 
 export default function ReportsPage() {

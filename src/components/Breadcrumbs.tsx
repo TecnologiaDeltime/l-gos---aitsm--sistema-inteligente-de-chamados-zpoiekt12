@@ -144,6 +144,7 @@ const PATH_LABELS: Record<string, string> = {
   '/reports/comparativo-horas': 'Comparativo de Horas',
   '/reports/assets': 'Relatório de Ativos',
   '/reports/asset-automations': 'Automações de Ativos',
+  '/reports/zabbix': 'Relatório de Chamados Zabbix',
   '/reports/fechamento-periodo': 'Fechamento de Período',
   // Administração
   '/operators': 'Operadores',

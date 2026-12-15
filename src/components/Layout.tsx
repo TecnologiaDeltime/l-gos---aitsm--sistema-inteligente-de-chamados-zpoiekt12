@@ -71,6 +71,7 @@ import {
   PencilLine,
   Scale,
   CalendarCheck2,
+  Radar,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/use-auth'
 import { getUserAvatarUrl } from '@/lib/avatar'
@@ -904,6 +905,12 @@ export default function Layout() {
       path: '/reports/comparativo-horas',
       icon: Scale,
       show: permissions.canAccessItem('reports', 'rep_hours_comparison'),
+    },
+    {
+      label: 'Relatório de Chamados Zabbix',
+      path: '/reports/zabbix',
+      icon: Radar,
+      show: permissions.canAccessItem('reports', 'rep_zabbix_report'),
     },
     {
       label: 'Fechamento de Período',
