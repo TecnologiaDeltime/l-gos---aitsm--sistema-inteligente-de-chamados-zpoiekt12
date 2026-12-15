@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'
+import { Fragment, useEffect, useState, useMemo } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Table,
@@ -23,7 +23,7 @@ import { PeriodFilter, usePeriodFilter } from '@/components/contracts/PeriodFilt
 import { useRealtime } from '@/hooks/use-realtime'
 import { exportToCsv } from '@/lib/export-utils'
 import { formatHours, formatSeconds } from '@/lib/duration'
-import { AlertTriangle, Ban, Clock, Download } from 'lucide-react'
+import { AlertTriangle, Ban, Clock, CornerDownRight, Download } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 
 interface LevelConsumption {
@@ -33,6 +33,9 @@ interface LevelConsumption {
   consumedSeconds: number
   balanceSeconds: number
   pct: number
+  // Horas consumidas pela fila Backoffice (subárea do Nível 1 — o débito
+  // continua no bloco hours_level1; este valor é apenas evidência visual).
+  backofficeSeconds: number
 }
 
 interface ContractRow {
@@ -158,17 +161,21 @@ export default function ContractConsumptionDashboard() {
         const contractedSeconds = Math.round(contractedHours * 3600)
 
         let consumedSeconds = 0
+        let backofficeSeconds = 0
         relevantTickets.forEach((t) => {
           if (!t.queue) return
           const qLevel = queueLevelMap.get(t.queue)
           // Backoffice é subárea do Nível 1: o consumo da equipe Backoffice
-          // é exibido no bloco de horas do Nível 1 do contrato.
+          // é exibido (e debitado) no bloco de horas do Nível 1 do contrato.
           const effectiveLevel = qLevel === 'Backoffice' ? 'Nível 1' : qLevel
           if (effectiveLevel !== lvl.label) return
           const its = interactionsByTicket[t.id] || []
           its.forEach((it) => {
-            const mins = Number(it.duration_minutes) || 0
-            consumedSeconds += Math.round(mins * 60)
+            const secs = Math.round((Number(it.duration_minutes) || 0) * 60)
+            consumedSeconds += secs
+            // Evidência visual: quanto do consumo do Nível 1 veio da fila
+            // Backoffice (o débito continua no Nível 1).
+            if (qLevel === 'Backoffice') backofficeSeconds += secs
           })
         })
 
@@ -181,6 +188,7 @@ export default function ContractConsumptionDashboard() {
           consumedSeconds,
           balanceSeconds,
           pct: lvlPct,
+          backofficeSeconds,
         }
       })
 
@@ -221,6 +229,22 @@ export default function ContractConsumptionDashboard() {
       icon: Clock,
       color: 'text-green-600',
       bg: 'bg-green-50',
+    },
+    {
+      label: 'Horas Backoffice (do Nível 1)',
+      value: formatHours(
+        Math.round(
+          (data.reduce(
+            (s, d) => s + d.levels.reduce((acc, lvl) => acc + lvl.backofficeSeconds, 0),
+            0,
+          ) /
+            3600) *
+            100,
+        ) / 100,
+      ),
+      icon: Clock,
+      color: 'text-sky-600 dark:text-sky-400',
+      bg: 'bg-sky-50 dark:bg-sky-950/40',
     },
     {
       label: 'Acima de 80%',
@@ -284,6 +308,10 @@ export default function ContractConsumptionDashboard() {
                 Consumido: d.consumed,
                 Saldo: d.balance,
                 Percentual: d.pct.toFixed(1) + '%',
+                'Backoffice (do Nível 1)':
+                  Math.round(
+                    (d.levels.reduce((acc, lvl) => acc + lvl.backofficeSeconds, 0) / 3600) * 100,
+                  ) / 100,
                 Status: d.contract.status,
               })),
               [
@@ -294,6 +322,7 @@ export default function ContractConsumptionDashboard() {
                 'Consumido',
                 'Saldo',
                 'Percentual',
+                'Backoffice (do Nível 1)',
                 'Status',
               ],
             )
@@ -389,41 +418,91 @@ export default function ContractConsumptionDashboard() {
                 d.levels
                   .filter((lvl) => lvl.contractedSeconds > 0 || lvl.consumedSeconds > 0)
                   .map((lvl) => (
-                    <TableRow key={d.contract.id + '_' + lvl.key}>
-                      <TableCell className="text-xs font-semibold text-amber-600 dark:text-amber-400">
-                        {d.contract.number}
-                      </TableCell>
-                      <TableCell className="text-xs">
-                        {d.contract.expand?.company?.trade_name || 'N/A'}
-                      </TableCell>
-                      <TableCell className="text-xs font-medium">{lvl.label}</TableCell>
-                      <TableCell className="text-xs font-mono">
-                        {formatSeconds(lvl.contractedSeconds)}
-                      </TableCell>
-                      <TableCell className="text-xs font-mono">
-                        {formatSeconds(lvl.consumedSeconds)}
-                      </TableCell>
-                      <TableCell
-                        className={`text-xs font-mono ${lvl.balanceSeconds < 0 ? 'text-red-600 font-bold' : ''}`}
-                      >
-                        {formatSeconds(lvl.balanceSeconds)}
-                      </TableCell>
-                      <TableCell className="text-xs">
-                        <div className="flex items-center gap-2">
-                          <div className="flex-1 h-2 min-w-[80px] rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
-                            <div
-                              className={`h-full rounded-full transition-all duration-300 ${levelBarColor(lvl.pct)}`}
-                              style={{ width: `${Math.min(100, lvl.pct)}%` }}
-                            />
+                    <Fragment key={d.contract.id + '_' + lvl.key}>
+                      <TableRow>
+                        <TableCell className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+                          {d.contract.number}
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {d.contract.expand?.company?.trade_name || 'N/A'}
+                        </TableCell>
+                        <TableCell className="text-xs font-medium">{lvl.label}</TableCell>
+                        <TableCell className="text-xs font-mono">
+                          {formatSeconds(lvl.contractedSeconds)}
+                        </TableCell>
+                        <TableCell className="text-xs font-mono">
+                          {formatSeconds(lvl.consumedSeconds)}
+                        </TableCell>
+                        <TableCell
+                          className={`text-xs font-mono ${lvl.balanceSeconds < 0 ? 'text-red-600 font-bold' : ''}`}
+                        >
+                          {formatSeconds(lvl.balanceSeconds)}
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          <div className="flex items-center gap-2">
+                            <div className="flex-1 h-2 min-w-[80px] rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all duration-300 ${levelBarColor(lvl.pct)}`}
+                                style={{ width: `${Math.min(100, lvl.pct)}%` }}
+                              />
+                            </div>
+                            <span
+                              className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${colorFor(lvl.pct)}`}
+                            >
+                              {lvl.pct.toFixed(0)}%
+                            </span>
                           </div>
-                          <span
-                            className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${colorFor(lvl.pct)}`}
-                          >
-                            {lvl.pct.toFixed(0)}%
-                          </span>
-                        </div>
-                      </TableCell>
-                    </TableRow>
+                        </TableCell>
+                      </TableRow>
+                      {lvl.key === 'hours_level1' && lvl.backofficeSeconds > 0 && (
+                        <TableRow className="bg-sky-50/60 dark:bg-sky-950/30">
+                          <TableCell className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+                            {d.contract.number}
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            {d.contract.expand?.company?.trade_name || 'N/A'}
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            <span className="inline-flex items-center gap-1 pl-3 text-sky-600 dark:text-sky-400">
+                              <CornerDownRight className="h-3 w-3" aria-hidden="true" />
+                              <span className="font-medium">Backoffice</span>
+                              <span className="text-[10px] text-muted-foreground">
+                                (detalhe do Nível 1 — débito no Nível 1)
+                              </span>
+                            </span>
+                          </TableCell>
+                          <TableCell className="text-xs text-muted-foreground">—</TableCell>
+                          <TableCell className="text-xs font-mono text-sky-600 dark:text-sky-400">
+                            {formatSeconds(lvl.backofficeSeconds)}
+                          </TableCell>
+                          <TableCell className="text-xs text-muted-foreground">—</TableCell>
+                          <TableCell className="text-xs">
+                            <div className="flex items-center gap-2">
+                              <div className="flex-1 h-2 min-w-[80px] rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-sky-500 dark:bg-sky-400"
+                                  style={{
+                                    width: `${
+                                      lvl.consumedSeconds > 0
+                                        ? Math.min(
+                                            100,
+                                            (lvl.backofficeSeconds / lvl.consumedSeconds) * 100,
+                                          )
+                                        : 0
+                                    }%`,
+                                  }}
+                                />
+                              </div>
+                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300">
+                                {lvl.consumedSeconds > 0
+                                  ? `${((lvl.backofficeSeconds / lvl.consumedSeconds) * 100).toFixed(0)}% do Nível 1`
+                                  : '—'}
+                              </span>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </Fragment>
                   )),
               )}
               {data.every((d) =>
