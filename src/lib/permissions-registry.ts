@@ -947,6 +947,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         path: '/reports/asset-automations',
       },
       {
+        key: 'rep_zabbix_report',
+        label: 'Relatório de Chamados Zabbix',
+        description:
+          'Apuração dos chamados abertos pela integração Zabbix (source = Zabbix): totais, prioridade, fila/categoria, hosts mais afetados, top triggers e taxa de dedupe/abertura automática',
+        path: '/reports/zabbix',
+      },
+      {
         key: 'rep_deleted_hours',
         label: 'Total de Horas Excluídas',
         description:
