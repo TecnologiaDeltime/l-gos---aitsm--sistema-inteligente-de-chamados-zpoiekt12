@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T17:21:24.906Z",
+  "generatedAt": "2026-12-15T17:47:12.123Z",
   "collections": [
     {
       "name": "users",
@@ -1324,7 +1324,8 @@
             "API",
             "Programado",
             "Monitoramento",
-            "PRTG"
+            "PRTG",
+            "Zabbix"
           ]
         },
         {
@@ -12275,6 +12276,52 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "zabbix_enabled",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "zabbix_webhook_token",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "zabbix_default_priority",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["Crítica", "Alta", "Média", "Baixa"]
+        },
+        {
+          "name": "zabbix_default_queue",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "queues"
+        },
+        {
+          "name": "zabbix_default_category",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "tkt_categories"
+        },
+        {
+          "name": "zabbix_default_company",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "companies"
+        },
+        {
+          "name": "zabbix_dedup_hours",
+          "type": "number",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": ["CREATE UNIQUE INDEX idx_system_settings_key ON system_settings (key)"]
@@ -15526,6 +15573,19 @@
       "indexes": [
         "CREATE UNIQUE INDEX idx_operator_team_links_pair ON operator_team_links (operator, team)"
       ]
+    },
+    {
+      "name": "zabbix_ingest_log",
+      "type": "base",
+      "apiRules": {
+        "list": null,
+        "view": null,
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [],
+      "indexes": []
     }
   ]
 }
