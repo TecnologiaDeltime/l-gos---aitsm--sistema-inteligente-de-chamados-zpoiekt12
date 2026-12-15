@@ -42,9 +42,10 @@ import { ClientConsumptionAgentTab } from '@/components/settings/ClientConsumpti
 import { AutoAssignSettingsTab } from '@/components/settings/AutoAssignSettingsTab'
 import { OperatorCompanyTab } from '@/components/settings/OperatorCompanyTab'
 import { CustomFieldsSettingsTab } from '@/components/settings/CustomFieldsSettingsTab'
-import { Building2, ListTree } from 'lucide-react'
+import { Building2, ListTree, Server } from 'lucide-react'
 import { ProjectDeadlinesSettingsTab } from '@/components/settings/ProjectDeadlinesSettingsTab'
 import { PrtgSettingsTab } from '@/components/settings/PrtgSettingsTab'
+import { ZabbixSettingsTab } from '@/components/settings/ZabbixSettingsTab'
 import { PortalTriageSettingsTab } from '@/components/settings/PortalTriageSettingsTab'
 import { EmailAlertsSettingsTab } from '@/components/settings/EmailAlertsSettingsTab'
 import {
@@ -126,21 +127,23 @@ export default function SettingsPage() {
                       ? 'auto_assign'
                       : searchParams.get('tab') === 'prtg'
                         ? 'prtg'
-                        : searchParams.get('tab') === 'project-deadlines'
-                          ? 'project-deadlines'
-                          : searchParams.get('tab') === 'portal_triage'
-                            ? 'portal_triage'
-                            : searchParams.get('tab') === 'email_alerts'
-                              ? 'email_alerts'
-                              : searchParams.get('tab') === 'operator_company'
-                                ? 'operator_company'
-                                : searchParams.get('tab') === 'custom_fields'
-                                  ? 'custom_fields'
-                                  : searchParams.get('tab') === 'audit_log'
-                                    ? 'audit_log'
-                                    : searchParams.get('tab') === 'whatsapp_notifications'
-                                      ? 'whatsapp_notifications'
-                                      : 'general'
+                        : searchParams.get('tab') === 'zabbix'
+                          ? 'zabbix'
+                          : searchParams.get('tab') === 'project-deadlines'
+                            ? 'project-deadlines'
+                            : searchParams.get('tab') === 'portal_triage'
+                              ? 'portal_triage'
+                              : searchParams.get('tab') === 'email_alerts'
+                                ? 'email_alerts'
+                                : searchParams.get('tab') === 'operator_company'
+                                  ? 'operator_company'
+                                  : searchParams.get('tab') === 'custom_fields'
+                                    ? 'custom_fields'
+                                    : searchParams.get('tab') === 'audit_log'
+                                      ? 'audit_log'
+                                      : searchParams.get('tab') === 'whatsapp_notifications'
+                                        ? 'whatsapp_notifications'
+                                        : 'general'
   const [mainTab, setMainTab] = useState<
     | 'general'
     | 'portal'
@@ -156,6 +159,7 @@ export default function SettingsPage() {
     | 'consumption_agent'
     | 'auto_assign'
     | 'prtg'
+    | 'zabbix'
     | 'project-deadlines'
     | 'operator_company'
     | 'custom_fields'
@@ -180,6 +184,7 @@ export default function SettingsPage() {
       | 'consumption_agent'
       | 'auto_assign'
       | 'prtg'
+      | 'zabbix'
       | 'project-deadlines'
       | 'operator_company'
       | 'custom_fields'
@@ -213,17 +218,19 @@ export default function SettingsPage() {
                               ? { tab: 'auto_assign' }
                               : tab === 'prtg'
                                 ? { tab: 'prtg' }
-                                : tab === 'project-deadlines'
-                                  ? { tab: 'project-deadlines' }
-                                  : tab === 'operator_company'
-                                    ? { tab: 'operator_company' }
-                                    : tab === 'custom_fields'
-                                      ? { tab: 'custom_fields' }
-                                      : tab === 'audit_log'
-                                        ? { tab: 'audit_log' }
-                                        : tab === 'whatsapp_notifications'
-                                          ? { tab: 'whatsapp_notifications' }
-                                          : {},
+                                : tab === 'zabbix'
+                                  ? { tab: 'zabbix' }
+                                  : tab === 'project-deadlines'
+                                    ? { tab: 'project-deadlines' }
+                                    : tab === 'operator_company'
+                                      ? { tab: 'operator_company' }
+                                      : tab === 'custom_fields'
+                                        ? { tab: 'custom_fields' }
+                                        : tab === 'audit_log'
+                                          ? { tab: 'audit_log' }
+                                          : tab === 'whatsapp_notifications'
+                                            ? { tab: 'whatsapp_notifications' }
+                                            : {},
     )
   }
 
@@ -256,6 +263,8 @@ export default function SettingsPage() {
       setMainTab('auto_assign')
     } else if (tabFromUrl === 'prtg' && mainTab !== 'prtg') {
       setMainTab('prtg')
+    } else if (tabFromUrl === 'zabbix' && mainTab !== 'zabbix') {
+      setMainTab('zabbix')
     } else if (tabFromUrl === 'project-deadlines' && mainTab !== 'project-deadlines') {
       setMainTab('project-deadlines')
     } else if (tabFromUrl === 'operator_company' && mainTab !== 'operator_company') {
@@ -774,6 +783,23 @@ export default function SettingsPage() {
             </Button>
           )}
 
+          {permissions.canAccessItem('settings', 'settings_zabbix_integration') && (
+            <Button
+              type="button"
+              size="sm"
+              variant={mainTab === 'zabbix' ? 'default' : 'ghost'}
+              onClick={() => handleTabChange('zabbix')}
+              className={`h-8 text-xs font-semibold rounded-lg transition-all ${
+                mainTab === 'zabbix'
+                  ? 'bg-red-500/20 text-red-500 border border-red-500/30 shadow-xs shadow-red-500/10'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <Server className="h-3.5 w-3.5 mr-1.5 text-red-500" />
+              Zabbix
+            </Button>
+          )}
+
           {permissions.canAccessItem('projects', 'projects_deadlines_notifications') && (
             <Button
               type="button"
@@ -1002,6 +1028,14 @@ export default function SettingsPage() {
       {mainTab === 'prtg' && permissions.canAccessItem('settings', 'settings_prtg_monitoring') && (
         <PrtgSettingsTab canConfigure={permissions.canConfigure('settings_prtg_monitoring')} />
       )}
+
+      {/* SEÇÃO MONITORAMENTO ZABBIX */}
+      {mainTab === 'zabbix' &&
+        permissions.canAccessItem('settings', 'settings_zabbix_integration') && (
+          <ZabbixSettingsTab
+            canConfigure={permissions.canConfigure('settings_zabbix_integration')}
+          />
+        )}
 
       {/* SEÇÃO PRAZOS DE PROJETOS (notificações de prazo) */}
       {mainTab === 'project-deadlines' &&

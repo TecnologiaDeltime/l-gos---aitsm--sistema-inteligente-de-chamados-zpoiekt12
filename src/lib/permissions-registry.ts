@@ -1174,6 +1174,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         path: '/settings?tab=prtg',
       },
       {
+        key: 'settings_zabbix_integration',
+        label: 'Integração Zabbix',
+        description:
+          'Integração com Zabbix para abertura automática de chamados via webhook, deduplicação de alertas por host + trigger e acompanhamento de eventos resolved',
+        path: '/settings?tab=zabbix',
+      },
+      {
         key: 'settings_company_profile',
         label: 'Empresa Operadora (SLA por Expediente)',
         description:
