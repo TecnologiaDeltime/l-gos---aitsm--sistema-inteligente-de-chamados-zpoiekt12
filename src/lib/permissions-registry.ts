@@ -1139,6 +1139,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         path: '/settings?tab=ai_reply',
       },
       {
+        key: 'settings_hours_exhaustion_alert',
+        label: 'Alerta Preventivo de Estouro de Horas',
+        description:
+          'Alerta preventivo de consumo de horas por nível do contrato (padrões 80%/95%): notificação in-app e e-mail quando o consumo cruza os limiares configurados — Backoffice soma ao Nível 1; limiares em Configurações > Distribuição Automática e alertas na Central de Alertas',
+        path: '/settings?tab=auto_assign',
+      },
+      {
         key: 'settings_consumption_agent',
         label: 'Agente de Consumo de Clientes',
         description:
