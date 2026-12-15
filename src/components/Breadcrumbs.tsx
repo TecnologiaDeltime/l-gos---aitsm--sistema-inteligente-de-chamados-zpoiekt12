@@ -109,6 +109,7 @@ const PATH_LABELS: Record<string, string> = {
   '/changes/committee': 'Comitê de Mudanças',
   '/changes/types': 'Tipos de Mudança',
   '/changes/templates': 'Catálogo de Mudança Padrão',
+  '/changes/normal-templates': 'Catálogo de Mudança Normal',
   '/changes/reports': 'Relatórios',
   '/changes/settings': 'Configurações',
   // Problemas
@@ -145,6 +146,7 @@ const PATH_LABELS: Record<string, string> = {
   '/reports/assets': 'Relatório de Ativos',
   '/reports/asset-automations': 'Automações de Ativos',
   '/reports/zabbix': 'Relatório de Chamados Zabbix',
+  '/reports/changes': 'Relatório de Mudanças',
   '/reports/fechamento-periodo': 'Fechamento de Período',
   // Administração
   '/operators': 'Operadores',

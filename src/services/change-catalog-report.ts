@@ -58,8 +58,10 @@ export async function loadChangesReportData(
   const endExclusive = new Date(end + 'T23:59:59')
 
   const [standard, normal, requests] = await Promise.all([
-    pb.collection('change_templates').getFullList({ sort: 'name' }),
-    pb.collection('change_normal_templates').getFullList({ sort: 'name' }),
+    pb.collection('change_templates').getFullList<ChangeTemplateRecord>({ sort: 'name' }),
+    pb
+      .collection('change_normal_templates')
+      .getFullList<ChangeNormalTemplateRecord>({ sort: 'name' }),
     pb
       .collection('changes')
       .getFullList({

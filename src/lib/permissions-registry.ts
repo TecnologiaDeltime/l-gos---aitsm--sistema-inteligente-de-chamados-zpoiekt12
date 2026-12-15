@@ -486,8 +486,16 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
       {
         key: 'changes_templates',
         label: 'Modelos de Mudança Padrão',
-        description: 'Procedimentos e checklists pré-aprovados',
+        description:
+          'Procedimentos e checklists pré-aprovados, com SLA de execução (em minutos) e atividade de referência REF_XX de cada item do catálogo',
         path: '/changes/templates',
+      },
+      {
+        key: 'changes_normal_templates',
+        label: 'Catálogo de Mudança Normal',
+        description:
+          'Catálogo de mudanças normal — itens que seguem o fluxo regular de avaliação — com SLA, atividade de referência REF_XX, procedimentos e defaults',
+        path: '/changes/normal-templates',
       },
       {
         key: 'changes_reports',
@@ -952,6 +960,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         description:
           'Apuração dos chamados abertos pela integração Zabbix (source = Zabbix): totais, prioridade, fila/categoria, hosts mais afetados, top triggers e taxa de dedupe/abertura automática',
         path: '/reports/zabbix',
+      },
+      {
+        key: 'rep_changes_report',
+        label: 'Relatório de Mudanças',
+        description:
+          'Catálogos de mudança padrão e normal com SLA e atividade de referência (REF_XX) de cada item, totais e RDMs registradas no período — exportação PDF ABNT',
+        path: '/reports/changes',
       },
       {
         key: 'rep_deleted_hours',

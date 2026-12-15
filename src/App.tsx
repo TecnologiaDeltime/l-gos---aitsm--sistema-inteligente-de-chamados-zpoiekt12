@@ -131,6 +131,8 @@ import AssetAutomationLogsPage from '@/pages/reports/AssetAutomationLogsPage'
 import ImplementedFeaturesReport from '@/pages/reports/ImplementedFeaturesReport'
 import PeriodClosingPage from '@/pages/reports/PeriodClosingPage'
 import ZabbixReportPage from '@/pages/reports/ZabbixReportPage'
+import ChangesReportPage from '@/pages/reports/ChangesReportPage'
+import ChangeNormalTemplates from '@/pages/changes/ChangeNormalTemplates'
 import ProjectsPage from '@/pages/projects/ProjectsPage'
 import ProjectCreatePage from '@/pages/projects/ProjectCreatePage'
 import ProjectDetailPage from '@/pages/projects/ProjectDetailPage'
@@ -437,6 +439,25 @@ const App = () => (
                   element={
                     <ProtectedRoute requiredModule="reports" requiredItem="rep_zabbix_report">
                       <ZabbixReportPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/reports/changes"
+                  element={
+                    <ProtectedRoute requiredModule="reports" requiredItem="rep_changes_report">
+                      <ChangesReportPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/changes/normal-templates"
+                  element={
+                    <ProtectedRoute
+                      requiredModule="changes"
+                      requiredItem="changes_normal_templates"
+                    >
+                      <ChangeNormalTemplates />
                     </ProtectedRoute>
                   }
                 />

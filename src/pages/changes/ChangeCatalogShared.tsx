@@ -27,6 +27,12 @@ import {
   deleteChangeTemplate,
   type ChangeTemplateRecord,
 } from '@/services/change-templates'
+import {
+  getChangeNormalTemplates,
+  createChangeNormalTemplate,
+  updateChangeNormalTemplate,
+  deleteChangeNormalTemplate,
+} from '@/services/change-normal-templates'
 import { getChangeTypes, type ChangeTypeRecord } from '@/services/change-types'
 import {
   CHANGE_PRIORITIES,
@@ -397,8 +403,16 @@ export function ChangeCatalogView({
                     variant="ghost"
                     onClick={() => {
                       collectionDelete(t.id)
-                      loadData()
-                      toast({ title: 'Item do catálogo removido' })
+                        .then(() => {
+                          toast({ title: 'Item do catálogo removido' })
+                          loadCatalog()
+                        })
+                        .catch(() =>
+                          toast({
+                            title: 'Erro ao remover item do catálogo',
+                            variant: 'destructive',
+                          }),
+                        )
                     }}
                     aria-label={`Excluir ${t.name}`}
                   >

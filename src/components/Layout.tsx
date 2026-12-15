@@ -468,6 +468,14 @@ export default function Layout() {
         permissions.canWriteModule('changes'),
     },
     {
+      label: 'Catálogo de Mudança Normal',
+      path: '/changes/normal-templates',
+      icon: FileCheck,
+      show:
+        permissions.canAccessItem('changes', 'changes_normal_templates') &&
+        permissions.canWriteModule('changes'),
+    },
+    {
       label: 'Relatórios',
       path: '/changes/reports',
       icon: BarChart3,
@@ -911,6 +919,12 @@ export default function Layout() {
       path: '/reports/zabbix',
       icon: Radar,
       show: permissions.canAccessItem('reports', 'rep_zabbix_report'),
+    },
+    {
+      label: 'Relatório de Mudanças',
+      path: '/reports/changes',
+      icon: FileCheck,
+      show: permissions.canAccessItem('reports', 'rep_changes_report'),
     },
     {
       label: 'Fechamento de Período',

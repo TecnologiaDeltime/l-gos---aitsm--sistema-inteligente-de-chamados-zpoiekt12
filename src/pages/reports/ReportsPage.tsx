@@ -139,6 +139,12 @@ const OTHER_REPORTS = [
     path: '/reports/zabbix',
     itemKey: 'rep_zabbix_report',
   },
+  {
+    title: 'Relatório de Mudanças',
+    desc: 'Catálogos de mudança padrão e normal com SLA e atividade de referência REF_XX, totais e RDMs registradas no período. Exportação em PDF.',
+    path: '/reports/changes',
+    itemKey: 'rep_changes_report',
+  },
 ]
 
 export default function ReportsPage() {
