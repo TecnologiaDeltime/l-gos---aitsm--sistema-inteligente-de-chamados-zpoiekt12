@@ -114,7 +114,10 @@ export const QUEUE_LEVEL_TO_HOURS_KEY: Record<string, ContractHoursLevel['key']>
   'Nível 2': 'hours_level2',
   'Nível 3': 'hours_level3',
   Consultoria: 'hours_consultoria',
-  Backoffice: 'hours_backoffice',
+  // Backoffice é SUBÁREA do Nível 1 (fila de escopo interno): o consumo da
+  // equipe Backoffice debita do bloco de horas do Nível 1 do contrato,
+  // não de um bloco próprio.
+  Backoffice: 'hours_level1',
   Administrativo: 'hours_administrativo',
 }
 

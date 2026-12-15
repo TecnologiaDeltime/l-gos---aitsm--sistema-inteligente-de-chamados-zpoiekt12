@@ -506,7 +506,7 @@ export async function fetchMonthlyClientReportData(
       else if (lvl === 'Nível 2') agreementKey = 'hours_level2'
       else if (lvl === 'Nível 3') agreementKey = 'hours_level3'
       else if (lvl === 'Consultoria') agreementKey = 'hours_consultoria'
-      else if (lvl === 'Backoffice') agreementKey = 'hours_backoffice'
+      else if (lvl === 'Backoffice') agreementKey = 'hours_level1'
       else if (lvl === 'Administrativo') agreementKey = 'hours_administrativo'
       else agreementKey = `custom_${lvl.toLowerCase().replace(/[^a-z0-9]/g, '_')}`
     }

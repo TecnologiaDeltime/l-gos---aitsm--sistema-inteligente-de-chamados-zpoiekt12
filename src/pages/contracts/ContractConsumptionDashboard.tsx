@@ -161,7 +161,10 @@ export default function ContractConsumptionDashboard() {
         relevantTickets.forEach((t) => {
           if (!t.queue) return
           const qLevel = queueLevelMap.get(t.queue)
-          if (qLevel !== lvl.label) return
+          // Backoffice é subárea do Nível 1: o consumo da equipe Backoffice
+          // é exibido no bloco de horas do Nível 1 do contrato.
+          const effectiveLevel = qLevel === 'Backoffice' ? 'Nível 1' : qLevel
+          if (effectiveLevel !== lvl.label) return
           const its = interactionsByTicket[t.id] || []
           its.forEach((it) => {
             const mins = Number(it.duration_minutes) || 0
