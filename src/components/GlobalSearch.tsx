@@ -268,19 +268,29 @@ export function GlobalSearch({
           ),
       },
     ],
-    [canReadModule, runPb],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- canReadModule é closure nova a cada render (use-permissions sem memo);
+    // depender dela aqui recria groups/visibleGroups por render e realimenta o efeito de busca.
+    [runPb],
   )
 
   const visibleGroups = useMemo(() => groups.filter((g) => g.canSearch), [groups])
+
+  // Ref estável p/ o efeito de busca (defesa extra: visibleGroups nunca realimenta o efeito).
+  const visibleGroupsRef = useRef(visibleGroups)
+  useEffect(() => {
+    visibleGroupsRef.current = visibleGroups
+  }, [visibleGroups])
 
   // Debounce de 300ms + corrida entre requisições (reqId evita resultado velho).
   useEffect(() => {
     if (!open) return
     const q = query.trim()
     if (q.length < 2) {
-      setResults([])
+      // Resets "no-op": setState com referência nova a cada passada causava loop
+      // infinito de render (tela em branco ao abrir a busca) — só limpa quando há algo a limpar.
+      setResults((prev) => (prev.length > 0 ? [] : prev))
       setLoading(false)
-      setSearched('')
+      setSearched((prev) => (prev ? '' : prev))
       return
     }
 
@@ -290,7 +300,9 @@ export function GlobalSearch({
     debounceRef.current = setTimeout(async () => {
       const reqId = ++reqIdRef.current
       setSearched(q)
-      const settled = await Promise.all(visibleGroups.map((g) => g.run(q).catch(() => [])))
+      const settled = await Promise.all(
+        visibleGroupsRef.current.map((g) => g.run(q).catch(() => [])),
+      )
       if (reqId !== reqIdRef.current) return
       setResults(settled.flat())
       setLoading(false)
@@ -299,7 +311,7 @@ export function GlobalSearch({
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current)
     }
-  }, [query, open, visibleGroups])
+  }, [query, open])
 
   // Ctrl+K abre/foca a busca (o campo já vem focado ao abrir o CommandDialog).
   // O atalho é registrado globalmente (fora do gating de permissão do render),
