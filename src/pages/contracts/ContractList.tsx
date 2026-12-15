@@ -29,10 +29,14 @@ import { cn } from '@/lib/utils'
 import { formatHours, formatMinutes } from '@/lib/duration'
 
 const statusColor: Record<string, string> = {
-  Ativo: 'bg-green-100 text-green-700 border-green-200',
-  Inativo: 'bg-slate-100 text-slate-600 border-slate-200',
-  Expirado: 'bg-orange-100 text-orange-700 border-orange-200',
-  Cancelado: 'bg-red-100 text-red-700 border-red-200',
+  Ativo:
+    'bg-green-100 text-green-700 border-green-200 dark:bg-green-950/40 dark:text-green-300 dark:border-green-900',
+  Inativo:
+    'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800/60 dark:text-slate-300 dark:border-slate-700',
+  Expirado:
+    'bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-900',
+  Cancelado:
+    'bg-red-100 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-900',
 }
 
 export default function ContractList() {
@@ -91,7 +95,9 @@ export default function ContractList() {
           <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
             Gestão de Contratos
           </h2>
-          <p className="text-sm text-slate-500 mt-0.5">Gerencie contratos, SLAs e serviços</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+            Gerencie contratos, SLAs e serviços
+          </p>
         </div>
         <div className="flex gap-2">
           <Link to="/contracts/dashboard">
@@ -109,8 +115,8 @@ export default function ContractList() {
 
       {contracts.length === 0 ? (
         <div className="rounded-xl border bg-white p-12 text-center dark:bg-slate-900">
-          <FileText className="h-12 w-12 text-slate-300 mx-auto mb-3" />
-          <p className="text-slate-500">Nenhum contrato cadastrado ainda.</p>
+          <FileText className="h-12 w-12 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
+          <p className="text-slate-500 dark:text-slate-400">Nenhum contrato cadastrado ainda.</p>
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -126,7 +132,7 @@ export default function ContractList() {
                   </div>
                   <div>
                     <p className="font-bold text-slate-900 dark:text-slate-100">{ct.number}</p>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       {ct.expand?.company?.trade_name || 'Cliente Geral'}
                     </p>
                   </div>
@@ -134,7 +140,8 @@ export default function ContractList() {
                 <Badge
                   className={cn(
                     'border',
-                    statusColor[ct.status] || 'bg-slate-100 text-slate-600 border-slate-200',
+                    statusColor[ct.status] ||
+                      'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800/60 dark:text-slate-300 dark:border-slate-700',
                   )}
                   variant="outline"
                 >
@@ -142,7 +149,7 @@ export default function ContractList() {
                 </Badge>
               </div>
 
-              <div className="text-xs text-slate-600 space-y-1.5 pt-2 border-t">
+              <div className="text-xs text-slate-600 dark:text-slate-300 space-y-1.5 pt-2 border-t">
                 <p className="flex items-center gap-1.5">
                   <span className="font-semibold">Tipo:</span> {ct.type}
                 </p>

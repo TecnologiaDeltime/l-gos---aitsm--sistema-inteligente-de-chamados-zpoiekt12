@@ -359,7 +359,7 @@ export default function ContractEdit() {
             <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
               Editar Contrato
             </h2>
-            <p className="text-sm text-slate-500">{contract?.number}</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400">{contract?.number}</p>
           </div>
         </div>
       </div>

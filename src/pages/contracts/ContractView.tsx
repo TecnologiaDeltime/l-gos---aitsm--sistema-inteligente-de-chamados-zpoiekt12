@@ -85,7 +85,7 @@ export default function ContractView() {
   if (!contract)
     return (
       <div className="max-w-xl mx-auto py-12 text-center">
-        <p className="text-slate-500">Contrato não encontrado.</p>
+        <p className="text-slate-500 dark:text-slate-400">Contrato não encontrado.</p>
         <Button variant="outline" className="mt-4" onClick={() => navigate('/contracts')}>
           Voltar
         </Button>
@@ -166,7 +166,9 @@ export default function ContractView() {
               <h2 className="text-xl font-bold">{contract.number}</h2>
               <ContractStatusBadge status={contract.status || 'Ativo'} />
             </div>
-            <p className="text-sm text-slate-500">{company?.trade_name || 'N/A'}</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              {company?.trade_name || 'N/A'}
+            </p>
           </div>
         </div>
         <div className="flex gap-2">
@@ -194,8 +196,8 @@ export default function ContractView() {
       </div>
 
       {showBanner && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex items-center justify-between">
-          <div className="flex items-center gap-2 text-sm text-amber-800">
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex items-center justify-between dark:border-amber-900 dark:bg-amber-950/40">
+          <div className="flex items-center gap-2 text-sm text-amber-800 dark:text-amber-200">
             <AlertTriangle className="h-4 w-4" />
             Este contrato vence em {daysLeft} dias (
             {new Date(contract.end_date!).toLocaleDateString('pt-BR')}). Renove-o em breve.
@@ -203,7 +205,7 @@ export default function ContractView() {
           <Button
             size="sm"
             variant="outline"
-            className="border-amber-400 text-amber-700"
+            className="border-amber-400 text-amber-700 dark:border-amber-800 dark:text-amber-300"
             onClick={() => navigate(`/contracts/${contract.id}/edit`)}
           >
             Renovar Contrato
@@ -224,7 +226,7 @@ export default function ContractView() {
         </div>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border">
-            <p className="text-xs text-slate-500">Horas Contratadas (Mensal)</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Horas Contratadas (Mensal)</p>
             <p className="text-lg font-bold">{formatHours(contractedMonthlyHours)}</p>
           </div>
           <div className="p-3 rounded-lg bg-orange-50 dark:bg-orange-950/30 border border-orange-200 dark:border-orange-900">
@@ -259,7 +261,7 @@ export default function ContractView() {
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
           {details.map((d, i) => (
             <div key={i}>
-              <p className="text-xs text-slate-500">{d.l}</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">{d.l}</p>
               <p className="text-sm font-medium">{d.v}</p>
             </div>
           ))}
@@ -287,7 +289,7 @@ export default function ContractView() {
           <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
             {distributionRows.map((row, i) => (
               <div key={i}>
-                <p className="text-xs text-slate-500">{row.label}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{row.label}</p>
                 <p className="text-sm font-medium">{formatHours(row.hours || 0)}</p>
               </div>
             ))}
@@ -308,11 +310,13 @@ export default function ContractView() {
       <div className="rounded-xl border bg-white p-6 dark:bg-slate-900">
         <h3 className="text-sm font-semibold mb-4">Chamados Vinculados ({tickets.length})</h3>
         {tickets.length === 0 ? (
-          <p className="text-sm text-slate-500 text-center py-4">Nenhum chamado vinculado.</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-4">
+            Nenhum chamado vinculado.
+          </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-y text-slate-700">
+              <thead className="bg-slate-50 dark:bg-slate-800/50 border-y text-slate-700 dark:text-slate-300">
                 <tr>
                   <th className="p-2.5">Número</th>
                   <th className="p-2.5">Título</th>
@@ -323,7 +327,7 @@ export default function ContractView() {
               </thead>
               <tbody className="divide-y">
                 {tickets.map((t) => (
-                  <tr key={t.id} className="hover:bg-slate-50">
+                  <tr key={t.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                     <td className="p-2.5">
                       <Link
                         to={`/tickets/${t.id}`}

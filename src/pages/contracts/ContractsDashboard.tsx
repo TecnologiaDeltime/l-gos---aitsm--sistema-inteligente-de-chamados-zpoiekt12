@@ -162,22 +162,22 @@ export default function ContractsDashboard() {
       l: 'Expiram este mês',
       v: expiringThisMonth,
       i: CalendarClock,
-      c: 'text-amber-600',
-      b: 'bg-amber-50',
+      c: 'text-amber-600 dark:text-amber-400',
+      b: 'bg-amber-50 dark:bg-amber-950/40',
     },
     {
       l: 'Expiram próximo mês',
       v: expiringNextMonth,
       i: CalendarClock,
-      c: 'text-orange-600',
-      b: 'bg-orange-50',
+      c: 'text-orange-600 dark:text-orange-400',
+      b: 'bg-orange-50 dark:bg-orange-950/40',
     },
     {
       l: 'Expiram no trimestre',
       v: expiringThisQuarter,
       i: TrendingDown,
-      c: 'text-red-600',
-      b: 'bg-red-50',
+      c: 'text-red-600 dark:text-red-400',
+      b: 'bg-red-50 dark:bg-red-950/40',
     },
   ]
 
@@ -200,7 +200,7 @@ export default function ContractsDashboard() {
             <Card key={i}>
               <CardContent className="p-4 flex items-center justify-between">
                 <div>
-                  <p className="text-xs text-slate-500">{k.l}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{k.l}</p>
                   <p className="text-2xl font-bold">{k.v}</p>
                 </div>
                 <div className={`p-3 rounded-xl ${k.b}`}>
@@ -218,7 +218,7 @@ export default function ContractsDashboard() {
           </CardHeader>
           <CardContent className="space-y-2 max-h-64 overflow-y-auto">
             {expiring.length === 0 ? (
-              <p className="text-xs text-slate-500 text-center py-4">
+              <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-4">
                 Nenhum contrato expirando em 60 dias.
               </p>
             ) : (
@@ -232,7 +232,7 @@ export default function ContractsDashboard() {
                     >
                       {c.number}
                     </Link>
-                    <p className="text-[10px] text-slate-500">
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
                       {c.expand?.company?.trade_name || 'N/A'}
                     </p>
                   </div>
@@ -258,7 +258,9 @@ export default function ContractsDashboard() {
           </CardHeader>
           <CardContent>
             {chartData.length === 0 ? (
-              <p className="text-xs text-slate-500 text-center py-8">Sem dados de consumo.</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-8">
+                Sem dados de consumo.
+              </p>
             ) : (
               <ChartContainer config={chartConfig} className="h-[200px]">
                 <BarChart data={chartData}>
@@ -304,8 +306,8 @@ export default function ContractsDashboard() {
         </CardHeader>
         <CardContent className="p-0">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-600">
-              <thead className="bg-slate-50 border-y">
+            <table className="w-full text-left text-xs text-slate-600 dark:text-slate-300">
+              <thead className="bg-slate-50 border-y dark:bg-slate-800/50">
                 <tr>
                   <th className="p-3">Número</th>
                   <th className="p-3">Empresa</th>
@@ -316,13 +318,13 @@ export default function ContractsDashboard() {
               <tbody className="divide-y">
                 {recentlyExpired.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="p-4 text-center text-slate-500">
+                    <td colSpan={4} className="p-4 text-center text-slate-500 dark:text-slate-400">
                       Nenhum contrato expirado recentemente.
                     </td>
                   </tr>
                 ) : (
                   recentlyExpired.map((c) => (
-                    <tr key={c.id} className="hover:bg-slate-50">
+                    <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                       <td className="p-3">
                         <Link
                           to={`/contracts/${c.id}`}

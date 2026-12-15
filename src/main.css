@@ -200,6 +200,198 @@
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Shim sistêmico do Modo Escuro (Amber Alert).                        */
+/* A escala "slate" do Tailwind é remapeada para grafite (ver           */
+/* tailwind.config.ts): text-slate-500..900 sem variante dark: rende    */
+/* letra quase preta sobre fundo #17181C. Em vez de editar arquivo a    */
+/* arquivo (centenas de ocorrências), dentro de .dark clareamos as      */
+/* tonalidades escuras fixas e escurecemos fundos claros fixos —        */
+/* SOMENTE quando o próprio elemento não carrega variante dark:         */
+/* (as classes dark: chegam no DOM com o prefixo literal "dark:").      */
+/* Válido só em tela (@media print preserva o layout de PDF/relatório). */
+/* ------------------------------------------------------------------ */
+@media screen {
+  /* Textos escuros fixos (tons 500–900 de slate/gray/zinc/neutral/stone)
+     viram a cor de texto secundária do tema. Tons 100–400 NÃO são tocados
+     (são claros/médios e já legíveis no escuro). Elementos que já têm a
+     própria variante dark: (ou só definem cor em hover) ficam de fora. */
+  .dark
+    [class*='text-slate-5']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-slate-6']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-slate-7']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-slate-8']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-slate-9']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-gray-5']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-gray-6']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-gray-7']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-gray-8']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-gray-9']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-zinc-5']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-zinc-6']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-zinc-7']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-zinc-8']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-zinc-9']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-neutral-5']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-neutral-6']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-neutral-7']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-neutral-8']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-neutral-9']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-stone-5']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-stone-6']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-stone-7']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-stone-8']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ),
+  .dark
+    [class*='text-stone-9']:not([class*='dark:text-']):not([class*='hover:text-']):not(
+      [class*='group-hover:text-']
+    ) {
+    color: var(--muted-foreground);
+  }
+
+  /* Badges/bolhas com fundo âmbar saturado mantêm o texto escuro
+     (contraste intencional — ex.: "bg-amber-500 text-slate-950"). */
+  .dark [class*='bg-amber-5'][class*='text-slate-9'] {
+    color: #17181c;
+  }
+
+  /* Fundos claros fixos (branco e cinzas 50–500) viram superfícies do tema.
+     Superfícies brancas funcionais continuam claras quando o conteúdo é
+     autodesenhado (QR Code usa <rect fill="#ffffff">; e-mail do cliente tem
+     estilo inline próprio). */
+  .dark
+    [class~='bg-white']:not([class*='dark:bg-']):not([class*='hover:bg-']):not(
+      [class*='group-hover:bg-']
+    ) {
+    background-color: var(--card);
+  }
+  .dark .email-html-body:not([class*='dark:bg-']),
+  .dark .email-html-static:not([class*='dark:bg-']),
+  .dark .email-html-iframe:not([class*='dark:bg-']) {
+    background-color: #ffffff;
+  }
+  .dark
+    [class*='bg-slate-1']:not([class*='dark:bg-']):not([class*='hover:bg-']):not(
+      [class*='group-hover:bg-']
+    ),
+  .dark
+    [class*='bg-slate-2']:not([class*='dark:bg-']):not([class*='hover:bg-']):not(
+      [class*='group-hover:bg-']
+    ),
+  .dark
+    [class*='bg-slate-5']:not([class*='dark:bg-']):not([class*='hover:bg-']):not(
+      [class*='group-hover:bg-']
+    ),
+  .dark
+    [class*='bg-gray-1']:not([class*='dark:bg-']):not([class*='hover:bg-']):not(
+      [class*='group-hover:bg-']
+    ),
+  .dark
+    [class*='bg-gray-2']:not([class*='dark:bg-']):not([class*='hover:bg-']):not(
+      [class*='group-hover:bg-']
+    ),
+  .dark
+    [class*='bg-gray-5']:not([class*='dark:bg-']):not([class*='hover:bg-']):not(
+      [class*='group-hover:bg-']
+    ),
+  .dark
+    [class*='bg-zinc-1']:not([class*='dark:bg-']):not([class*='hover:bg-']):not(
+      [class*='group-hover:bg-']
+    ),
+  .dark
+    [class*='bg-zinc-2']:not([class*='dark:bg-']):not([class*='hover:bg-']):not(
+      [class*='group-hover:bg-']
+    ),
+  .dark
+    [class*='bg-zinc-5']:not([class*='dark:bg-']):not([class*='hover:bg-']):not(
+      [class*='group-hover:bg-']
+    ),
+  .dark
+    [class*='bg-stone-1']:not([class*='dark:bg-']):not([class*='hover:bg-']):not(
+      [class*='group-hover:bg-']
+    ),
+  .dark
+    [class*='bg-stone-2']:not([class*='dark:bg-']):not([class*='hover:bg-']):not(
+      [class*='group-hover:bg-']
+    ),
+  .dark
+    [class*='bg-stone-5']:not([class*='dark:bg-']):not([class*='hover:bg-']):not(
+      [class*='group-hover:bg-']
+    ) {
+    background-color: var(--muted);
+  }
+}
+
 /* Scrollbar sutil e consistente */
 ::-webkit-scrollbar {
   width: 6px;

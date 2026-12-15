@@ -313,7 +313,7 @@ export default function ContractConsumptionDashboard() {
                 <div className={`p-2 rounded-lg ${k.bg} w-fit mb-2`}>
                   <Icon className={`h-4 w-4 ${k.color}`} />
                 </div>
-                <p className="text-[10px] text-slate-500">{k.label}</p>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">{k.label}</p>
                 <p className="text-lg font-bold">{k.value}</p>
               </CardContent>
             </Card>
@@ -427,7 +427,10 @@ export default function ContractConsumptionDashboard() {
                 d.levels.every((lvl) => lvl.contractedSeconds === 0 && lvl.consumedSeconds === 0),
               ) && (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center text-xs text-slate-400 py-6">
+                  <TableCell
+                    colSpan={7}
+                    className="text-center text-xs text-slate-400 dark:text-slate-500 py-6"
+                  >
                     {loadingLevels
                       ? 'Calculando consumo por nível...'
                       : 'Nenhum nível com horas contratadas encontrado.'}
