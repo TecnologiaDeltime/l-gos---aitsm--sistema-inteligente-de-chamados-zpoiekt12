@@ -17,23 +17,23 @@ export function HoursConsumptionCard({
   const pct = contractedHours > 0 ? (consumedHours / contractedHours) * 100 : 0
 
   let riskLevel = 'normal'
-  let riskColor = 'text-green-600'
+  let riskColor = 'text-green-700 dark:text-green-400'
   let barColor = 'bg-green-500'
   let riskLabel = 'Normal'
 
   if (pct > 100) {
     riskLevel = 'excedido'
-    riskColor = 'text-red-700'
+    riskColor = 'text-red-800 dark:text-red-300'
     barColor = 'bg-red-700'
     riskLabel = 'Excedido'
   } else if (pct >= 86) {
     riskLevel = 'critico'
-    riskColor = 'text-red-600'
+    riskColor = 'text-red-700 dark:text-red-400'
     barColor = 'bg-red-500'
     riskLabel = 'Crítico'
   } else if (pct >= 71) {
     riskLevel = 'atencao'
-    riskColor = 'text-amber-600'
+    riskColor = 'text-amber-700 dark:text-amber-400'
     barColor = 'bg-amber-500'
     riskLabel = 'Atenção'
   }
@@ -57,7 +57,7 @@ export function HoursConsumptionCard({
           <div>
             <p className="text-[10px] text-muted-foreground">Saldo</p>
             <p
-              className={`text-sm font-bold ${balanceHours < 0 ? 'text-red-600' : 'text-green-600'}`}
+              className={`text-sm font-bold ${balanceHours < 0 ? 'text-red-600 dark:text-red-400' : 'text-green-700 dark:text-green-400'}`}
             >
               {formatHours(balanceHours)}
             </p>
@@ -68,7 +68,7 @@ export function HoursConsumptionCard({
             <span>{pct.toFixed(1)}% consumido</span>
             <span>{(100 - pct).toFixed(1)}% disponível</span>
           </div>
-          <div className="h-3 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+          <div className="h-3 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
             <div
               className={`h-full transition-all duration-500 ${barColor}`}
               style={{ width: `${Math.min(pct, 100)}%` }}

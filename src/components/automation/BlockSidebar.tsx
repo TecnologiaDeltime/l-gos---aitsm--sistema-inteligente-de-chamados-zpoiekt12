@@ -30,15 +30,15 @@ export function BlockSidebar({ onAddBlock, onDragStart }: BlockSidebarProps) {
                 <Icon className="h-4 w-4" />
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-800">{bt.label}</p>
-                <p className="truncate text-[10px] text-slate-500">{bt.desc}</p>
+                <p className="text-xs font-semibold text-foreground">{bt.label}</p>
+                <p className="truncate text-[10px] text-muted-foreground">{bt.desc}</p>
               </div>
             </div>
           )
         })}
       </div>
-      <div className="mt-4 rounded-lg bg-slate-50 p-2 text-[10px] text-slate-500">
-        <p className="font-semibold text-slate-600">Dica:</p>
+      <div className="mt-4 rounded-lg bg-muted p-2 text-[10px] text-muted-foreground">
+        <p className="font-semibold text-foreground">Dica:</p>
         <p>
           Arraste blocos para a tela ou clique para adicionar. Conecte clicando na saída de um bloco
           e depois no destino.
