@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T06:30:07.211Z",
+  "generatedAt": "2026-12-15T06:41:06.200Z",
   "collections": [
     {
       "name": "users",
@@ -12266,6 +12266,12 @@
         },
         {
           "name": "moonpc_ingest_token",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "hour_warning_thresholds",
           "type": "text",
           "required": false,
           "system": false
