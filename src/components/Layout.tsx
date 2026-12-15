@@ -100,6 +100,7 @@ import {
 } from '@/services/notifications'
 import { BackButton } from '@/components/BackButton'
 import { Breadcrumbs } from '@/components/Breadcrumbs'
+import { GlobalSearch } from '@/components/GlobalSearch'
 import { AiAssistantDrawer } from '@/components/AiAssistantDrawer'
 import { NewTicketToast } from '@/components/NewTicketToast'
 import { RefreshIndicator } from '@/components/RefreshIndicator'
@@ -118,6 +119,7 @@ export default function Layout() {
   const { toast } = useToast()
 
   const [notifications, setNotifications] = useState<NotificationRecord[]>([])
+  const [globalSearchOpen, setGlobalSearchOpen] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -1538,6 +1540,31 @@ export default function Layout() {
           <div className="flex items-center gap-3">
             <BackButton />
             <Breadcrumbs />
+            {permissions.canView('global_search_view') && (
+              <div className="flex items-center min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setGlobalSearchOpen(true)}
+                  className="hidden md:flex items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label="Abrir busca global (Ctrl+K)"
+                >
+                  <Search className="h-4 w-4" />
+                  <span className="max-w-[220px] truncate">Buscar em todo o sistema…</span>
+                  <kbd className="ml-2 hidden lg:inline-flex rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
+                    Ctrl+K
+                  </kbd>
+                </button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="md:hidden text-muted-foreground hover:text-foreground"
+                  onClick={() => setGlobalSearchOpen(true)}
+                  aria-label="Abrir busca global"
+                >
+                  <Search className="h-5 w-5" />
+                </Button>
+              </div>
+            )}
             {isMobile ? (
               <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
                 <SheetTrigger asChild>
@@ -1819,6 +1846,7 @@ export default function Layout() {
 
       <AiAssistantDrawer />
       <NewTicketToast />
+      <GlobalSearch open={globalSearchOpen} onOpenChange={setGlobalSearchOpen} />
     </div>
   )
 }

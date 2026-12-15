@@ -1203,6 +1203,12 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         defaultGranted: false,
       },
       {
+        key: 'global_search_view',
+        label: 'Busca Global (Ctrl+K)',
+        description:
+          'Usar a busca global no cabeçalho do sistema (Ctrl+K) para localizar chamados, clientes, ativos, contratos, operadores, artigos da KB, problemas e mudanças',
+      },
+      {
         key: 'settings_audit_log',
         label: 'Log de Auditoria',
         description:
