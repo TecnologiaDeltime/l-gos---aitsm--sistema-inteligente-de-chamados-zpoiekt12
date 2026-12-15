@@ -18,6 +18,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { CiStatusBadge } from '@/components/CiStatusBadge'
 import { AvailabilityStatusBadge } from '@/components/AvailabilityStatusBadge'
+import { getDeviceTypeIcon, getDeviceTypeLabel } from '@/components/cmdb/device-type-meta'
 import type { EquipmentRecord } from '@/services/equipments'
 
 interface AssetCardGridProps {
@@ -79,8 +80,12 @@ export function AssetCardGrid({ assets, ticketCounts, canDelete, onDelete }: Ass
             <CardHeader className="p-4 pb-2 space-y-1.5">
               <div className="flex items-start justify-between gap-2">
                 <Badge variant="secondary" className="text-[11px] font-medium max-w-[60%]">
-                  <MonitorSmartphone className="mr-1 h-3 w-3 text-amber-500" />
-                  <span className="truncate">{e.device_type || e.type || 'Equipamento'}</span>
+                  {getDeviceTypeIcon(e.device_type || e.type, 'mr-1 h-3 w-3 text-amber-500') ?? (
+                    <MonitorSmartphone className="mr-1 h-3 w-3 text-amber-500" />
+                  )}
+                  <span className="truncate">
+                    {getDeviceTypeLabel(e.device_type || e.type) || 'Equipamento'}
+                  </span>
                 </Badge>
                 <div className="flex flex-wrap items-center justify-end gap-1">
                   <CiStatusBadge status={e.status} />

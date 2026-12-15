@@ -36,6 +36,7 @@ import { deleteEquipment, updateEquipment } from '@/services/equipments'
 import { createAssetAutomationLog } from '@/services/asset-automation-logs'
 import { useToast } from '@/hooks/use-toast'
 import { AssetCardGrid } from '@/components/cmdb/AssetCardGrid'
+import { getDeviceTypeIcon, getDeviceTypeLabel } from '@/components/cmdb/device-type-meta'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -474,7 +475,12 @@ export default function CiList() {
                     >
                       <td className="p-3 font-mono">{e.hostname || '-'}</td>
                       <td className="p-3 font-medium text-foreground">{e.name}</td>
-                      <td className="p-3">{e.device_type || '-'}</td>
+                      <td className="p-3">
+                        <span className="inline-flex items-center gap-1.5">
+                          {getDeviceTypeIcon(e.device_type || e.type, 'h-3 w-3 text-amber-500')}
+                          {getDeviceTypeLabel(e.device_type || e.type) || '-'}
+                        </span>
+                      </td>
                       <td className="p-3 font-mono">{e.ip_address || '-'}</td>
                       <td className="p-3">{e.operating_system || '-'}</td>
                       <td className="p-3">{e.processor || '-'}</td>

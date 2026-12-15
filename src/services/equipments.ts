@@ -82,6 +82,11 @@ export const DEVICE_TYPES = [
   'Servidor de Rack',
   'Servidor Blade',
   'Dispositivo de Rede',
+  'Televisão',
+  'Caixa de Som',
+  'Microfone',
+  'Projetor',
+  'Equipamento de Videoconferência',
   'Outro',
 ]
 
