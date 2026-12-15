@@ -42,7 +42,8 @@ import {
 } from '@/lib/change-constants'
 import { useRealtime } from '@/hooks/use-realtime'
 import { useToast } from '@/hooks/use-toast'
-import { formatMinutes } from '@/lib/duration'
+import { formatSlaMinutes, minutesToHHMM, parseHHMMToMinutes } from '@/lib/duration'
+import { HHMMInput } from '@/components/ui/HHMMInput'
 import { extractFieldErrors, type FieldErrors } from '@/lib/pocketbase/errors'
 
 /** Campos SLA (minutos — convenção do sistema) e atividade de referência REF_XX. */
@@ -231,20 +232,16 @@ export function CatalogFormFields({
       <div className="grid grid-cols-3 gap-3">
         <div>
           <Label htmlFor="catalog-sla" className="text-xs">
-            SLA (minutos)
+            SLA (horas:minutos)
           </Label>
-          <Input
+          <HHMMInput
             id="catalog-sla"
-            type="number"
-            inputMode="numeric"
-            min={0}
-            step={1}
-            value={form.sla_minutes || ''}
-            placeholder="Ex.: 240"
-            onChange={(e) => setForm({ ...form, sla_minutes: Number(e.target.value) || 0 })}
+            value={minutesToHHMM(form.sla_minutes)}
+            placeholder="00:00"
+            onChange={(v) => setForm({ ...form, sla_minutes: parseHHMMToMinutes(v) ?? 0 })}
           />
           <p className="text-[11px] text-muted-foreground mt-1">
-            {form.sla_minutes > 0 ? formatMinutes(form.sla_minutes) : 'Sem SLA definido'}
+            {form.sla_minutes > 0 ? formatSlaMinutes(form.sla_minutes) : 'Sem SLA definido'}
           </p>
         </div>
         <div>
@@ -435,7 +432,7 @@ export function ChangeCatalogView({
                 </Badge>
                 {Number(t.sla_minutes) > 0 && (
                   <Badge variant="outline" className="text-[10px]">
-                    SLA: {formatMinutes(Number(t.sla_minutes))}
+                    SLA: {formatSlaMinutes(Number(t.sla_minutes))}
                   </Badge>
                 )}
                 {t.reference_code && (

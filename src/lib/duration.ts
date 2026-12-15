@@ -8,6 +8,31 @@ export function formatMinutes(minutes: number | string | undefined | null): stri
 }
 
 /**
+ * Espelho de parseHHMMToMinutes: converte MINUTOS (convenção do banco) para a
+ * string "HH:MM" usada pelo HHMMInput. Ex.: 270 -> "04:30", 0 -> "" (vazio).
+ */
+export function minutesToHHMM(minutes: number | string | undefined | null): string {
+  const m = Math.max(0, Math.round(Number(minutes) || 0))
+  if (m === 0) return ''
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+}
+
+/**
+ * Formata um SLA em MINUTOS (convenção do sistema — nunca converter no banco)
+ * como HORAS+MINUTOS legíveis: 240 -> "4h", 270 -> "4h30", 45 -> "45 min".
+ * Retorna '—' quando o valor é inválido ou zero (sem SLA definido).
+ * Usado nos catálogos de mudança (padrão/normal), na ficha e no relatório/PDF.
+ */
+export function formatSlaMinutes(minutes: number | string | undefined | null): string {
+  const m = Math.round(Number(minutes) || 0)
+  if (m <= 0) return '—'
+  const h = Math.floor(m / 60)
+  const rest = m % 60
+  if (h === 0) return `${m} min`
+  return rest > 0 ? `${h}h${String(rest).padStart(2, '0')}` : `${h}h`
+}
+
+/**
  * Formata um intervalo (em MILISSEGUNDOS) de forma humana e legível à
  * distância, com unidades abreviadas: "2h 15m", "3d 4h". Descarta as unidades
  * maiores zeradas; abaixo de 1 minuto mostra "0m". Retorna '—' quando o valor

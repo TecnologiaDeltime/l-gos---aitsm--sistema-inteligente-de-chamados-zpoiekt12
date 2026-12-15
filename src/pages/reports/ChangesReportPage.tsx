@@ -23,17 +23,9 @@ import {
 } from '@/components/ui/table'
 import { FileDown, FileText, Layers, RefreshCw, ShieldCheck } from 'lucide-react'
 import { format } from 'date-fns'
+import { formatSlaMinutes } from '@/lib/duration'
 
 const nf = (v: number) => v.toLocaleString('pt-BR')
-
-const fmtSla = (minutes?: number) => {
-  const m = Number(minutes) || 0
-  if (m <= 0) return '—'
-  if (m < 60) return `${m} min`
-  const h = Math.floor(m / 60)
-  const rest = m % 60
-  return rest > 0 ? `${h}h${String(rest).padStart(2, '0')}` : `${h}h`
-}
 
 function KpiCard({
   icon: Icon,
@@ -88,7 +80,7 @@ function CatalogTable({
             <TableCell className="font-medium">{t.reference_code || '—'}</TableCell>
             <TableCell>{t.reference_name || '—'}</TableCell>
             <TableCell>{t.name}</TableCell>
-            <TableCell className="tabular-nums">{fmtSla(t.sla_minutes)}</TableCell>
+            <TableCell className="tabular-nums">{formatSlaMinutes(t.sla_minutes)}</TableCell>
             <TableCell>{t.default_priority || '—'}</TableCell>
             <TableCell>{t.default_risk_level || '—'}</TableCell>
             <TableCell>
@@ -306,7 +298,7 @@ export default function ChangesReportPage() {
                       <TableHead>Número</TableHead>
                       <TableHead>Título</TableHead>
                       <TableHead className="w-[130px]">Status</TableHead>
-                      <TableHead className="w-[90px]">Prioridade</TableHead>
+                      <TableHead className="w-[130px]">Prioridade</TableHead>
                       <TableHead className="w-[90px]">Risco</TableHead>
                       <TableHead className="w-[150px]">Criada em</TableHead>
                     </TableRow>

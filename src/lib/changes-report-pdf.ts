@@ -12,20 +12,12 @@ import {
   fmtDateTimeBR,
   type ChangesReportData,
 } from '@/services/change-catalog-report'
+import { formatSlaMinutes } from '@/lib/duration'
 
 const nf = (v: number) => v.toLocaleString('pt-BR')
 
 const fmtDateBR = (d: string) =>
   new Date(d).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
-
-const fmtSla = (minutes?: number) => {
-  const m = Number(minutes) || 0
-  if (m <= 0) return '—'
-  if (m < 60) return `${m} min`
-  const h = Math.floor(m / 60)
-  const rest = m % 60
-  return rest > 0 ? `${h}h${String(rest).padStart(2, '0')}` : `${h}h`
-}
 
 function templateRows(
   templates: { reference_code?: string; reference_name?: string; sla_minutes?: number }[],
@@ -35,7 +27,7 @@ function templateRows(
   return templates.map((t) => [
     t.reference_code || '—',
     t.reference_name || '—',
-    fmtSla(t.sla_minutes),
+    formatSlaMinutes(t.sla_minutes),
     ...extra(t),
   ])
 }
