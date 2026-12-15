@@ -13,6 +13,9 @@ export interface ChangeTemplateRecord {
   default_risk_level?: string
   rollback_procedure?: string
   validation_criteria?: string
+  sla_minutes?: number
+  reference_code?: string
+  reference_name?: string
   active?: boolean
   created: string
   updated: string

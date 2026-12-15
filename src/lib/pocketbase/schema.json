@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T21:30:42.752Z",
+  "generatedAt": "2026-12-15T22:34:22.269Z",
   "collections": [
     {
       "name": "users",
@@ -6792,6 +6792,24 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "sla_minutes",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "reference_code",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "reference_name",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -15586,6 +15604,132 @@
       },
       "fields": [],
       "indexes": []
+    },
+    {
+      "name": "change_normal_templates",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [
+        {
+          "name": "name",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "change_type",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "change_types"
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "procedure",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "checklist",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "default_priority",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["Crítica", "Alta", "Média", "Baixa"]
+        },
+        {
+          "name": "default_impact",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["Alto", "Médio", "Baixo"]
+        },
+        {
+          "name": "default_urgency",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["Alta", "Média", "Baixa"]
+        },
+        {
+          "name": "default_risk_level",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["Baixo", "Médio", "Alto", "Crítico"]
+        },
+        {
+          "name": "rollback_procedure",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "validation_criteria",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "sla_minutes",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "reference_code",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "reference_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "active",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_change_normal_templates_type ON change_normal_templates (change_type)",
+        "CREATE INDEX idx_change_normal_templates_active ON change_normal_templates (active)"
+      ]
     }
   ]
 }
