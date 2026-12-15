@@ -2,25 +2,18 @@
  * Serviço do Relatório de Chamados Zabbix.
  *
  * Apura chamados com source = 'Zabbix' num período, cruzando com a
- * zabbix_ingest_log (taxa de eventos recebidos → chamados gerados, dedupe).
- * Leitura direta das coleções pelo PocketBase — não há rota nova no backend,
- * então as regras de acesso já existentes das coleções valem.
+ * zabbix_ingest_log (eventos recebidos → chamados gerados, dedupe, resolved).
+ * Leitura direta das coleções pelo PocketBase — não há rota nova no backend.
+ *
+ * A zabbix_ingest_log tem rules null (somente superuser pela API de coleções);
+ * a leitura é protegida com fallback silencioso: sem acesso, o relatório
+ * segue só com os chamados (totais de eventos ficam zerados).
  */
 import pb from '@/lib/pocketbase/client'
 
-export interface ZabbixIngestLogRecord {
-  id: string
-  created: string
-  event_id: string
-  host: string
-  host_ip: string
-  trigger_name: string
-  severity: number
-  event_value: string
-  result: string
-  detail: string
-  ticket_id: string
-  ticket_number: string
+export interface ZabbixReportPeriod {
+  start: Date
+  end: Date
 }
 
 export interface ZabbixTicketRow {
@@ -29,104 +22,8 @@ export interface ZabbixTicketRow {
   title: string
   status: string
   priority: string
-  company: string
-  queue: string
-  category: string
-  monitoring_device: string
-  monitoring_sensor_id: string
-  created: string
-}
-
-export interface ZabbixReportData {
-  tickets: ZabbixTicketRow[]
-  logs: ZabbixIngestLogRecord[]
-  totals: {
-    tickets: number
-    events: number
-    ticketsCreatedFromEvents: number
-    dedupedEvents: number
-    resolvedEvents: number
-    errors: number
-    dedupeRatePct: number
-  }
-}
-
-const PAGE = 500
-
-async function fetchAll<T>(
-  collection: string,
-  filter: string,
-  sort: string,
-  expand?: string,
-): Promise<T[]> {
-  const out: T[] = []
-  let page = 1
-  // Paginação defensiva: getFullList em bases grandes já mostrou abortos no
-  // JSVM; no cliente o limite é memória, então paginamos de 500 em 500.
-  for (;;) {
-    const res = await pb.collection(collection).getList<T>(page, PAGE, {
-      filter,
-      sort,
-      ...(expand ? { expand } : {}),
-    })
-    out.push(...res.items)
-    if (res.items.length < PAGE || out.length >= 5000) break
-    page++
-  }
-  return out
-}
-
-export async function fetchZabbixReport(
-  startDate: string,
-  endDate: string,
-  companyId?: string,
-): Promise<ZabbixReportData> {
-  const sd = startDate || '1970-01-01'
-  const ed = endDate || '2999-12-31'
-  const ticketParts = [
-    "source = 'Zabbix'",
-    `created >= '${sd} 00:00:00.000Z'`,
-    `created <= '${ed} 23:59:59.999Z'`,
-  ]
-  if (companyId && companyId !== 'all') ticketParts.push(`company = '${companyId}'`)
-
-  const tickets = await fetchAll<ZabbixTicketRow>(
-    'tickets',
-    ticketParts.join(' && '),
-    '-created',
-    'company,queue,category',
-  )
-
-  // Log de ingestão: período um pouco mais largo que o dos chamados, pois
-  // eventos dedupeados pertencem a chamados criados dentro do período.
-  const logParts = [`created >= '${sd} 00:00:00.000Z'`, `created <= '${ed} 23:59:59.999Z'`]
-  const logs = await fetchAll<ZabbixIngestLogRecord>(
-    'zabbix_ingest_log',
-    logParts.join(' && '),
-    '-created',
-  )
-
-  const createdFromEvents = logs.filter((l) => (l.result || '') === 'chamado_criado').length
-  const dedupedEvents = logs.filter((l) => (l.result || '') === 'dedupe').length
-  const resolvedEvents = logs.filter((l) => (l.result || '') === 'resolved').length
-  const errors = logs.filter((l) => (l.result || '') === 'erro').length
-  const events = logs.length
-  const relevant = createdFromEvents + dedupedEvents
-  const dedupeRatePct = relevant > 0 ? Math.round((dedupedEvents / relevant) * 1000) / 10 : 0
-
-  return {
-    tickets,
-    logs,
-    totals: {
-      tickets: tickets.length,
-      events,
-      ticketsCreatedFromEvents,
-      dedupedEvents,
-      resolvedEvents,
-      errors,
-      dedupeRatePct,
-    },
-  }
+  device: string
+  createdAt: string
 }
 
 export interface CountItem {
@@ -134,67 +31,164 @@ export interface CountItem {
   count: number
 }
 
-export function countBy(
-  rows: Array<Record<string, unknown>>,
-  pickers: Array<(r: Record<string, unknown>) => string>,
-  limit?: number,
-): CountItem[] {
+export interface ZabbixReportData {
+  period: ZabbixReportPeriod
+  tickets: ZabbixTicketRow[]
+  summary: {
+    totalTickets: number
+    totalEvents: number
+    autoOpened: number
+    dedupedEvents: number
+    resolvedEvents: number
+    errors: number
+    /** % de eventos relevantes (criados + dedupe) que foram agrupados. */
+    dedupeRatePct: number
+    /** true quando o log de ingestão não pôde ser lido (rules null). */
+    logUnavailable: boolean
+  }
+  byPriorityRows: CountItem[]
+  byQueueRows: CountItem[]
+  byCategoryRows: CountItem[]
+  topHosts: CountItem[]
+  topTriggers: CountItem[]
+}
+
+interface RawTicket {
+  id: string
+  number: string
+  title: string
+  status: string
+  priority: string
+  monitoring_device?: string
+  monitoring_sensor_id?: string
+  created: string
+  expand?: {
+    queue?: { name?: string }
+    category?: { name?: string }
+  }
+}
+
+interface RawLog {
+  id: string
+  result?: string
+}
+
+const pad = (n: number) => String(n).padStart(2, '0')
+const dateOnly = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+
+/** Valores de `result` gravados pelo hook zabbix_webhook.js. */
+const RESULT_TICKET_CREATED = 'ticket_created'
+const RESULT_DEDUPE_PREFIX = 'deduplicated'
+const RESULT_RESOLVED_PREFIX = 'resolved'
+
+function queueOrCategoryName(value: unknown): string {
+  if (value && typeof value === 'object' && 'name' in (value as object)) {
+    return String((value as { name?: unknown }).name || '')
+  }
+  return ''
+}
+
+function ticketDevice(r: RawTicket): string {
+  const device = String(r.monitoring_device || '').trim()
+  if (device) return device
+  // fallback: monitoring_sensor_id guarda o dedupeKey do Zabbix ("host|trigger")
+  return String(r.monitoring_sensor_id || '')
+    .split('|')[0]
+    .trim()
+}
+
+function ticketTrigger(r: RawTicket): string {
+  const parts = String(r.monitoring_sensor_id || '').split('|')
+  return parts.slice(1).join('|').trim()
+}
+
+function countBy(rows: RawTicket[], pick: (r: RawTicket) => string, limit: number): CountItem[] {
   const map = new Map<string, number>()
   for (const r of rows) {
-    for (const pick of pickers) {
-      const key = pick(r) || '—'
-      map.set(key, (map.get(key) || 0) + 1)
-    }
+    const key = pick(r) || '—'
+    map.set(key, (map.get(key) || 0) + 1)
   }
-  const list = Array.from(map.entries())
+  return Array.from(map.entries())
     .map(([label, count]) => ({ label, count }))
     .sort((a, b) => b.count - a.count)
-  return limit ? list.slice(0, limit) : list
+    .slice(0, limit)
 }
 
-export function countByHost(rows: ZabbixTicketRow[], limit = 10): CountItem[] {
-  // Host mais afetado: monitoring_device, com fallback ao sensor_id (host+trigger)
-  return countBy(
-    rows as unknown as Array<Record<string, unknown>>,
-    [
-      (r) => String(r.monitoring_device || '').trim(),
-      (r) =>
-        String(r.monitoring_sensor_id || '')
-          .split('|')[0]
-          .trim(),
-    ],
-    limit,
-  )
-}
+export async function fetchZabbixReportData(
+  period: ZabbixReportPeriod,
+  companyId?: string,
+): Promise<ZabbixReportData> {
+  const sd = dateOnly(period.start)
+  const ed = dateOnly(period.end)
+  const parts = [
+    "source = 'Zabbix'",
+    `created >= '${sd} 00:00:00.000Z'`,
+    `created <= '${ed} 23:59:59.999Z'`,
+  ]
+  if (companyId && companyId !== 'all') parts.push(`company = '${companyId}'`)
 
-export function countByTrigger(rows: ZabbixTicketRow[], limit = 10): CountItem[] {
-  return countBy(
-    rows as unknown as Array<Record<string, unknown>>,
-    [
-      (r) =>
-        String(r.monitoring_sensor_id || '')
-          .split('|')
-          .slice(1)
-          .join('|')
-          .trim(),
-    ],
-    limit,
-  )
-}
+  const rawTickets = await pb.collection('tickets').getFullList<RawTicket>({
+    filter: parts.join(' && '),
+    expand: 'queue,category',
+    sort: '-created',
+  })
 
-export function countByQueueOrCategory(rows: ZabbixTicketRow[], limit = 10): CountItem[] {
-  return countBy(
-    rows as unknown as Array<Record<string, unknown>>,
-    [
-      (r) => {
-        const q = r.queue as unknown as { name?: string } | string | undefined
-        const c = r.category as unknown as { name?: string } | string | undefined
-        const qName = typeof q === 'object' && q ? q.name : q
-        const cName = typeof c === 'object' && c ? c.name : c
-        const label = [qName, cName].filter(Boolean).join(' › ')
-        return label || 'Sem fila/categoria'
-      },
-    ],
-    limit,
-  )
+  // Log de ingestão: rules null — sem permissão de superuser a leitura falha;
+  // cai em silêncio para não derrubar o relatório (eventos = 0).
+  let logs: RawLog[] = []
+  let logUnavailable = false
+  try {
+    logs = await pb.collection('zabbix_ingest_log').getFullList<RawLog>({
+      filter: `created >= '${sd} 00:00:00.000Z' && created <= '${ed} 23:59:59.999Z'`,
+    })
+  } catch {
+    logs = []
+    logUnavailable = true
+  }
+
+  const createdFromEvents = logs.filter((l) => (l.result || '') === RESULT_TICKET_CREATED).length
+  const dedupedEvents = logs.filter((l) => (l.result || '').startsWith(RESULT_DEDUPE_PREFIX)).length
+  const resolvedEvents = logs.filter((l) =>
+    (l.result || '').startsWith(RESULT_RESOLVED_PREFIX),
+  ).length
+  const known = [RESULT_TICKET_CREATED, RESULT_DEDUPE_PREFIX, RESULT_RESOLVED_PREFIX]
+  const errors = logs.filter(
+    (l) => !known.some((k) => (l.result || '').startsWith(k) || (l.result || '') === k),
+  ).length
+  const relevant = createdFromEvents + dedupedEvents
+  const dedupeRatePct = relevant > 0 ? Math.round((dedupedEvents / relevant) * 1000) / 10 : 0
+
+  const tickets: ZabbixTicketRow[] = rawTickets.map((r) => ({
+    id: r.id,
+    number: String(r.number || ''),
+    title: String(r.title || ''),
+    status: String(r.status || ''),
+    priority: String(r.priority || '—'),
+    device: ticketDevice(r),
+    createdAt: r.created,
+  }))
+
+  return {
+    period,
+    tickets,
+    summary: {
+      totalTickets: tickets.length,
+      totalEvents: logs.length,
+      autoOpened: createdFromEvents,
+      dedupedEvents,
+      resolvedEvents,
+      errors,
+      dedupeRatePct,
+      logUnavailable,
+    },
+    byPriorityRows: countBy(rawTickets, (r) => String(r.priority || ''), 10),
+    byQueueRows: countBy(rawTickets, (r) => queueOrCategoryName(r.expand?.queue) || 'Sem fila', 10),
+    byCategoryRows: countBy(
+      rawTickets,
+      (r) => queueOrCategoryName(r.expand?.category) || 'Sem categoria',
+      10,
+    ),
+    topHosts: countBy(rawTickets, (r) => ticketDevice(r), 10),
+    topTriggers: countBy(rawTickets, (r) => ticketTrigger(r), 10),
+  }
 }
