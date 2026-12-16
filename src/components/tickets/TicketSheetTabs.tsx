@@ -1,5 +1,14 @@
 import { useState } from 'react'
-import { Clock, Paperclip, Loader2, History, MessageSquare, Download, Send } from 'lucide-react'
+import {
+  Clock,
+  Paperclip,
+  Loader2,
+  History,
+  MessageSquare,
+  Download,
+  Send,
+  Pencil,
+} from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -26,6 +35,10 @@ interface TicketSheetTabsProps {
   history: HistoryRecord[]
   attachments: TicketAttachmentRecord[]
   isClosed: boolean
+  /** Permissão admin_accompaniment_hours_edit — habilita clicar no tempo da log para corrigi-lo. */
+  canEditHours?: boolean
+  /** Abre a correção do tempo de um lançamento específico (origin != Cronômetro). */
+  onEditLogTime?: (interaction: TicketInteractionRecord) => void
   /** Gate de captura (v0.0.696): sem captura, o envio de interação nem aparece. */
   captureGateBlocked?: boolean
   sendingInteraction: boolean
@@ -46,6 +59,8 @@ export function TicketSheetTabs({
   history,
   attachments,
   isClosed,
+  canEditHours,
+  onEditLogTime,
   captureGateBlocked,
   sendingInteraction,
   newInteraction,
@@ -83,11 +98,33 @@ export function TicketSheetTabs({
                 {it.expand?.author?.name || 'Sistema'}
               </span>
               <span className="flex items-center gap-2">
-                {typeof it.duration_minutes === 'number' && it.duration_minutes > 0 && (
-                  <Badge variant="outline" className="text-[10px]">
-                    {formatSeconds(it.duration_minutes * 60)} de trabalho
-                  </Badge>
-                )}
+                {typeof it.duration_minutes === 'number' &&
+                  it.duration_minutes > 0 &&
+                  (() => {
+                    // Tipo correto do lançamento: Cronômetro = Horas trabalhadas;
+                    // log de acompanhamento = Horas de log (antes mostrava sempre
+                    // "de trabalho"). Com a permissão de correção, o tempo da log
+                    // é clicável para ajuste.
+                    const isWorked = it.origin === 'Cronômetro'
+                    const label = isWorked ? 'Horas trabalhadas' : 'Horas de log'
+                    const editable = !!canEditHours && !!onEditLogTime && !isWorked
+                    const text = `${formatSeconds(it.duration_minutes! * 60)} · ${label}`
+                    return editable ? (
+                      <button
+                        type="button"
+                        onClick={() => onEditLogTime?.(it)}
+                        title="Clique para corrigir o tempo lançado"
+                        className="inline-flex items-center rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      >
+                        <Pencil className="mr-1 h-3 w-3" aria-hidden="true" />
+                        {text}
+                      </button>
+                    ) : (
+                      <Badge variant="outline" className="text-[10px]">
+                        {text}
+                      </Badge>
+                    )
+                  })()}
                 <span>
                   {it.type} · {new Date(it.created).toLocaleString('pt-BR')}
                 </span>
