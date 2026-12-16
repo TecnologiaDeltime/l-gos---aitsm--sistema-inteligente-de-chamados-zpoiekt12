@@ -87,3 +87,57 @@ export async function requestChatHandoff(conversationId: string, reason: string)
     body: JSON.stringify({ conversation_id: conversationId, reason }),
   })
 }
+
+// ---------- Transferência entre operadores (Central de Atendimento) ----------
+
+/** Operador elegível a receber transferência de conversa. */
+export interface ChatTransferOperator {
+  id: string
+  name: string
+  email: string
+  online: boolean
+  last_activity?: string
+}
+
+/** Lista os operadores elegíveis a receber transferência (têm chat_attendance_operate). */
+export async function listChatTransferOperators(): Promise<ChatTransferOperator[]> {
+  const token = pb.authStore.token
+  const res = await fetch(`${API_BASE}/backend/v1/chat/operators`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || 'Falha ao carregar a lista de operadores.')
+  }
+  const data = await res.json()
+  return (data.operators || []) as ChatTransferOperator[]
+}
+
+/**
+ * Transfere a conversa para outro operador: a propriedade muda para o destino
+ * (que recebe notificação in-app) e o cliente vê a mensagem automática na conversa.
+ */
+export async function transferChatConversation(
+  conversationId: string,
+  targetOperatorId: string,
+  note?: string,
+): Promise<void> {
+  const token = pb.authStore.token
+  const res = await fetch(`${API_BASE}/backend/v1/chat/transfer`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      conversation_id: conversationId,
+      target_operator_id: targetOperatorId,
+      note: note || '',
+    }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || 'Falha ao transferir a conversa.')
+  }
+}

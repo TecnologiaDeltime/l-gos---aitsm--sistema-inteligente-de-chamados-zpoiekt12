@@ -11,10 +11,13 @@ import {
   CircleDot,
   Link2,
   DoorOpen,
+  ArrowRightLeft,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/hooks/use-auth'
 import { usePermissions } from '@/hooks/use-permissions'
+import { ChatTransferDialog } from '@/components/chat/ChatTransferDialog'
+import { transferChatConversation } from '@/services/chat-central'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -36,12 +39,14 @@ export interface ChatConversationRecord {
   expand?: {
     company?: { trade_name?: string; legal_name?: string }
     ticket?: { title?: string; ticket_number?: string }
+    operator?: { id: string; name?: string }
   }
 }
 
 interface ChatMessage {
   id: string
   sender: 'visitor' | 'ai' | 'operator'
+>>>>>>>
   author_name: string
   content: string
   created: string
@@ -85,12 +90,14 @@ export default function ChatCentralPage() {
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
   const [toast, setToast] = useState('')
+  const [scope, setScope] = useState<'mine' | 'all'>('mine')
+  const [transferOpen, setTransferOpen] = useState(false)
 
   const loadConversations = useCallback(async () => {
     try {
       const recs = await pb.collection('chat_conversations').getList(1, 100, {
         sort: '-last_message_at',
-        expand: 'company,ticket',
+        expand: 'company,ticket,operator',
       })
       setConversations(recs.items as unknown as ChatConversationRecord[])
     } catch {
@@ -202,6 +209,32 @@ export default function ChatCentralPage() {
 
   const selected = conversations.find((c) => c.id === selectedId) ?? null
 
+  // "Minhas": conversas sob responsabilidade do operador + fila (aguardando
+  // operador, ainda sem responsável). "Todas": visão de supervisão.
+  const visibleConversations =
+    scope === 'all'
+      ? conversations
+      : conversations.filter(
+          (c) => c.operator === user?.id || (c.status === 'waiting_operator' && !c.operator),
+        )
+
+  const canTransferSelected =
+    !!selected &&
+    !!user &&
+    canOperate &&
+    selected.status !== 'closed' &&
+    selected.status !== 'ai' &&
+    (selected.operator === user.id ||
+      (selected.status === 'waiting_operator' && !selected.operator))
+
+  const handleTransfer = async (targetId: string, _targetName: string, note: string) => {
+    if (!selectedId) return
+    await transferChatConversation(selectedId, targetId, note)
+    setToast('Conversa transferida com sucesso.')
+    loadConversations()
+    if (selectedId) loadMessages(selectedId)
+  }
+
   return (
     <>
       {toast && (
@@ -229,20 +262,52 @@ export default function ChatCentralPage() {
               </p>
             </div>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={loadConversations}
-            aria-label="Atualizar lista"
-          >
-            <RefreshCw className="size-4" aria-hidden />
-          </Button>
+          <div className="flex items-center gap-2">
+            <div
+              className="flex items-center rounded-md border p-0.5 text-xs"
+              role="group"
+              aria-label="Filtro de conversas"
+            >
+              <button
+                type="button"
+                onClick={() => setScope('mine')}
+                aria-pressed={scope === 'mine'}
+                className={cn(
+                  'rounded-sm px-2.5 py-1 transition-colors',
+                  scope === 'mine' ? 'bg-accent font-medium' : 'text-muted-foreground',
+                )}
+              >
+                Minhas
+              </button>
+              <button
+                type="button"
+                onClick={() => setScope('all')}
+                aria-pressed={scope === 'all'}
+                className={cn(
+                  'rounded-sm px-2.5 py-1 transition-colors',
+                  scope === 'all' ? 'bg-accent font-medium' : 'text-muted-foreground',
+                )}
+              >
+                Todas
+              </button>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={loadConversations}
+              aria-label="Atualizar lista"
+            >
+              <RefreshCw className="size-4" aria-hidden />
+            </Button>
+          </div>
         </div>
 
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[340px_1fr]">
           {/* Lista de conversas */}
           <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border bg-card">
-            <div className="border-b px-4 py-3 text-sm font-semibold">Conversas</div>
+            <div className="border-b px-4 py-3 text-sm font-semibold">
+              {scope === 'mine' ? 'Minhas conversas' : 'Todas as conversas'}
+            </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
               {loading ? (
                 <p className="p-4 text-sm text-muted-foreground">Carregando…</p>
@@ -252,7 +317,7 @@ export default function ChatCentralPage() {
                   aqui.
                 </p>
               ) : (
-                conversations.map((c) => {
+                visibleConversations.map((c) => {
                   const company = c.expand?.company
                   const label = company?.trade_name || company?.legal_name || c.visitor_label
                   return (
@@ -269,6 +334,11 @@ export default function ChatCentralPage() {
                         <span className="truncate text-sm font-medium">{label}</span>
                         <ConversationStatusBadge status={c.status} />
                       </div>
+                      {c.expand?.operator?.name && (
+                        <p className="mt-1 truncate text-xs text-muted-foreground">
+                          Resp.: {c.expand.operator.name}
+                        </p>
+                      )}
                       <p className="mt-1 truncate text-xs text-muted-foreground">
                         {c.visitor_kind === 'collaborator' ? 'Colaborador' : 'Cliente'} ·{' '}
                         {c.visitor_label}
@@ -308,8 +378,18 @@ export default function ChatCentralPage() {
                         selected.visitor_label}
                     </span>
                     <ConversationStatusBadge status={selected.status} />
+                    {selected.operator && selected.operator !== user?.id && (
+                      <span className="text-xs text-muted-foreground">
+                        Responsável: {selected.expand?.operator?.name || 'outro operador'}
+                      </span>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    {canTransferSelected && (
+                      <Button size="sm" variant="outline" onClick={() => setTransferOpen(true)}>
+                        <ArrowRightLeft className="size-4" aria-hidden /> Transferir
+                      </Button>
+                    )}
                     {selected.status === 'waiting_operator' && canOperate && (
                       <Button size="sm" onClick={handleTakeOver}>
                         <CircleDot className="size-4" aria-hidden /> Assumir conversa

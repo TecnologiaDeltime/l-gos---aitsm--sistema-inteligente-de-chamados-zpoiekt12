@@ -365,5 +365,238 @@ function notifyOperatorsQueue(conversation, reason) {
   }
 }
 
+// ---------- Transferência entre operadores (Central de Atendimento) ----------
+
+function chatEscapeFilter(raw) {
+  return String(raw ?? '')
+    .split("'")
+    .join("\\'")
+}
+
+// Tem a permissão de operar o atendimento de chat (catálogo 'atendimento'
+// > chat_attendance_operate). Admin/gestor sempre podem.
+function chatUserCanOperateChat(user) {
+  if (!user) return false
+  const role = user.getString('role')
+  if (role === 'admin' || role === 'gestor') return true
+  const profileId = user.getString('profile_id')
+  if (!profileId) return false
+  try {
+    const perm = $app.findFirstRecordByFilter(
+      'profile_permissions',
+      "profile='" +
+        chatEscapeFilter(profileId) +
+        "' && item_key='chat_attendance_operate' && granted=true",
+    )
+    return !!perm
+  } catch (_) {
+    return false
+  }
+}
+
+function chatOperatorEntry(u) {
+  const lastActivity = u.getString('session_last_activity') || u.getString('updated')
+  let online = false
+  try {
+    if (lastActivity) {
+      online = Date.now() - new Date(lastActivity).getTime() < 15 * 60 * 1000
+    }
+  } catch (_) {}
+  return {
+    id: u.id,
+    name: u.getString('name') || u.getString('email'),
+    email: u.getString('email'),
+    online: online,
+    last_activity: lastActivity,
+  }
+}
+
+// GET /backend/v1/chat/operators — lista de operadores elegíveis a receber
+// transferência (têm chat_attendance_operate), com indicador de online.
+function chatOperatorsList(c) {
+  const session = chatAuthSession(c)
+  if (!session) {
+    return c.json(401, { error: 'Não autenticado.' })
+  }
+  if (!chatIsOperator(session)) {
+    return c.json(403, { error: 'Apenas operadores internos podem listar operadores.' })
+  }
+  if (!chatUserCanOperateChat(session)) {
+    return c.json(403, { error: 'Você não tem permissão para operar o atendimento de chat.' })
+  }
+
+  const seen = {}
+  const out = []
+  const pushUser = function (u) {
+    if (!u || seen[u.id] || u.id === session.id) return
+    seen[u.id] = true
+    out.push(chatOperatorEntry(u))
+  }
+
+  try {
+    const perms = $app.findRecordsByFilter(
+      'profile_permissions',
+      "item_key='chat_attendance_operate' && granted=true",
+      '',
+      500,
+      0,
+    )
+    for (const p of perms) {
+      try {
+        const prof = $app.findRecordById('profiles', p.getString('profile'))
+        const users = $app.findRecordsByFilter(
+          'users',
+          'profile_id={:p} && active=true',
+          '',
+          500,
+          0,
+          {
+            p: prof.id,
+          },
+        )
+        for (const u of users) pushUser(u)
+      } catch (_) {}
+    }
+  } catch (_) {}
+  try {
+    const admins = $app.findRecordsByFilter(
+      'users',
+      "(role='admin' || role='gestor') && active=true",
+      '',
+      100,
+      0,
+    )
+    for (const u of admins) pushUser(u)
+  } catch (_) {}
+
+  out.sort(function (a, b) {
+    return String(a.name).localeCompare(String(b.name))
+  })
+  return c.json(200, { operators: out })
+}
+
+// POST /backend/v1/chat/transfer — transfere a conversa para outro operador.
+// Body: { conversation_id, target_operator_id }.
+// Regras: quem transfere é o responsável atual (ou admin/gestor com a permissão);
+// o destino precisa ter chat_attendance_operate — 403 caso contrário.
+function chatTransfer(c) {
+  const session = chatAuthSession(c)
+  if (!session) {
+    return c.json(401, { error: 'Não autenticado.' })
+  }
+  if (!chatIsOperator(session)) {
+    return c.json(403, { error: 'Apenas operadores internos podem transferir conversas.' })
+  }
+  if (!chatUserCanOperateChat(session)) {
+    return c.json(403, { error: 'Você não tem permissão para operar o atendimento de chat.' })
+  }
+
+  const body = jparse(c.requestInfo().body, {})
+  const conversationId = String(body.conversation_id || '')
+  const targetId = String(body.target_operator_id || '')
+  const note = safeContent(body.note || '')
+  if (!conversationId) return c.json(400, { error: 'conversation_id é obrigatório.' })
+  if (!targetId) return c.json(400, { error: 'target_operator_id é obrigatório.' })
+
+  let conversation
+  try {
+    conversation = $app.findRecordById(CONV_COLLECTION, conversationId)
+  } catch (_) {
+    return c.json(404, { error: 'Conversa não encontrada.' })
+  }
+  const status = conversation.getString('status')
+  if (status === 'closed') {
+    return c.json(400, { error: 'Conversa já encerrada.' })
+  }
+  if (status === 'ai') {
+    return c.json(400, { error: 'Esta conversa ainda está com a assistente virtual.' })
+  }
+
+  // Quem transfere: responsável atual da conversa (ou supervisor com a permissão).
+  const isCurrentOperator = conversation.getString('operator') === session.id
+  const role = session.getString('role')
+  const isSupervisor = role === 'admin' || role === 'gestor'
+  if (!isCurrentOperator && !isSupervisor) {
+    return c.json(403, {
+      error: 'Somente o operador responsável pela conversa (ou um supervisor) pode transferi-la.',
+    })
+  }
+
+  let target
+  try {
+    target = $app.findRecordById('users', targetId)
+  } catch (_) {
+    return c.json(404, { error: 'Operador de destino não encontrado.' })
+  }
+  if (target.id === session.id) {
+    return c.json(400, { error: 'Escolha um operador diferente de você.' })
+  }
+  if (target.getBool('active') === false) {
+    return c.json(403, { error: 'Operador de destino está inativo.' })
+  }
+  if (!chatUserCanOperateChat(target)) {
+    return c.json(403, {
+      error: 'O operador de destino não tem permissão de atendimento via chat.',
+    })
+  }
+
+  const targetName = target.getString('name') || target.getString('email')
+
+  // A propriedade muda para o operador destino: sai da lista ativa de quem
+  // transfere e entra na lista do destino, que assume e responde normalmente.
+  conversation.set('operator', target.id)
+  conversation.set('operator_name', targetName)
+  conversation.set('status', 'with_operator')
+  if (note) conversation.set('handoff_reason', note)
+  conversation.set('handoff_at', nowIso())
+  $app.save(conversation)
+
+  // Mensagem automática NA conversa, humanizada e sem detalhes internos.
+  const msgColl = $app.findCollectionByNameOrId(MSG_COLLECTION)
+  const sys = new Record(msgColl)
+  sys.set('conversation', conversation.id)
+  sys.set('sender', 'ai')
+  sys.set('author_name', 'Assistente Virtual')
+  sys.set(
+    'content',
+    'Um instante! 🙂 Estou transferindo seu atendimento para um colega do time, que vai continuar te ajudando por aqui mesmo. Ele já vai te enviar uma mensagem, tudo bem?',
+  )
+  $app.save(sys)
+
+  // Notificação in-app para o operador destino.
+  try {
+    let companyLabel = ''
+    try {
+      const client = $app.findRecordById('companies', conversation.getString('company'))
+      companyLabel = client.getString('trade_name') || client.getString('legal_name') || ''
+    } catch (_) {}
+    const visitor = conversation.getString('visitor_label') || 'Visitante'
+    const notifColl = $app.findCollectionByNameOrId('notifications')
+    const notif = new Record(notifColl)
+    notif.set('user', target.id)
+    notif.set('title', 'Conversa de chat transferida para você')
+    notif.set(
+      'message',
+      (companyLabel ? companyLabel + ' — ' : '') +
+        visitor +
+        ' está aguardando seu atendimento na Central de Atendimento via Chat.' +
+        (note ? ' Observação: ' + note : ''),
+    )
+    notif.set('type', 'Atribuição')
+    notif.set('read', false)
+    $app.save(notif)
+  } catch (err) {
+    console.log('chat transfer notify error: ' + err)
+  }
+
+  return c.json(200, {
+    ok: true,
+    status: 'with_operator',
+    operator: { id: target.id, name: targetName },
+  })
+}
+
 routerAdd('POST', '/backend/v1/chat/session', chatSession)
 routerAdd('POST', '/backend/v1/chat/handoff', chatHandoff)
+routerAdd('GET', '/backend/v1/chat/operators', chatOperatorsList)
+routerAdd('POST', '/backend/v1/chat/transfer', chatTransfer)
