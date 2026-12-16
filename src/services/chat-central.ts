@@ -23,7 +23,8 @@ export interface ChatSessionResponse {
 export type ChatVisitorContext = {
   kind: 'client' | 'collaborator'
   label: string
-  /** true quando o admin está apenas visualizando o portal (modo suporte): chat desabilitado */
+  /** true quando o admin está visualizando o portal (modo suporte): o chat
+   * conversa como visitante de TESTE na empresa visualizada. */
   supportMode: boolean
 }
 
@@ -31,10 +32,17 @@ export type ChatVisitorContext = {
  * Resolve o contexto do visitante do chat:
  * - Portal do Cliente (/portal): usuário autenticado (cliente / admin em modo suporte).
  * - Portal do Colaborador (/portal/colaborador): sessão de portal_collaborators.
- * Em modo suporte (impersonação/visualização), o chat fica desabilitado.
+ * Em modo suporte (admin visualizando o portal do cliente), o chat continua
+ * disponível como visitante de TESTE na empresa visualizada (supportCompanyId);
+ * a impersonação de colaborador (modo leitura) é escondida pela prop `hidden`.
  */
 export function getChatVisitorContext(
-  opts: { supportMode?: boolean; authUserName?: string; token?: string | null } = {},
+  opts: {
+    supportMode?: boolean
+    supportCompanyId?: string
+    authUserName?: string
+    token?: string | null
+  } = {},
 ): ChatVisitorContext | null {
   const isCollaboratorRoute = window.location.pathname.startsWith('/portal/colaborador')
 
@@ -47,7 +55,8 @@ export function getChatVisitorContext(
   // authStore do PocketBase pode ser limpo por rotinas de segurança do portal
   // (heartbeat/401 em chamadas de dados) sem que a sessão do portal acabe — se
   // dependêssemos só dele, o balão do chat sumiria para um ponto focal logado.
-  // Operador no modo suporte não abre conversa (chat oculto via `supportMode`).
+  // Em modo suporte SEM empresa ainda selecionada, o widget se esconde
+  // (conversa precisa de empresa para ser criada no hook).
   const token = opts.token || (pb.authStore.isValid ? pb.authStore.token : '')
   if (!token) return null
   return {
@@ -62,6 +71,7 @@ export async function sendChatMessage(
   conversationId: string,
   message: string,
   sessionToken?: string | null,
+  supportCompanyId?: string | null,
 ): Promise<ChatSessionResponse> {
   const token = sessionToken || pb.authStore.token
   const res = await fetch(`${API_BASE}/backend/v1/chat/session`, {
@@ -70,7 +80,13 @@ export async function sendChatMessage(
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ conversation_id: conversationId, message }),
+    body: JSON.stringify({
+      conversation_id: conversationId,
+      message,
+      // Modo suporte: diz ao hook em qual empresa o admin está testando.
+      // Sessões com empresa própria (ponto focal/colaborador) ignoram este campo.
+      ...(supportCompanyId ? { company_id: supportCompanyId } : {}),
+    }),
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
