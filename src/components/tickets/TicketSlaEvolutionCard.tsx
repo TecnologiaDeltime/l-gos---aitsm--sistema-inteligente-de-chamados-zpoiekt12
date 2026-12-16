@@ -44,7 +44,11 @@ export function TicketSlaEvolutionCard({
         type="response"
         status={computeSlaResponseStatus(ticket)}
         deadline={ticket.sla_response_deadline}
-        completedAt={ticket.sla_response_at || ticket.sla_response_start}
+        // Captura encerra o SLA Resposta: completedAt/frozen somente em
+        // sla_response_at — sla_response_start é só o início do atendimento
+        // (antes da captura o tempo restante continua contando).
+        completedAt={ticket.sla_response_at}
+        responseFrozenAt={ticket.sla_response_at}
         createdAt={ticket.created}
         responseTimeSeconds={ticket.sla_response_time_seconds}
         compliance={ticket.sla_response_compliance}

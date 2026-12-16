@@ -11,6 +11,11 @@ interface SlaDetailBlockProps {
   deadline?: string
   respondedAt?: string
   completedAt?: string
+  /**
+   * Instante em que o SLA resposta foi ENCERRADO pela captura
+   * (sla_response_at). Quando presente, a barra congela nesse instante.
+   */
+  responseFrozenAt?: string
   createdAt?: string
   responseTimeSeconds?: number
   compliance?: number | string
@@ -25,6 +30,7 @@ export function SlaDetailBlock({
   deadline,
   respondedAt,
   completedAt,
+  responseFrozenAt,
   createdAt: _createdAt,
   responseTimeSeconds: _responseTimeSeconds,
   compliance: _compliance,
@@ -61,6 +67,9 @@ export function SlaDetailBlock({
         deadline={deadline}
         createdAt={_createdAt}
         status={status}
+        // Captura encerra o SLA Resposta: barra congela em sla_response_at
+        // (min(now, frozenAt) no cálculo do percentual útil).
+        frozenAt={type === 'response' ? responseFrozenAt : undefined}
         paused={pausedOutsideWindow || status === 'Pausado'}
         pausedResumeText={resumeText}
         businessHours={week}

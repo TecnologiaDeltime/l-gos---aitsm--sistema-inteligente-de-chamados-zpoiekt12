@@ -8,6 +8,12 @@ interface SlaProgressBarProps {
   status: string
   /** true quando o relógio de SLA está pausado (fora do expediente ou manual). */
   paused?: boolean
+  /**
+   * Instante em que o SLA foi ENCERRADO (ex.: captura grava sla_response_at).
+   * Quando presente, o percentual congela nesse instante — a barra não avança
+   * mais, mesmo que "agora" continue correndo.
+   */
+  frozenAt?: string
   /** Texto curto de retoma (ex.: "SLA pausado — retoma hoje às 09:00"). */
   pausedResumeText?: string | null
   /** Expediente da empresa — sem ele, cai em tempo corrido. */
@@ -26,15 +32,21 @@ export function SlaProgressBar({
   createdAt,
   status,
   paused,
+  frozenAt,
   pausedResumeText,
   businessHours,
   holidays,
 }: SlaProgressBarProps) {
   const isResolved = status === 'Dentro do Prazo' || status === 'Violado'
+  // Congela o relógio no instante de encerramento (captura/resolução):
+  // now efetivo = min(agora, frozenAt) — antes do encerramento, não afeta.
+  const frozenMs = frozenAt ? new Date(String(frozenAt).replace(' ', 'T')).getTime() : NaN
+  const nowMs = !isNaN(frozenMs) && frozenMs > 0 ? Math.min(Date.now(), frozenMs) : Date.now()
   const percent = usefulSlaPercent(
     deadline,
     createdAt,
     businessHours ? { week: businessHours, holidays } : undefined,
+    nowMs,
   )
 
   const colorClass =

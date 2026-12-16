@@ -34,10 +34,10 @@ export function SlaQueueIndicator({ ticket, type }: SlaQueueIndicatorProps) {
     type === 'response'
       ? computeSlaResponseStatus(ticket, bh, nowMs)
       : computeSlaSolutionStatus(ticket, bh, nowMs)
+  // Captura ENCERRA o SLA Resposta (sla_response_at); sla_response_start é só
+  // a marca de início — antes da captura o tempo restante continua contando.
   const completedAt =
-    type === 'response'
-      ? ticket.sla_response_at || ticket.sla_response_start
-      : ticket.sla_solution_at || ticket.resolution_date
+    type === 'response' ? ticket.sla_response_at : ticket.sla_solution_at || ticket.resolution_date
   const deadline = type === 'response' ? ticket.sla_response_deadline : ticket.sla_solution_deadline
 
   const config = STATUS_CONFIG[status] || STATUS_CONFIG['Não definido']

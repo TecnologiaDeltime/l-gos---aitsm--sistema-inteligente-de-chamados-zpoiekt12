@@ -127,7 +127,7 @@ export function TicketSummaryPanel({ ticket, onClose }: TicketSummaryPanelProps)
                 type="response"
                 status={computeSlaResponseStatus(ticket)}
                 deadline={ticket.sla_response_deadline}
-                completedAt={ticket.sla_response_at || ticket.sla_response_start}
+                completedAt={ticket.sla_response_at}
               />
               <span className="text-xs text-muted-foreground">
                 {formatDeadline(ticket.sla_response_deadline)}
@@ -137,7 +137,9 @@ export function TicketSummaryPanel({ ticket, onClose }: TicketSummaryPanelProps)
               type="response"
               status={computeSlaResponseStatus(ticket)}
               deadline={ticket.sla_response_deadline}
-              completedAt={ticket.sla_response_at || ticket.sla_response_start}
+              completedAt={ticket.sla_response_at}
+              // Captura encerra o SLA Resposta: barra congela no instante da captura.
+              responseFrozenAt={ticket.sla_response_at}
               createdAt={ticket.created}
             />
             <div className="flex items-center justify-between gap-2">

@@ -81,8 +81,10 @@ export function computeSlaResponseStatus(
   const deadline = parseDatetime(ticket.sla_response_deadline)
   if (deadline === null) return 'Não definido'
 
-  // Se já foi respondido (sla_response_at ou sla_response_start)
-  const respondedAt = parseDatetime(ticket.sla_response_at || ticket.sla_response_start)
+  // Captura ENCERRA o SLA Resposta: somente sla_response_at grava o fim.
+  // sla_response_start é apenas a marca de INÍCIO do atendimento — enquanto
+  // não houver captura, o SLA resposta continua contando.
+  const respondedAt = parseDatetime(ticket.sla_response_at)
   if (respondedAt !== null) {
     return respondedAt <= deadline ? 'Dentro do Prazo' : 'Violado'
   }

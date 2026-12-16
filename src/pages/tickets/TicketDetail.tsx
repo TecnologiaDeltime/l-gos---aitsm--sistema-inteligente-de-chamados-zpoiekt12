@@ -244,7 +244,12 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
   // preenchido), o acumulado do backend (operator_worked_seconds) ainda não
   // inclui o segmento atual — somamos (agora − operator_cycle_start) ao vivo,
   // com um tick por segundo. Quando pausado ou não iniciado, fica estático.
-  const cycleRunning = !cyclePaused && !!ticket?.operator_cycle_start
+  // CORREÇÃO (resolução para o cronômetro): quando o chamado já está Resolvido
+  // ou Encerrado, o ciclo NÃO corre mais — o servidor encerra o ciclo na
+  // resolução e trava o total em operator_worked_seconds. Usamos SOMENTE o
+  // valor travado, sem somar tempo ao vivo, mesmo que o registro em cache
+  // ainda traga operator_cycle_start preenchido.
+  const cycleRunning = !isClosed && !cyclePaused && !!ticket?.operator_cycle_start
   const [cycleNowMs, setCycleNowMs] = useState(Date.now())
   useEffect(() => {
     if (!cycleRunning) return
