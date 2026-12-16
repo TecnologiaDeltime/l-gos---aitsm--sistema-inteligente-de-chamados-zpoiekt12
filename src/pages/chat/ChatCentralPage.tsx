@@ -1,0 +1,423 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import {
+  ArrowLeft,
+  Headset,
+  MessageCircle,
+  RefreshCw,
+  Send,
+  Bot,
+  User,
+  CircleDot,
+  Link2,
+  DoorOpen,
+} from 'lucide-react'
+import pb from '@/lib/pocketbase/client'
+import { useAuth } from '@/hooks/use-auth'
+import { usePermissions } from '@/hooks/use-permissions'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { cn } from '@/lib/utils'
+import { formatDateTime } from '@/lib/date-format'
+
+export interface ChatConversationRecord {
+  id: string
+  company: string
+  company_label?: string
+  visitor_kind: 'client' | 'collaborator'
+  visitor_label: string
+  status: 'ai' | 'waiting_operator' | 'with_operator' | 'closed'
+  operator: string
+  operator_name: string
+  ticket: string
+  handoff_reason: string
+  last_message_at: string
+  expand?: {
+    company?: { trade_name?: string; legal_name?: string }
+    ticket?: { title?: string; ticket_number?: string }
+  }
+}
+
+interface ChatMessage {
+  id: string
+  sender: 'visitor' | 'ai' | 'operator'
+  author_name: string
+  content: string
+  created: string
+}
+
+const STATUS_META: Record<string, { label: string; className: string }> = {
+  ai: {
+    label: 'IA',
+    className: 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30',
+  },
+  waiting_operator: {
+    label: 'Aguardando operador',
+    className: 'bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/30',
+  },
+  with_operator: {
+    label: 'Em atendimento',
+    className: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30',
+  },
+  closed: { label: 'Encerrada', className: 'bg-muted text-muted-foreground border-transparent' },
+}
+
+export function ConversationStatusBadge({ status }: { status: string }) {
+  const meta = STATUS_META[status] ?? STATUS_META.ai
+  return (
+    <Badge variant="outline" className={meta.className}>
+      {meta.label}
+    </Badge>
+  )
+}
+
+export default function ChatCentralPage() {
+  const { user } = useAuth()
+  const { canAccessItem } = usePermissions()
+  const navigate = useNavigate()
+  const canOperate = canAccessItem('atendimento', 'chat_attendance_operate')
+
+  const [conversations, setConversations] = useState<ChatConversationRecord[]>([])
+  const [selectedId, setSelectedId] = useState('')
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [draft, setDraft] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [sending, setSending] = useState(false)
+  const [toast, setToast] = useState('')
+
+  const loadConversations = useCallback(async () => {
+    try {
+      const recs = await pb.collection('chat_conversations').getList(1, 100, {
+        sort: '-last_message_at',
+        expand: 'company,ticket',
+      })
+      setConversations(recs.items as unknown as ChatConversationRecord[])
+    } catch {
+      /* regras fechadas: só via hook? — tratamos abaixo */
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadConversations()
+  }, [loadConversations])
+
+  // Realtime: atualiza lista e mensagens abertas.
+  useEffect(() => {
+    const subs = [
+      pb.collection('chat_conversations').subscribe('*', () => loadConversations()),
+      pb.collection('chat_messages').subscribe('*', (e) => {
+        const convId = (e.record as unknown as { conversation: string }).conversation
+        if (convId === selectedId) {
+          loadMessages(selectedId)
+        }
+      }),
+    ]
+    return () => {
+      subs.forEach((p) => p.then((unsub) => unsub()).catch(() => {}))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, loadConversations])
+
+  const loadMessages = useCallback(async (convId: string) => {
+    if (!convId) return
+    try {
+      const recs = await pb.collection('chat_messages').getFullList({
+        filter: `conversation='${convId}'`,
+        sort: 'created',
+      })
+      setMessages(recs as unknown as ChatMessage[])
+    } catch {
+      setMessages([])
+    }
+  }, [])
+
+  const handleSelect = (conv: ChatConversationRecord) => {
+    setSelectedId(conv.id)
+    loadMessages(conv.id)
+  }
+
+  const handleTakeOver = async () => {
+    if (!selectedId || !user) return
+    try {
+      await pb.collection('chat_conversations').update(selectedId, {
+        status: 'with_operator',
+        operator: user.id,
+        operator_name: user.name,
+      })
+      await pb.collection('chat_messages').create({
+        conversation: selectedId,
+        sender: 'operator',
+        author_name: user.name,
+        content: `Olá! Aqui é ${user.name}, do time de atendimento. Estou assumindo sua conversa — como posso ajudar? 🙂`,
+      })
+      loadMessages(selectedId)
+      loadConversations()
+    } catch {
+      setToast('Não foi possível assumir a conversa. Tente novamente.')
+    }
+  }
+
+  const handleSendOperatorMessage = async () => {
+    const text = draft.trim()
+    if (!text || !selectedId || !user) return
+    setSending(true)
+    setDraft('')
+    try {
+      await pb.collection('chat_messages').create({
+        conversation: selectedId,
+        sender: 'operator',
+        author_name: user.name,
+        content: text,
+      })
+      // Responder assume a conversa se ela ainda estiver com a IA / na fila.
+      const conv = conversations.find((c) => c.id === selectedId)
+      if (conv && conv.status !== 'with_operator' && conv.status !== 'closed') {
+        await pb.collection('chat_conversations').update(selectedId, {
+          status: 'with_operator',
+          operator: user.id,
+          operator_name: user.name,
+        })
+      }
+      loadMessages(selectedId)
+      loadConversations()
+    } catch {
+      setToast('Não foi possível enviar sua resposta. Tente novamente.')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const handleCloseConversation = async () => {
+    if (!selectedId) return
+    try {
+      await pb.collection('chat_conversations').update(selectedId, { status: 'closed' })
+      loadConversations()
+    } catch {
+      setToast('Não foi possível encerrar a conversa.')
+    }
+  }
+
+  const selected = conversations.find((c) => c.id === selectedId) ?? null
+
+  return (
+    <>
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-md bg-foreground px-4 py-2 text-sm text-background shadow-lg"
+        >
+          {toast}
+        </div>
+      )}
+      <div className="flex h-[calc(100dvh-9rem)] flex-col gap-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Button variant="ghost" size="icon" onClick={() => navigate('/')} aria-label="Voltar">
+              <ArrowLeft className="size-4" />
+            </Button>
+            <div>
+              <h1 className="flex items-center gap-2 text-lg font-semibold">
+                <Headset className="size-5 text-amber-500" aria-hidden /> Central de Atendimento via
+                Chat
+              </h1>
+              <p className="text-sm text-muted-foreground">
+                Conversas de clientes nos portais (cliente e ponto focal), com assistente virtual de
+                primeiro atendimento.
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={loadConversations}
+            aria-label="Atualizar lista"
+          >
+            <RefreshCw className="size-4" aria-hidden />
+          </Button>
+        </div>
+
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[340px_1fr]">
+          {/* Lista de conversas */}
+          <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border bg-card">
+            <div className="border-b px-4 py-3 text-sm font-semibold">Conversas</div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {loading ? (
+                <p className="p-4 text-sm text-muted-foreground">Carregando…</p>
+              ) : conversations.length === 0 ? (
+                <p className="p-4 text-sm text-muted-foreground">
+                  Nenhuma conversa ainda. Assim que um cliente abrir o chat nos portais, ela aparece
+                  aqui.
+                </p>
+              ) : (
+                conversations.map((c) => {
+                  const company = c.expand?.company
+                  const label = company?.trade_name || company?.legal_name || c.visitor_label
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => handleSelect(c)}
+                      className={cn(
+                        'w-full border-b px-4 py-3 text-left transition-colors hover:bg-accent/50',
+                        selectedId === c.id && 'bg-accent',
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-sm font-medium">{label}</span>
+                        <ConversationStatusBadge status={c.status} />
+                      </div>
+                      <p className="mt-1 truncate text-xs text-muted-foreground">
+                        {c.visitor_kind === 'collaborator' ? 'Colaborador' : 'Cliente'} ·{' '}
+                        {c.visitor_label}
+                      </p>
+                      {c.expand?.ticket && (
+                        <p className="mt-1 flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400">
+                          <Link2 className="size-3" aria-hidden /> Chamado{' '}
+                          {c.expand.ticket.ticket_number ?? ''}
+                        </p>
+                      )}
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        {formatDateTime(c.last_message_at)}
+                      </p>
+                    </button>
+                  )
+                })
+              )}
+            </div>
+          </div>
+
+          {/* Conversa em split view */}
+          <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border bg-card">
+            {!selected ? (
+              <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center">
+                <MessageCircle className="size-8 text-muted-foreground" aria-hidden />
+                <p className="text-sm text-muted-foreground">
+                  Selecione uma conversa à esquerda para visualizar.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold">
+                      {selected.expand?.company?.trade_name ||
+                        selected.expand?.company?.legal_name ||
+                        selected.visitor_label}
+                    </span>
+                    <ConversationStatusBadge status={selected.status} />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {selected.status === 'waiting_operator' && canOperate && (
+                      <Button size="sm" onClick={handleTakeOver}>
+                        <CircleDot className="size-4" aria-hidden /> Assumir conversa
+                      </Button>
+                    )}
+                    {selected.status === 'waiting_operator' && !canOperate && (
+                      <span className="text-xs text-muted-foreground">
+                        Somente leitura (sem permissão de operação)
+                      </span>
+                    )}
+                    {selected.ticket ? (
+                      <Button size="sm" variant="outline" asChild>
+                        <Link to={`/tickets/${selected.ticket}`}>Ver chamado vinculado</Link>
+                      </Button>
+                    ) : (
+                      canOperate && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => navigate(`/chamados/novo?from_chat=${selected.id}`)}
+                        >
+                          <DoorOpen className="size-4" aria-hidden /> Criar chamado a partir da
+                          conversa
+                        </Button>
+                      )
+                    )}
+                    {selected.status !== 'closed' && canOperate && (
+                      <Button size="sm" variant="ghost" onClick={handleCloseConversation}>
+                        Encerrar
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
+                  role="log"
+                  aria-label="Mensagens da conversa"
+                >
+                  {messages.map((m) => (
+                    <div
+                      key={m.id}
+                      className={cn(
+                        'flex w-full',
+                        m.sender === 'visitor' ? 'justify-end' : 'justify-start',
+                      )}
+                    >
+                      <div
+                        className={cn(
+                          'max-w-[80%] rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap break-words',
+                          m.sender === 'visitor'
+                            ? 'rounded-br-sm bg-amber-500 text-amber-950'
+                            : m.sender === 'operator'
+                              ? 'rounded-bl-sm bg-emerald-500/90 text-emerald-950'
+                              : 'rounded-bl-sm bg-muted text-foreground',
+                        )}
+                      >
+                        <p className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold opacity-70">
+                          {m.sender === 'ai' ? (
+                            <Bot className="size-3" aria-hidden />
+                          ) : m.sender === 'operator' ? (
+                            <User className="size-3" aria-hidden />
+                          ) : null}
+                          {m.author_name || (m.sender === 'ai' ? 'Assistente Virtual' : '')}
+                        </p>
+                        {m.content}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {canOperate && selected.status !== 'closed' && (
+                  <div className="flex items-center gap-2 border-t p-3">
+                    <span id="op-msg-label" className="sr-only">
+                      Responder
+                    </span>
+                    <Input
+                      aria-labelledby="op-msg-label"
+                      value={draft}
+                      onChange={(e) => setDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault()
+                          handleSendOperatorMessage()
+                        }
+                      }}
+                      placeholder={
+                        selected.status === 'with_operator'
+                          ? 'Responder ao cliente…'
+                          : 'Escreva para assumir e responder…'
+                      }
+                      disabled={sending}
+                    />
+                    <Button
+                      size="icon"
+                      onClick={handleSendOperatorMessage}
+                      disabled={sending || !draft.trim()}
+                      aria-label="Enviar resposta"
+                    >
+                      <Send className="size-4" />
+                    </Button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}

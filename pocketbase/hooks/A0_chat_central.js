@@ -1,0 +1,364 @@
+// A0_chat_central.js — Central de Atendimento via Chat (portal cliente / ponto focal).
+// Rota: POST /backend/v1/chat/session  — cria (ou recupera) a conversa do visitante,
+//       grava a mensagem dele e devolve as mensagens existentes.
+// A resposta da IA é gerada pelo agente nativo 'primeiro-atendimento' (migração 0730):
+// $ai.agents.chat(slug, messages, { collection, recordId, persistMemory }) e gravada
+// como mensagem 'ai'. Handoff: status waiting_operator + notificação inline com dedupe.
+//
+// Regras JSVM: JSON.parse(String(raw)) para campos JSON; pb.send com { method:'GET' }.
+
+const AGENT_SLUG = 'primeiro-atendimento'
+const CONV_COLLECTION = 'chat_conversations'
+const MSG_COLLECTION = 'chat_messages'
+
+function jparse(raw, fallback) {
+  try {
+    return JSON.parse(String(raw ?? ''))
+  } catch (_) {
+    return fallback
+  }
+}
+
+function nowIso() {
+  return new Date().toISOString().replace('T', ' ').split('.')[0] + '.000Z'
+}
+
+function safeContent(text) {
+  return String(text ?? '')
+    .replace(/<[^>]*>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 4000)
+}
+
+function chatSession(c) {
+  // Autenticação por token do portal (cliente/ponto focal) ou operador logado.
+  const token = String(c.request.header('Authorization') || '')
+  const bearer = token.startsWith('Bearer ') ? token.slice(7) : token
+  if (!bearer) {
+    return c.json(401, { error: 'Não autenticado.' })
+  }
+
+  let session = null
+  try {
+    session = $app.findAuthRecordByToken(bearer, 0)
+  } catch (_) {
+    session = null
+  }
+  // Sessão de portal (A2_collaborator_portal) pode não ser um auth record.
+  if (!session) {
+    try {
+      const escaped = bearer.split("'").join("\\'")
+      session = $app.findFirstRecordByFilter(
+        'portal_collaborators',
+        "session_token='" + escaped + "'",
+      )
+    } catch (_) {
+      session = null
+    }
+  }
+  if (!session) {
+    return c.json(401, { error: 'Sessão inválida ou expirada.' })
+  }
+
+  const isCollaborator = session.collection().name === 'portal_collaborators'
+  const body = jparse(c.requestInfo().body, {})
+  const message = safeContent(body.message)
+  const conversationId = String(body.conversation_id || '')
+  const userKind = isCollaborator ? 'collaborator' : 'contact'
+  const userLabel = safeContent(
+    isCollaborator ? session.getString('name') : session.getString('full_name'),
+  )
+
+  // ---------- contexto do visitante ----------
+  const companyId = session.getString('company') || ''
+  if (!companyId) {
+    return c.json(403, { error: 'Não foi possível identificar a empresa do visitante.' })
+  }
+
+  // ---------- conversa ----------
+  let conversation = null
+  if (conversationId) {
+    try {
+      conversation = $app.findRecordById(CONV_COLLECTION, conversationId)
+      if (conversation.getString('company') !== companyId) {
+        return c.json(403, { error: 'Conversa pertence a outra empresa.' })
+      }
+      if (conversation.getString('visitor_token') !== bearer) {
+        return c.json(403, { error: 'Conversa pertence a outro visitante.' })
+      }
+    } catch (_) {
+      conversation = null
+    }
+  }
+  let isNewConversation = false
+  if (!conversation) {
+    isNewConversation = true
+    const coll = $app.findCollectionByNameOrId(CONV_COLLECTION)
+    const rec = new Record(coll)
+    rec.set('company', companyId)
+    rec.set('visitor_token', bearer)
+    rec.set('visitor_kind', userKind)
+    rec.set('visitor_label', userLabel)
+    rec.set('status', 'ai')
+    rec.set('last_message_at', nowIso())
+    $app.save(rec)
+    conversation = rec
+
+    // Saudação humanizada de abertura, gravada como mensagem da IA.
+    const msgColl = $app.findCollectionByNameOrId(MSG_COLLECTION)
+    const greeting = new Record(msgColl)
+    greeting.set('conversation', conversation.id)
+    greeting.set('sender', 'ai')
+    greeting.set('author_name', 'Assistente Virtual')
+    greeting.set(
+      'content',
+      'Olá! 👋 Que bom te ver por aqui! Eu sou a assistente virtual e estou aqui pra te ajudar com o que precisar. Posso abrir um chamado pra você, dar notícias de um chamado que já está em andamento, ou chamar um atendente — é só me dizer, do seu jeito, sem pressa. 😊',
+    )
+    $app.save(greeting)
+  }
+  if (conversation.getString('status') === 'closed') {
+    return c.json(400, { error: 'Esta conversa já foi encerrada.' })
+  }
+
+  // ---------- mensagem do visitante ----------
+  if (message) {
+    const msgColl = $app.findCollectionByNameOrId(MSG_COLLECTION)
+    const msg = new Record(msgColl)
+    msg.set('conversation', conversation.id)
+    msg.set('sender', 'visitor')
+    msg.set('author_name', userLabel)
+    msg.set('content', message)
+    $app.save(msg)
+  }
+
+  // ---------- resposta da IA ----------
+  const withOperator = conversation.getString('status') === 'with_operator'
+  if (!withOperator && message) {
+    const convColl = $app.findCollectionByNameOrId(CONV_COLLECTION)
+    conversation.set('last_message_at', nowIso())
+    $app.save(conversation)
+
+    try {
+      const history = $app.findRecordsByFilter(
+        MSG_COLLECTION,
+        'conversation={:c}',
+        '-created',
+        24,
+        0,
+        { c: conversation.id },
+      )
+      const ordered = []
+      for (let i = history.length - 1; i >= 0; i--) ordered.push(history[i])
+
+      const agentMessages = ordered.map((m) => {
+        const sender = m.getString('sender')
+        return {
+          role: sender === 'visitor' ? 'user' : 'assistant',
+          content: m.getString('content'),
+        }
+      })
+
+      const aiResult = $ai.agents.chat(AGENT_SLUG, agentMessages, {
+        collection: CONV_COLLECTION,
+        recordId: conversation.id,
+        persistMemory: true,
+      })
+      const aiText = safeContent(
+        (aiResult && (aiResult.reply || aiResult.text || aiResult.content || aiResult.answer)) ||
+          '',
+      )
+      if (aiText) {
+        const msgColl = $app.findCollectionByNameOrId(MSG_COLLECTION)
+        const aiMsg = new Record(msgColl)
+        aiMsg.set('conversation', conversation.id)
+        aiMsg.set('sender', 'ai')
+        aiMsg.set('author_name', 'Assistente Virtual')
+        aiMsg.set('content', aiText)
+        $app.save(aiMsg)
+      }
+    } catch (err) {
+      // Falha da IA não derruba o chat: avisa com mensagem humanizada.
+      const msgColl = $app.findCollectionByNameOrId(MSG_COLLECTION)
+      const fb = new Record(msgColl)
+      fb.set('conversation', conversation.id)
+      fb.set('sender', 'ai')
+      fb.set('author_name', 'Assistente Virtual')
+      fb.set(
+        'content',
+        'Desculpe, tive uma instabilidade aqui agora. 😔 Pode repetir a mensagem, por favor? Se preferir, posso transferir você para um de nossos atendentes.',
+      )
+      $app.save(fb)
+      console.log('chat agent error: ' + err)
+    }
+  }
+
+  // ---------- devolve o estado ----------
+  const msgs = $app.findRecordsByFilter(MSG_COLLECTION, 'conversation={:c}', 'created', 200, 0, {
+    c: conversation.id,
+  })
+  const out = []
+  for (const m of msgs) {
+    out.push({
+      id: m.id,
+      sender: m.getString('sender'),
+      author_name: m.getString('author_name'),
+      content: m.getString('content'),
+      created: m.getString('created'),
+    })
+  }
+
+  return c.json(200, {
+    conversation_id: conversation.id,
+    status: conversation.getString('status'),
+    ticket_id: conversation.getString('ticket'),
+    messages: out,
+  })
+}
+
+// ---------- Handoff para operador (chamado pelo próprio agente via HTTP tool) ----------
+function chatHandoff(c) {
+  const body = jparse(c.requestInfo().body, {})
+  const conversationId = String(body.conversation_id || '')
+  const reason = safeContent(body.reason || '')
+  if (!conversationId) return c.json(400, { error: 'conversation_id é obrigatório.' })
+
+  let conversation
+  try {
+    conversation = $app.findRecordById(CONV_COLLECTION, conversationId)
+  } catch (_) {
+    return c.json(404, { error: 'Conversa não encontrada.' })
+  }
+  if (conversation.getString('status') === 'closed') {
+    return c.json(400, { error: 'Conversa já encerrada.' })
+  }
+
+  conversation.set('status', 'waiting_operator')
+  conversation.set('handoff_reason', reason)
+  conversation.set('handoff_at', nowIso())
+  $app.save(conversation)
+
+  // Mensagem humanizada de transferência (a IA anuncia na conversa).
+  const msgColl = $app.findCollectionByNameOrId(MSG_COLLECTION)
+  const sys = new Record(msgColl)
+  sys.set('conversation', conversation.id)
+  sys.set('sender', 'ai')
+  sys.set('author_name', 'Assistente Virtual')
+  sys.set(
+    'content',
+    'Tranquilo! 🙋 Para que você receba a melhor ajuda possível, vou encaminhar você para um de nossos atendentes. Ele já vai te responder por aqui, certinho — só uma instantinho, tudo bem? Enquanto isso, posso adiantar alguma informação pra você?',
+  )
+  $app.save(sys)
+
+  try {
+    notifyOperatorsQueue(conversation, reason)
+  } catch (err) {
+    console.log('chat handoff notify error: ' + err)
+  }
+
+  return c.json(200, { ok: true, status: 'waiting_operator' })
+}
+
+// ---------- Notificação da fila (padrão inline com dedupe via email_sent_logs) ----------
+function notifyOperatorsQueue(conversation, reason) {
+  const alertKey = 'chat_waiting_operator'
+  const refId = conversation.id
+  let companyLabel = 'Cliente'
+  try {
+    const client = $app.findRecordById('companies', conversation.getString('company'))
+    companyLabel = client.getString('trade_name') || client.getString('legal_name') || 'Cliente'
+  } catch (_) {}
+
+  const visitor = conversation.getString('visitor_label') || 'Visitante'
+  const subject = '[LÓGOS AITSM] Nova conversa de chat aguardando operador — ' + companyLabel
+  const body =
+    '<p>Olá!</p>' +
+    '<p>A conversa de <strong>' +
+    visitor +
+    '</strong> (' +
+    companyLabel +
+    ') está <strong>aguardando um operador</strong> na Central de Atendimento via Chat.</p>' +
+    '<p><em>Motivo informado pela IA:</em> ' +
+    (reason || 'não informado') +
+    '</p>' +
+    '<p>Acesse a <strong>Central de Atendimento via Chat</strong> no sistema LÓGOS AITSM para assumir o atendimento.</p>'
+
+  // Destinatários: admin, gestor e perfis com chat_attendance_operate via profile_permissions.
+  const seen = {}
+  const addRecipient = function (email) {
+    email = String(email || '').trim()
+    if (email && !seen[email]) seen[email] = true
+  }
+
+  try {
+    const perms = $app.findRecordsByFilter(
+      'profile_permissions',
+      "item_key='chat_attendance_operate' && granted=true",
+      '',
+      500,
+      0,
+    )
+    for (const p of perms) {
+      try {
+        const prof = $app.findRecordById('profiles', p.getString('profile'))
+        const users = $app.findRecordsByFilter('users', 'profile_id={:p}', '', 500, 0, {
+          p: prof.id,
+        })
+        for (const u of users) addRecipient(u.getString('email') || u.email())
+      } catch (_) {}
+    }
+  } catch (_) {}
+  try {
+    const admins = $app.findRecordsByFilter('users', "role='admin' || role='gestor'", '', 100, 0)
+    for (const u of admins) addRecipient(u.getString('email') || u.email())
+  } catch (_) {}
+
+  for (const email of Object.keys(seen)) {
+    // Dedupe por conversa+destinatário (janela de 30 min). findFirstRecordByFilter
+    // com params extras falha em silêncio no JSVM — filtro com valores inline.
+    try {
+      const cutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString()
+      const esc = String(email).split("'").join("\\'")
+      const dup = $app.findFirstRecordByFilter(
+        'email_sent_logs',
+        "alert_key='" +
+          alertKey +
+          "' && reference_id='" +
+          refId +
+          "' && recipient='" +
+          esc +
+          "' && sent_at>'" +
+          cutoff +
+          "'",
+      )
+      if (dup) continue
+    } catch (_) {}
+
+    try {
+      $app.newMailClient().send(
+        new MailerMessage({
+          from: {
+            address: $app.settings().meta.senderAddress,
+            name: $app.settings().meta.senderName,
+          },
+          to: [{ address: email }],
+          subject: subject,
+          html: body,
+        }),
+      )
+      const logColl = $app.findCollectionByNameOrId('email_sent_logs')
+      const log = new Record(logColl)
+      log.set('alert_key', alertKey)
+      log.set('reference_id', refId)
+      log.set('recipient', email)
+      log.set('sent_at', nowIso())
+      log.set('subject', subject)
+      $app.save(log)
+    } catch (err) {
+      console.log('chat notify send error (' + email + '): ' + err)
+    }
+  }
+}
+
+routerAdd('POST', '/backend/v1/chat/session', chatSession)
+routerAdd('POST', '/backend/v1/chat/handoff', chatHandoff)
