@@ -98,6 +98,7 @@ import VaultPage from '@/pages/vault/VaultPage'
 import { AtendimentoPage } from '@/pages/atendimento/AtendimentoPage'
 import OperatorChatPage from '@/pages/chat/OperatorChatPage'
 import ChatHistoryPage from '@/pages/chat/ChatHistoryPage'
+import ChatCentralPage from '@/pages/chat/ChatCentralPage'
 import ProblemInvestigation from '@/pages/problems/ProblemInvestigation'
 import ProblemEffectivenessAnalysis from '@/pages/problems/ProblemEffectivenessAnalysis'
 import ProblemPending from '@/pages/problems/ProblemPending'
@@ -278,6 +279,17 @@ const App = () => (
                   element={
                     <ProtectedRoute requiredModule="chat" requiredItem="chat_historico">
                       <ChatHistoryPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/chat-central"
+                  element={
+                    <ProtectedRoute
+                      requiredModule="atendimento"
+                      requiredItem="chat_attendance_view"
+                    >
+                      <ChatCentralPage />
                     </ProtectedRoute>
                   }
                 />

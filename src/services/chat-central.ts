@@ -1,6 +1,9 @@
 import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/hooks/use-auth'
 
+/** Base do backend (VITE_POCKETBASE_URL) — o frontend nunca hospeda /backend. */
+const API_BASE = (import.meta.env.VITE_POCKETBASE_URL || window.location.origin).replace(/\/$/, '')
+
 export type ChatSender = 'visitor' | 'ai' | 'operator'
 
 export interface ChatMessageRecord {
@@ -57,7 +60,7 @@ export async function sendChatMessage(
   message: string,
 ): Promise<ChatSessionResponse> {
   const token = pb.authStore.token
-  const res = await fetch('/backend/v1/chat/session', {
+  const res = await fetch(`${API_BASE}/backend/v1/chat/session`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -75,7 +78,7 @@ export async function sendChatMessage(
 /** Solicita transferência para operador humano (a IA avisa na conversa). */
 export async function requestChatHandoff(conversationId: string, reason: string): Promise<void> {
   const token = pb.authStore.token
-  await fetch('/backend/v1/chat/handoff', {
+  await fetch(`${API_BASE}/backend/v1/chat/handoff`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

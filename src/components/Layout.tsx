@@ -72,6 +72,7 @@ import {
   Scale,
   CalendarCheck2,
   Radar,
+  Headset,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/use-auth'
 import { getUserAvatarUrl } from '@/lib/avatar'
@@ -268,6 +269,12 @@ export default function Layout() {
       path: '/atendimento',
       icon: Sparkles,
       show: permissions.canAccessItem('atendimento', 'atendimento_omnichannel'),
+    },
+    {
+      label: 'Central de Atendimento via Chat',
+      path: '/chat-central',
+      icon: Headset,
+      show: permissions.canAccessItem('atendimento', 'chat_attendance_view'),
     },
     {
       label: 'Chat de Operadores',

@@ -33,7 +33,7 @@ function safeContent(text) {
 
 function chatSession(c) {
   // Autenticação por token do portal (cliente/ponto focal) ou operador logado.
-  const token = String(c.request.header('Authorization') || '')
+  const token = String(c.request.header.get('Authorization') || '')
   const bearer = token.startsWith('Bearer ') ? token.slice(7) : token
   if (!bearer) {
     return c.json(401, { error: 'Não autenticado.' })

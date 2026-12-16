@@ -48,6 +48,7 @@ import {
   type CollaboratorTicket,
 } from '@/services/collaborator-portal'
 import { clearImpersonation } from '@/services/collaborator-impersonation'
+import { ChatWidget } from '@/components/chat/ChatWidget'
 import type { EquipmentRecord } from '@/services/equipments'
 import CollaboratorPeriodReportTab from '@/components/portal/CollaboratorPeriodReportTab'
 import pb from '@/lib/pocketbase/client'
@@ -803,6 +804,9 @@ export default function CollaboratorDashboard() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Chat de primeiro atendimento (IA) — oculto na visualização em modo leitura */}
+      <ChatWidget supportMode={readOnly} />
     </div>
   )
 }

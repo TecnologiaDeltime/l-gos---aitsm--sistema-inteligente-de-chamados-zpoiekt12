@@ -292,6 +292,20 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         description: 'Atendimento simultâneo de conversas WhatsApp, Webchat e E-mail',
         path: '/atendimento',
       },
+      {
+        key: 'chat_attendance_view',
+        label: 'Central de Atendimento via Chat',
+        description:
+          'Acessar a central de conversas de chat dos portais (visualizar conversas, chamados vinculados e status)',
+        path: '/chat-central',
+      },
+      {
+        key: 'chat_attendance_operate',
+        label: 'Operar Chat da Central de Atendimento',
+        description:
+          'Assumir conversas transferidas pela IA, responder como operador e encerrar atendimentos',
+        path: '/chat-central',
+      },
     ],
   },
   {

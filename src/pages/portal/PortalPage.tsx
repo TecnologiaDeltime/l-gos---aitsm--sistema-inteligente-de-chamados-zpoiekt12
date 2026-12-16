@@ -62,6 +62,7 @@ import PortalAssetsTab from '@/components/portal/PortalAssetsTab'
 import PortalVisitsTab from '@/components/portal/PortalVisitsTab'
 import PortalHoursTab from '@/components/portal/PortalHoursTab'
 import PendingReportEvaluationNotification from '@/components/portal/PendingReportEvaluationNotification'
+import { ChatWidget } from '@/components/chat/ChatWidget'
 import { LogosMonogram } from '@/components/brand/LogosLogo'
 import {
   getClientPortalDashboardMetrics,
@@ -1102,6 +1103,9 @@ export default function PortalPage() {
         unreviewedReports={unreviewedReports}
         onOpenReportTab={() => setActiveTab('reports')}
       />
+
+      {/* Chat de primeiro atendimento (IA) — oculto no modo suporte do admin */}
+      <ChatWidget supportMode={isAdmin} />
 
       {/* Modal de Novo Chamado Amarrado à Empresa */}
       <PortalNewTicketDialog
