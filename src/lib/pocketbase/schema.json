@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T04:40:22.220Z",
+  "generatedAt": "2026-12-16T04:57:01.558Z",
   "collections": [
     {
       "name": "users",
@@ -15833,6 +15833,18 @@
         },
         {
           "name": "typing_at",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "read_operator_at",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "read_visitor_at",
           "type": "date",
           "required": false,
           "system": false

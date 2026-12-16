@@ -10,9 +10,12 @@ import {
   requestChatHandoff,
   getChatVisitorContext,
   createTypingSignal,
+  chatMyMessageIsRead,
   type ChatConversationTypingState,
 } from '@/services/chat-central'
 import { useChatTypingIndicator, typingLabel } from '@/hooks/use-chat-typing-indicator'
+import { useChatReadReceipts } from '@/hooks/use-chat-read-receipts'
+import { ChatReadTicks, chatReadTicksLabel } from '@/components/chat/ChatReadTicks'
 import type { ChatMessageRecord, ChatSessionResponse } from '@/services/chat-central'
 
 const GREETING =
@@ -164,6 +167,14 @@ export function ChatWidget({ supportMode = false }: ChatWidgetProps) {
   )
   const typingText = typing?.side === 'operator' ? typingLabel(typing) : ''
 
+  // Confirmação de leitura: com o chat aberto e o documento visível, marca como
+  // lida ao abrir, ao chegar mensagem nova e ao voltar para a aba. O servidor
+  // resolve o lado (visitante) pela sessão — nunca confia no body.
+  useChatReadReceipts(conversationId, !!conversationId && open, messages.length)
+
+  const myLastRead = (m: ChatMessageRecord) =>
+    m.sender === 'visitor' ? chatMyMessageIsRead(conversationMeta, 'visitor', m.created) : null
+
   if (!visitor || visitor.supportMode) return null
 
   return (
@@ -222,6 +233,18 @@ export function ChatWidget({ supportMode = false }: ChatWidgetProps) {
                     <p className="mb-0.5 text-[11px] font-semibold opacity-70">{m.author_name}</p>
                   )}
                   {m.content}
+                  {(() => {
+                    const read = myLastRead(m)
+                    return read === null ? null : (
+                      <span
+                        className="mt-1 flex items-center justify-end gap-1 text-[10px]"
+                        title={chatReadTicksLabel(read)}
+                      >
+                        <ChatReadTicks read={read} />
+                        <span className="sr-only">{chatReadTicksLabel(read)}</span>
+                      </span>
+                    )
+                  })()}
                 </div>
               </div>
             ))}
@@ -313,12 +336,14 @@ export function ChatWidget({ supportMode = false }: ChatWidgetProps) {
 /** Busca o estado de digitação (e status) da conversa para o widget. */
 async function getChatConversationMeta(id: string): Promise<ChatConversationTypingState | null> {
   const rec = await pb.collection('chat_conversations').getOne(id, {
-    fields: 'typing_side,typing_user_id,typing_name,typing_at',
+    fields: 'typing_side,typing_user_id,typing_name,typing_at,read_operator_at,read_visitor_at',
   })
   return {
     typing_side: rec?.typing_side,
     typing_user_id: rec?.typing_user_id,
     typing_name: rec?.typing_name,
     typing_at: rec?.typing_at,
+    read_operator_at: rec?.read_operator_at,
+    read_visitor_at: rec?.read_visitor_at,
   }
 }

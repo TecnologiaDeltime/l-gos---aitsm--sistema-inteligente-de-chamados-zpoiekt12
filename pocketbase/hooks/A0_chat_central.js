@@ -708,6 +708,8 @@ function chatOperatorMessage(c) {
     conversation.set('typing_name', '')
     conversation.set('typing_at', null)
   }
+  // Quem respondeu leu as mensagens até aqui (confirmação de leitura).
+  conversation.set('read_operator_at', nowIso())
   conversation.set('last_message_at', nowIso())
   $app.save(conversation)
 
@@ -842,6 +844,53 @@ function chatTyping(c) {
   return c.json(200, { ok: true, typing: true })
 }
 
+// POST /backend/v1/chat/read — confirmação de leitura das mensagens.
+// Body: { conversation_id, side }. side='visitor' marca read_visitor_at;
+// operador marca read_operator_at (o frontend sempre manda side correto, mas o
+// lado é recalculado no servidor a partir da sessão — nunca confia no body).
+// Quem pode marcar: operador com gate chat_attendance_operate OU o próprio
+// visitante dono da conversa (mesma sessão/empresa, como em /chat/typing).
+// Só atualiza quando o timestamp avança (idempotente) e grava via $app.save —
+// as coleções de chat têm createRule/updateRule null (nunca via navegador).
+function chatRead(c) {
+  const session = chatAuthSession(c)
+  if (!session) {
+    return c.json(401, { error: 'Não autenticado.' })
+  }
+  const bearer = String(c.request.header.get('Authorization') || '').replace(/^Bearer /, '')
+  const body = jparse(c.requestInfo().body, {})
+  const conversationId = String(body.conversation_id || '')
+  if (!conversationId) return c.json(400, { error: 'conversation_id é obrigatório.' })
+
+  let conversation
+  try {
+    conversation = $app.findRecordById(CONV_COLLECTION, conversationId)
+  } catch (_) {
+    return c.json(404, { error: 'Conversa não encontrada.' })
+  }
+
+  const isCollaborator = session.collection().name === 'portal_collaborators'
+  const isOperator = !isCollaborator && chatIsOperator(session) && chatUserCanOperateChat(session)
+  const isVisitorOwner = isCollaborator
+    ? session.getString('session_token') === conversation.getString('visitor_token')
+    : session.getString('company') === conversation.getString('company') &&
+      bearer === conversation.getString('visitor_token')
+  if (!isOperator && !isVisitorOwner) {
+    return c.json(403, { error: 'Você não participa desta conversa.' })
+  }
+
+  const field = isOperator ? 'read_operator_at' : 'read_visitor_at'
+  const current = conversation.getString(field)
+  const stamp = nowIso()
+  // Idempotente: só grava se a leitura avançou (evita save repetido a cada tick).
+  if (current && new Date(stamp) - new Date(current) < 5000) {
+    return c.json(200, { ok: true, read_at: current })
+  }
+  conversation.set(field, stamp)
+  $app.save(conversation)
+  return c.json(200, { ok: true, read_at: stamp })
+}
+
 // POST /backend/v1/chat/operator-close — encerra a conversa (escrita só pelo hook;
 // coleções de chat têm createRule/updateRule null).
 function chatOperatorClose(c) {
@@ -894,4 +943,5 @@ routerAdd('POST', '/backend/v1/chat/operator-message', chatOperatorMessage)
 routerAdd('POST', '/backend/v1/chat/operator-takeover', chatOperatorTakeover)
 routerAdd('POST', '/backend/v1/chat/operator-close', chatOperatorClose)
 routerAdd('POST', '/backend/v1/chat/typing', chatTyping)
+routerAdd('POST', '/backend/v1/chat/read', chatRead)
 routerAdd('GET', '/backend/v1/chat/conversation-messages', chatOperatorMessagesGet)

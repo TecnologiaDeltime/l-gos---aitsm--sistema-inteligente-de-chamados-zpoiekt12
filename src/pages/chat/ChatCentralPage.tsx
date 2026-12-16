@@ -25,6 +25,9 @@ import {
   transferChatConversation,
 } from '@/services/chat-central'
 import { useChatTypingIndicator, typingLabel } from '@/hooks/use-chat-typing-indicator'
+import { useChatReadReceipts } from '@/hooks/use-chat-read-receipts'
+import { chatMyMessageIsRead } from '@/services/chat-central'
+import { ChatReadTicks, chatReadTicksLabel } from '@/components/chat/ChatReadTicks'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -43,6 +46,8 @@ export interface ChatConversationRecord {
   ticket: string
   handoff_reason: string
   last_message_at: string
+  read_operator_at?: string
+  read_visitor_at?: string
   typing_side?: string
   typing_user_id?: string
   typing_name?: string
@@ -218,6 +223,19 @@ export default function ChatCentralPage() {
 
   const typing = useChatTypingIndicator(selected, user?.id || '')
   const typingText = typingLabel(typing)
+
+  // Confirmação de leitura: com a conversa aberta (e o documento visível),
+  // marca como lida ao abrir, ao chegar mensagem nova e ao voltar para a aba.
+  useChatReadReceipts(selectedId, !!selectedId && selected?.status !== 'closed', messages.length)
+
+  const readTicksInfo = (m: ChatMessage) => {
+    if (!selected) return null
+    const isMine = m.sender === 'operator' && m.author_name === (user?.name || '')
+    if (!isMine) return null
+    // Só mensagens persistentes (com created) têm leitura resolvida.
+    const read = chatMyMessageIsRead(selected, 'operator', m.created)
+    return { read }
+  }
 
   // "Minhas": conversas sob responsabilidade do operador + fila (aguardando
   // operador, ainda sem responsável). "Todas": visão de supervisão.
@@ -480,6 +498,18 @@ export default function ChatCentralPage() {
                           {m.author_name || (m.sender === 'ai' ? 'Assistente Virtual' : '')}
                         </p>
                         {m.content}
+                        {(() => {
+                          const ticks = readTicksInfo(m)
+                          return ticks ? (
+                            <span
+                              className="mt-1 flex items-center justify-end gap-1 text-[10px]"
+                              title={chatReadTicksLabel(ticks.read)}
+                            >
+                              <ChatReadTicks read={ticks.read} />
+                              <span className="sr-only">{chatReadTicksLabel(ticks.read)}</span>
+                            </span>
+                          ) : null
+                        })()}
                       </div>
                     </div>
                   ))}

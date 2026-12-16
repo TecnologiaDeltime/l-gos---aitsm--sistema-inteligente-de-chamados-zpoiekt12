@@ -192,12 +192,14 @@ export async function closeChatConversation(conversationId: string): Promise<voi
   }
 }
 
-/** Estado de digitação persistido em chat_conversations (via hook). */
+/** Estado de digitação + confirmação de leitura persistidos em chat_conversations (via hook). */
 export interface ChatConversationTypingState {
   typing_side?: string
   typing_user_id?: string
   typing_name?: string
   typing_at?: string
+  read_operator_at?: string
+  read_visitor_at?: string
 }
 
 /** Quem está digitando (resolvido e ainda dentro da janela de expiração). */
@@ -260,6 +262,74 @@ export function createTypingSignal(conversationId: string) {
     } catch {
       /* indicador é efêmero: falha de rede não deve incomodar o usuário */
     }
+  }
+}
+
+// ---------- Confirmação de leitura (ticks) ----------
+
+/** Intervalo mínimo (ms) entre marcações de leitura (agrupamento no frontend). */
+export const CHAT_READ_SIGNAL_INTERVAL_MS = 2000
+
+/**
+ * As MINHAS mensagens (mySide) já foram lidas pelo outro lado?
+ * Lida quando a mensagem é anterior ou igual ao último read_*_at do destinatário.
+ * Mensagem local/otimista (created vazio) ainda não tem estado de leitura.
+ */
+export function chatMyMessageIsRead(
+  conversation: { read_operator_at?: string; read_visitor_at?: string } | null | undefined,
+  mySide: 'operator' | 'visitor',
+  messageCreated: string,
+): boolean {
+  if (!conversation || !messageCreated) return false
+  const raw = mySide === 'operator' ? conversation.read_visitor_at : conversation.read_operator_at
+  if (!raw) return false
+  const readAt = new Date(raw).getTime()
+  const msgAt = new Date(messageCreated).getTime()
+  if (!Number.isFinite(readAt) || !Number.isFinite(msgAt)) return false
+  return msgAt <= readAt
+}
+
+/**
+ * Marca a conversa como lida (POST /backend/v1/chat/read, via hook — as coleções
+ * de chat não aceitam escrita do navegador). Agrupa chamadas: envia na hora e
+ * deixa uma chamada final agendada dentro da janela, para a última marcação
+ * nunca se perder em rajada de mensagens. Falha de rede é silenciosa.
+ */
+export function createReadSignal(conversationId: string): () => Promise<void> {
+  const token = pb.authStore.token
+  let lastSent = 0
+  let trailing: ReturnType<typeof setTimeout> | null = null
+  const send = async (): Promise<void> => {
+    lastSent = Date.now()
+    try {
+      await fetch(`${API_BASE}/backend/v1/chat/read`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ conversation_id: conversationId }),
+      })
+    } catch {
+      /* leitura é sinal efêmero: falha de rede não deve incomodar o usuário */
+    }
+  }
+  return () => {
+    const wait = CHAT_READ_SIGNAL_INTERVAL_MS - (Date.now() - lastSent)
+    if (wait <= 0) {
+      if (trailing) {
+        clearTimeout(trailing)
+        trailing = null
+      }
+      return send()
+    }
+    if (!trailing) {
+      trailing = setTimeout(() => {
+        trailing = null
+        void send()
+      }, wait)
+    }
+    return Promise.resolve()
   }
 }
 
