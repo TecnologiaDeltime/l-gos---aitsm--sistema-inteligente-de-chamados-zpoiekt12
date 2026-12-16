@@ -17,7 +17,12 @@ import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/hooks/use-auth'
 import { usePermissions } from '@/hooks/use-permissions'
 import { ChatTransferDialog } from '@/components/chat/ChatTransferDialog'
-import { transferChatConversation } from '@/services/chat-central'
+import {
+  closeChatConversation,
+  sendOperatorChatMessage,
+  takeOverChatConversation,
+  transferChatConversation,
+} from '@/services/chat-central'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -145,52 +150,31 @@ export default function ChatCentralPage() {
     loadMessages(conv.id)
   }
 
+  // Escritas SEMPRE via hook (createRule/updateRule fechados nas coleções de chat):
+  // o PocketBase rejeitaria pb.collection().create/update direto do navegador.
   const handleTakeOver = async () => {
-    if (!selectedId || !user) return
+    if (!selectedId) return
     try {
-      await pb.collection('chat_conversations').update(selectedId, {
-        status: 'with_operator',
-        operator: user.id,
-        operator_name: user.name,
-      })
-      await pb.collection('chat_messages').create({
-        conversation: selectedId,
-        sender: 'operator',
-        author_name: user.name,
-        content: `Olá! Aqui é ${user.name}, do time de atendimento. Estou assumindo sua conversa — como posso ajudar? 🙂`,
-      })
+      await takeOverChatConversation(selectedId)
+      setToast('Você assumiu a conversa.')
       loadMessages(selectedId)
       loadConversations()
-    } catch {
-      setToast('Não foi possível assumir a conversa. Tente novamente.')
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : 'Não foi possível assumir a conversa.')
     }
   }
 
   const handleSendOperatorMessage = async () => {
     const text = draft.trim()
-    if (!text || !selectedId || !user) return
+    if (!text || !selectedId) return
     setSending(true)
     setDraft('')
     try {
-      await pb.collection('chat_messages').create({
-        conversation: selectedId,
-        sender: 'operator',
-        author_name: user.name,
-        content: text,
-      })
-      // Responder assume a conversa se ela ainda estiver com a IA / na fila.
-      const conv = conversations.find((c) => c.id === selectedId)
-      if (conv && conv.status !== 'with_operator' && conv.status !== 'closed') {
-        await pb.collection('chat_conversations').update(selectedId, {
-          status: 'with_operator',
-          operator: user.id,
-          operator_name: user.name,
-        })
-      }
+      await sendOperatorChatMessage(selectedId, text)
       loadMessages(selectedId)
       loadConversations()
-    } catch {
-      setToast('Não foi possível enviar sua resposta. Tente novamente.')
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : 'Não foi possível enviar sua resposta.')
     } finally {
       setSending(false)
     }
@@ -199,10 +183,12 @@ export default function ChatCentralPage() {
   const handleCloseConversation = async () => {
     if (!selectedId) return
     try {
-      await pb.collection('chat_conversations').update(selectedId, { status: 'closed' })
+      await closeChatConversation(selectedId)
+      setToast('Conversa encerrada.')
       loadConversations()
-    } catch {
-      setToast('Não foi possível encerrar a conversa.')
+      loadMessages(selectedId)
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : 'Não foi possível encerrar a conversa.')
     }
   }
 

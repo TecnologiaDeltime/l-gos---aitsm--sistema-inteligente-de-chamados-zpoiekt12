@@ -596,7 +596,218 @@ function chatTransfer(c) {
   })
 }
 
+// ---------- Rotas de escrita do OPERADOR (Central de Atendimento) ----------
+// As coleções chat_conversations/chat_messages têm createRule/updateRule = null
+// (escrita só por hook). O frontend NÃO consegue gravar direto no PocketBase —
+// todo envio/assunção/encerramento do operador passa por aqui, com o Bearer
+// token do operador e o gate chat_attendance_operate.
+
+function chatRequireOperator(c) {
+  const session = chatAuthSession(c)
+  if (!session) {
+    c.json(401, { error: 'Não autenticado.' })
+    return null
+  }
+  if (!chatIsOperator(session)) {
+    c.json(403, { error: 'Apenas operadores internos podem operar o atendimento.' })
+    return null
+  }
+  if (!chatUserCanOperateChat(session)) {
+    c.json(403, { error: 'Você não tem permissão para operar o atendimento via chat.' })
+    return null
+  }
+  return session
+}
+
+function chatLoadConversationForOperator(c, session) {
+  const body = jparse(c.requestInfo().body, {})
+  const conversationId = String(body.conversation_id || '')
+  if (!conversationId) {
+    c.json(400, { error: 'conversation_id é obrigatório.' })
+    return null
+  }
+  let conversation
+  try {
+    conversation = $app.findRecordById(CONV_COLLECTION, conversationId)
+  } catch (_) {
+    c.json(404, { error: 'Conversa não encontrada.' })
+    return null
+  }
+  return { conversation, body }
+}
+
+function chatLastMessages(conversationId) {
+  const msgs = $app.findRecordsByFilter(MSG_COLLECTION, 'conversation={:c}', 'created', 200, 0, {
+    c: conversationId,
+  })
+  const out = []
+  for (const m of msgs) {
+    out.push({
+      id: m.id,
+      sender: m.getString('sender'),
+      author_name: m.getString('author_name'),
+      content: m.getString('content'),
+      created: m.getString('created'),
+    })
+  }
+  return out
+}
+
+// POST /backend/v1/chat/operator-message — mensagem do operador na conversa.
+// Assumir a conversa automaticamente quando ela ainda está com a IA ou na fila.
+function chatOperatorMessage(c) {
+  const session = chatRequireOperator(c)
+  if (!session) return
+  const loaded = chatLoadConversationForOperator(c, session)
+  if (!loaded) return
+  const conversation = loaded.conversation
+
+  const message = safeContent(loaded.body.message || '')
+  if (!message) {
+    return c.json(400, { error: 'A mensagem não pode ficar vazia.' })
+  }
+  if (conversation.getString('status') === 'closed') {
+    return c.json(400, { error: 'Esta conversa já foi encerrada.' })
+  }
+
+  const operatorName = session.getString('name') || session.getString('email')
+  const took = conversation.getString('status') !== 'with_operator'
+
+  const msgColl = $app.findCollectionByNameOrId(MSG_COLLECTION)
+  const msg = new Record(msgColl)
+  msg.set('conversation', conversation.id)
+  msg.set('sender', 'operator')
+  msg.set('author_name', operatorName)
+  msg.set('content', message)
+  $app.save(msg)
+
+  if (took) {
+    conversation.set('status', 'with_operator')
+    conversation.set('operator', session.id)
+    conversation.set('operator_name', operatorName)
+    $app.save(conversation)
+  } else if (conversation.getString('operator') === session.id) {
+    // mantém operator_name coerente com o nome atual do usuário
+    if (conversation.getString('operator_name') !== operatorName) {
+      conversation.set('operator_name', operatorName)
+      $app.save(conversation)
+    }
+  }
+  conversation.set('last_message_at', nowIso())
+  $app.save(conversation)
+
+  return c.json(200, {
+    ok: true,
+    status: conversation.getString('status'),
+    operator: { id: session.id, name: operatorName },
+    messages: chatLastMessages(conversation.id),
+  })
+}
+
+// POST /backend/v1/chat/operator-takeover — assume a conversa da fila/IA.
+function chatOperatorTakeover(c) {
+  const session = chatRequireOperator(c)
+  if (!session) return
+  const loaded = chatLoadConversationForOperator(c, session)
+  if (!loaded) return
+  const conversation = loaded.conversation
+
+  const status = conversation.getString('status')
+  if (status === 'closed') {
+    return c.json(400, { error: 'Esta conversa já foi encerrada.' })
+  }
+  const operatorName = session.getString('name') || session.getString('email')
+  if (status === 'with_operator' && conversation.getString('operator') === session.id) {
+    // já é dele — só devolve o estado (idempotente)
+    return c.json(200, {
+      ok: true,
+      status: status,
+      operator: { id: session.id, name: operatorName },
+      messages: chatLastMessages(conversation.id),
+    })
+  }
+  if (status === 'with_operator' && conversation.getString('operator')) {
+    return c.json(409, {
+      error:
+        'Esta conversa já está em atendimento por ' +
+        (conversation.getString('operator_name') || 'outro operador') +
+        '. Use a transferência se precisar mudar o responsável.',
+    })
+  }
+
+  conversation.set('status', 'with_operator')
+  conversation.set('operator', session.id)
+  conversation.set('operator_name', operatorName)
+  conversation.set('handoff_at', nowIso())
+  $app.save(conversation)
+
+  const msgColl = $app.findCollectionByNameOrId(MSG_COLLECTION)
+  const intro = new Record(msgColl)
+  intro.set('conversation', conversation.id)
+  intro.set('sender', 'operator')
+  intro.set('author_name', operatorName)
+  intro.set(
+    'content',
+    'Olá! Aqui é ' +
+      operatorName +
+      ', do time de atendimento. Estou assumindo sua conversa — como posso ajudar? 🙂',
+  )
+  $app.save(intro)
+  conversation.set('last_message_at', nowIso())
+  $app.save(conversation)
+
+  return c.json(200, {
+    ok: true,
+    status: 'with_operator',
+    operator: { id: session.id, name: operatorName },
+    messages: chatLastMessages(conversation.id),
+  })
+}
+
+// POST /backend/v1/chat/operator-close — encerra a conversa.
+function chatOperatorClose(c) {
+  const session = chatRequireOperator(c)
+  if (!session) return
+  const loaded = chatLoadConversationForOperator(c, session)
+  if (!loaded) return
+  const conversation = loaded.conversation
+
+  if (conversation.getString('status') === 'closed') {
+    return c.json(200, { ok: true, status: 'closed' })
+  }
+  conversation.set('status', 'closed')
+  $app.save(conversation)
+  return c.json(200, { ok: true, status: 'closed' })
+}
+
+// GET /backend/v1/chat/conversation-messages?conversation_id=... — mensagens da
+// conversa para o operador (complemento do realtime; mesma autenticação).
+function chatOperatorMessagesGet(c) {
+  const session = chatAuthSession(c)
+  if (!session) return c.json(401, { error: 'Não autenticado.' })
+  if (!chatIsOperator(session)) return c.json(403, { error: 'Apenas operadores internos.' })
+  const q = c.requestInfo().query
+  const conversationId = String((q && q.get('conversation_id')) || '')
+  if (!conversationId) return c.json(400, { error: 'conversation_id é obrigatório.' })
+  let conversation
+  try {
+    conversation = $app.findRecordById(CONV_COLLECTION, conversationId)
+  } catch (_) {
+    return c.json(404, { error: 'Conversa não encontrada.' })
+  }
+  return c.json(200, {
+    conversation_id: conversation.id,
+    status: conversation.getString('status'),
+    operator: conversation.getString('operator'),
+    messages: chatLastMessages(conversation.id),
+  })
+}
+
 routerAdd('POST', '/backend/v1/chat/session', chatSession)
 routerAdd('POST', '/backend/v1/chat/handoff', chatHandoff)
 routerAdd('GET', '/backend/v1/chat/operators', chatOperatorsList)
 routerAdd('POST', '/backend/v1/chat/transfer', chatTransfer)
+routerAdd('POST', '/backend/v1/chat/operator-message', chatOperatorMessage)
+routerAdd('POST', '/backend/v1/chat/operator-takeover', chatOperatorTakeover)
+routerAdd('POST', '/backend/v1/chat/operator-close', chatOperatorClose)
+routerAdd('GET', '/backend/v1/chat/conversation-messages', chatOperatorMessagesGet)

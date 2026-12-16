@@ -119,6 +119,79 @@ export async function listChatTransferOperators(): Promise<ChatTransferOperator[
  * Transfere a conversa para outro operador: a propriedade muda para o destino
  * (que recebe notificação in-app) e o cliente vê a mensagem automática na conversa.
  */
+
+// ---------- Escrita do operador na Central (via hook, createRule fechada) ----------
+
+/** Resposta das rotas operator-message / operator-takeover. */
+export interface ChatOperatorWriteResponse {
+  ok: true
+  status: 'ai' | 'waiting_operator' | 'with_operator' | 'closed'
+  operator?: { id: string; name: string }
+  messages?: ChatMessageRecord[]
+}
+
+/**
+ * Envia uma mensagem do operador na conversa (POST /backend/v1/chat/operator-message).
+ * Assumir a conversa automaticamente quando ela ainda está com a IA ou na fila.
+ * As coleções de chat têm createRule = null: SEMPRE via hook, nunca pb.collection().
+ */
+export async function sendOperatorChatMessage(
+  conversationId: string,
+  message: string,
+): Promise<ChatOperatorWriteResponse> {
+  const token = pb.authStore.token
+  const res = await fetch(`${API_BASE}/backend/v1/chat/operator-message`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ conversation_id: conversationId, message }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || 'Falha ao enviar a mensagem.')
+  }
+  return res.json()
+}
+
+/** Assume a conversa da fila/IA (POST /backend/v1/chat/operator-takeover). */
+export async function takeOverChatConversation(
+  conversationId: string,
+): Promise<ChatOperatorWriteResponse> {
+  const token = pb.authStore.token
+  const res = await fetch(`${API_BASE}/backend/v1/chat/operator-takeover`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ conversation_id: conversationId }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || 'Falha ao assumir a conversa.')
+  }
+  return res.json()
+}
+
+/** Encerra a conversa (POST /backend/v1/chat/operator-close). */
+export async function closeChatConversation(conversationId: string): Promise<void> {
+  const token = pb.authStore.token
+  const res = await fetch(`${API_BASE}/backend/v1/chat/operator-close`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ conversation_id: conversationId }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || 'Falha ao encerrar a conversa.')
+  }
+}
+
 export async function transferChatConversation(
   conversationId: string,
   targetOperatorId: string,
