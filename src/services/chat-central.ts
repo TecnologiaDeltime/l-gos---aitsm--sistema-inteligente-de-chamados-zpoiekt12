@@ -26,6 +26,8 @@ export type ChatVisitorContext = {
   /** true quando o admin está visualizando o portal (modo suporte): o chat
    * conversa como visitante de TESTE na empresa visualizada. */
   supportMode: boolean
+  /** Empresa do cliente visualizada no modo suporte (nula fora dele). */
+  supportCompanyId?: string | null
 }
 
 /**
@@ -63,6 +65,7 @@ export function getChatVisitorContext(
     kind: 'client',
     label: opts.authUserName || 'Cliente',
     supportMode: !!opts.supportMode,
+    supportCompanyId: opts.supportCompanyId || null,
   }
 }
 

@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { MessageCircle, X, Send, Loader2, Eye, ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { getChatVisitorContext, sendChatMessage, requestChatHandoff, createTypingSignal, createReadSignal, type ChatMessageRecord, type ChatConversationTypingState } from '@/services/chat-central'
-import { useChatReadReceipts } from '@/hooks/use-chat-read-receipts'
+import pb from '@/lib/pocketbase/client'
+import {
+  getChatVisitorContext,
+  sendChatMessage,
+  requestChatHandoff,
+  createTypingSignal,
+  createReadSignal,
+  chatMyMessageIsRead,
+  type ChatMessageRecord,
+  type ChatConversationTypingState,
+} from '@/services/chat-central'
 import { useChatTypingIndicator, typingLabel } from '@/hooks/use-chat-typing-indicator'
-import { ChatMessageBubble } from '@/components/chat/ChatMessageBubble'
 import { useAuth } from '@/hooks/use-auth'
 import { Button } from '@/components/ui/button'
 
@@ -40,7 +48,7 @@ export function ChatWidget({
 
   // O chat de modo suporte só abre com empresa definida: sem ela o hook não
   // tem onde criar a conversa. Impersonação de colaborador esconde o balão.
-  const visible = !!visitor && !(visitor.supportMode && !visitor.supportCompanyId) && !hidden
+  const visible = !!visitor && !(visitor.supportMode && !supportCompanyId) && !hidden
 
   const [open, setOpen] = useState(false)
   const [messages, setMessages] = useState<ChatMessageRecord[]>([])
@@ -50,7 +58,9 @@ export function ChatWidget({
   const [sending, setSending] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [conversationState, setConversationState] = useState<ChatConversationTypingState | null>(null)
+  const [conversationState, setConversationState] = useState<ChatConversationTypingState | null>(
+    null,
+  )
   const [hasRecoverable, setHasRecoverable] = useState(false)
   const bottomRef = useRef<HTMLDivElement>(null)
   const typingSignalRef = useRef<((typing: boolean) => Promise<void>) | null>(null)
@@ -142,8 +152,8 @@ export function ChatWidget({
       setMessages([])
       setStatus('ai')
       setHasRecoverable(false)
-      setUnreadState(0)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, visitor?.kind, visitor?.supportMode, loadStored, refreshConversation])
 
   // ---------- Envio de mensagem ----------
@@ -194,9 +204,7 @@ export function ChatWidget({
   // ---------- Digitação ----------
 
   useEffect(() => {
-    typingSignalRef.current = conversationId
-      ? createTypingSignal(conversationId, token)
-      : null
+    typingSignalRef.current = conversationId ? createTypingSignal(conversationId, token) : null
     return () => {
       typingSignalRef.current = null
     }
@@ -221,17 +229,32 @@ export function ChatWidget({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, conversationId, readCount])
 
-  // ---------- Realtime: digitação + status + novas mensagens do operador ----------
+  // ---------- Realtime: digitação + leitura (updates em chat_conversations) ----------
 
   useEffect(() => {
     if (!conversationId || !visible) return
-    const pbAny = (window as unknown as { __logos_pb?: never }).__logos_pb
-    void pbAny // evita import circular: realtime via subscribe importado abaixo
+    let cancelled = false
+    const sub = pb
+      .collection('chat_conversations')
+      .subscribe(conversationId, (e: any) => {
+        if (e?.record && !cancelled) {
+          setConversationState(e.record as ChatConversationTypingState)
+        }
+      })
+      .catch(() => {
+        /* realtime é best-effort: sem ele, chat segue funcional */
+      })
+    return () => {
+      cancelled = true
+      void sub
+        .then(() => pb.collection('chat_conversations').unsubscribe(conversationId))
+        .catch(() => {})
+    }
   }, [conversationId, visible])
 
   // ---------- Indicador de digitação ----------
 
-  const typing = useChatTypingIndicator(conversationState, 'operator-session-id')
+  const typing = useChatTypingIndicator(conversationState, user?.id || '')
 
   // ---------- Auto-scroll ----------
 
@@ -250,9 +273,7 @@ export function ChatWidget({
           {visitor.supportMode && (
             <div className="flex items-center gap-2 bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200 px-3 py-2 text-xs font-medium border-b">
               <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>
-                Modo suporte — testando como visitante da empresa visualizada
-              </span>
+              <span>Modo suporte — testando como visitante da empresa visualizada</span>
             </div>
           )}
           <div className="flex items-center justify-between px-4 py-3 border-b">
@@ -287,21 +308,44 @@ export function ChatWidget({
               </div>
             ) : (
               <>
-                {messages.map((m) => (
-                  <ChatMessageBubble
-                    key={m.id}
-                    message={m}
-                    mySide={mySide}
-                    conversation={conversationState}
-                    isRead={chatMyMessageIsReadSafe(conversationState, mySide, m)}
-                  />
-                ))}
+                {messages.map((m) => {
+                  const mine = m.sender === mySide
+                  const isRead = mine && chatMyMessageIsRead(conversationState, mySide, m.created)
+                  return (
+                    <div key={m.id} className={cn('flex', mine ? 'justify-end' : 'justify-start')}>
+                      <div
+                        className={cn(
+                          'max-w-[85%] rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap break-words',
+                          mine
+                            ? 'bg-primary text-primary-foreground rounded-br-sm'
+                            : 'bg-muted text-foreground rounded-bl-sm',
+                        )}
+                      >
+                        {m.content}
+                        <div
+                          className={cn(
+                            'mt-0.5 flex items-center justify-end gap-1 text-[10px]',
+                            mine ? 'text-primary-foreground/70' : 'text-muted-foreground',
+                          )}
+                        >
+                          {mine && (
+                            <span aria-label={isRead ? 'Lida' : 'Enviada'}>
+                              {isRead ? '✓✓' : '✓'}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })}
                 <div ref={bottomRef} />
               </>
             )}
           </div>
           {typing && (
-            <div className="px-4 pb-1 text-xs italic text-muted-foreground">{typingLabel(typing)}</div>
+            <div className="px-4 pb-1 text-xs italic text-muted-foreground">
+              {typingLabel(typing)}
+            </div>
           )}
           {error && (
             <div className="px-4 pb-2 text-xs text-rose-600 dark:text-rose-400" role="alert">
@@ -330,38 +374,44 @@ export function ChatWidget({
               onClick={() => void handleSend()}
               disabled={sending || !input.trim() || status === 'closed'}
             >
-              {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              {sending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
             </Button>
           </div>
           {status === 'ai' && conversationId && (
-            <div className="border-t p-2">
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-full"
-                onClick={() => void handleHandoff()}
-                disabled={sending}
-              >
-                Falar com um atendente
-              </Button>
-            </div>
-            <div className="border-t p-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="w-full text-muted-foreground"
-                onClick={() => {
-                  storeConversation(null, null)
-                  setConversationId(null)
-                  setMessages([])
-                  setStatus('ai')
-                  setHasRecoverable(false)
-                  setOpen(false)
-                }}
-              >
-                Encerrar e começar nova conversa
-              </Button>
-            </div>
+            <>
+              <div className="border-t p-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full"
+                  onClick={() => void handleHandoff()}
+                  disabled={sending}
+                >
+                  Falar com um atendente
+                </Button>
+              </div>
+              <div className="border-t p-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="w-full text-muted-foreground"
+                  onClick={() => {
+                    storeConversation(null, null)
+                    setConversationId(null)
+                    setMessages([])
+                    setStatus('ai')
+                    setHasRecoverable(false)
+                    setOpen(false)
+                  }}
+                >
+                  Encerrar e começar nova conversa
+                </Button>
+              </div>
+            </>
           )}
         </div>
       )}
@@ -379,7 +429,11 @@ export function ChatWidget({
           'motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-50',
         )}
       >
-        {open ? <ChevronDown className="h-6 w-6" aria-hidden="true" /> : <MessageCircle className="h-6 w-6" aria-hidden="true" />}
+        {open ? (
+          <ChevronDown className="h-6 w-6" aria-hidden="true" />
+        ) : (
+          <MessageCircle className="h-6 w-6" aria-hidden="true" />
+        )}
         {visitor.supportMode && (
           <span
             className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-amber-500 text-amber-950"
@@ -391,13 +445,4 @@ export function ChatWidget({
       </button>
     </>
   )
-}
-
-function chatMyMessageIsReadSafe(
-  conversation: ChatConversationTypingState | null,
-  mySide: 'visitor',
-  message: ChatMessageRecord,
-): boolean {
-  // wrapper local para manter a importação enxuta — ver chat-central.ts
-  return chatMyMessageIsRead(conversation, mySide, message.created)
 }

@@ -805,8 +805,9 @@ export default function CollaboratorDashboard() {
         </DialogContent>
       </Dialog>
 
-      {/* Chat de primeiro atendimento (IA) — oculto na visualização em modo leitura */}
-      <ChatWidget supportMode={readOnly} />
+      {/* Chat de primeiro atendimento (IA) — oculto por completo na
+          impersonação/visualização em modo leitura do colaborador. */}
+      <ChatWidget hidden={readOnly} />
     </div>
   )
 }

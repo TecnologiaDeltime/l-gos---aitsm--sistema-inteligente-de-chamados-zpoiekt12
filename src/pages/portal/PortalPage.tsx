@@ -1104,8 +1104,9 @@ export default function PortalPage() {
         onOpenReportTab={() => setActiveTab('reports')}
       />
 
-      {/* Chat de primeiro atendimento (IA) — oculto no modo suporte do admin */}
-      <ChatWidget supportMode={isAdmin} />
+      {/* Chat de primeiro atendimento (IA) — no modo suporte do admin aparece
+          como visitante de TESTE na empresa visualizada (conversa separada). */}
+      <ChatWidget supportMode={isAdmin} supportCompanyId={effectiveCompanyId} />
 
       {/* Modal de Novo Chamado Amarrado à Empresa */}
       <PortalNewTicketDialog

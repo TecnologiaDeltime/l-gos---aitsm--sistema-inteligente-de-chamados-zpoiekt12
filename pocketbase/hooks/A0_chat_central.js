@@ -78,16 +78,35 @@ function chatSession(c) {
   const bearer = String(c.request.header.get('Authorization') || '').replace(/^Bearer /, '')
 
   const isCollaborator = session.collection().name === 'portal_collaborators'
+  const isUser = !isCollaborator
   const body = jparse(c.requestInfo().body, {})
   const message = safeContent(body.message)
   const conversationId = String(body.conversation_id || '')
-  const userKind = isCollaborator ? 'collaborator' : 'contact'
-  const userLabel = safeContent(
-    isCollaborator ? session.getString('name') : session.getString('name'),
-  )
+  const userKind = isCollaborator ? 'collaborator' : 'client'
+  const userLabel = safeContent(session.getString('name') || 'Cliente')
 
   // ---------- contexto do visitante ----------
-  const companyId = session.getString('company') || ''
+  // MODO SUPORTE: operador interno (sem empresa própria) visualizando o portal
+  // de um cliente. A empresa vem do body.company_id e é VALIDADA: precisa existir.
+  // O ponto focal tem empresa própria e ignora o campo. O visitante é de TESTE:
+  // grava visitor_kind='client' e o nome do admin como rótulo.
+  let companyId = session.getString('company') || ''
+  let supportMode = false
+  if (isUser && !companyId) {
+    const requested = String(body.company_id || '')
+    if (!requested) {
+      return c.json(403, {
+        error: 'Não foi possível identificar a empresa do visitante (company_id ausente).',
+      })
+    }
+    try {
+      const comp = $app.findRecordById('companies', requested)
+      companyId = comp.id
+      supportMode = true
+    } catch (_) {
+      return c.json(403, { error: 'Empresa informada no modo suporte não existe.' })
+    }
+  }
   if (!companyId) {
     return c.json(403, { error: 'Não foi possível identificar a empresa do visitante.' })
   }
@@ -807,15 +826,19 @@ function chatTyping(c) {
 
   const isCollaborator = session.collection().name === 'portal_collaborators'
   const isOperator = !isCollaborator && chatIsOperator(session) && chatUserCanOperateChat(session)
+  // Dono visitante: mesma sessão que abriu a conversa (token), inclusive no
+  // modo suporte — o admin tem company vazio, mas abriu a conversa com o token
+  // dele (visitor_token é o Bearer da sessão, não um campo de empresa).
   const isVisitorOwner = isCollaborator
     ? session.getString('session_token') === conversation.getString('visitor_token')
-    : session.getString('company') === conversation.getString('company') &&
-      bearer === conversation.getString('visitor_token')
+    : bearer === conversation.getString('visitor_token')
   if (!isOperator && !isVisitorOwner) {
     return c.json(403, { error: 'Você não participa desta conversa.' })
   }
 
-  const side = isOperator ? 'operator' : 'visitor'
+  // Modo suporte: o admin tem gate de operador, mas NA CONVERSA dele é o
+  // visitante (o token dele é o visitor_token) — quem é dono vence.
+  const side = isVisitorOwner ? 'visitor' : 'operator'
   if (conversation.getString('status') === 'closed') {
     return c.json(200, { ok: true, typing: false })
   }
@@ -873,13 +896,14 @@ function chatRead(c) {
   const isOperator = !isCollaborator && chatIsOperator(session) && chatUserCanOperateChat(session)
   const isVisitorOwner = isCollaborator
     ? session.getString('session_token') === conversation.getString('visitor_token')
-    : session.getString('company') === conversation.getString('company') &&
-      bearer === conversation.getString('visitor_token')
+    : bearer === conversation.getString('visitor_token')
   if (!isOperator && !isVisitorOwner) {
     return c.json(403, { error: 'Você não participa desta conversa.' })
   }
 
-  const field = isOperator ? 'read_operator_at' : 'read_visitor_at'
+  // Modo suporte: o dono da conversa (visitor_token = token do admin) marca
+  // leitura do lado VISITANTE, mesmo tendo gate de operador.
+  const field = isVisitorOwner ? 'read_visitor_at' : 'read_operator_at'
   const current = conversation.getString(field)
   const stamp = nowIso()
   // Idempotente: só grava se a leitura avançou (evita save repetido a cada tick).
