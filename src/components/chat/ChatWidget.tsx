@@ -37,9 +37,18 @@ export function ChatWidget({ supportMode = false }: ChatWidgetProps) {
   const [conversationMeta, setConversationMeta] = useState<ChatConversationTypingState | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const typingSignalRef = useRef<((typing: boolean) => Promise<void>) | null>(null)
-  const { user } = useAuth()
+  const { user, token } = useAuth()
 
-  const visitor = getChatVisitorContext({ supportMode, authUserName: user?.name })
+  // A sessão do portal vive no contexto React (useAuth) — o authStore do
+  // PocketBase pode ser limpo por rotinas de segurança sem que a sessão acabe.
+  // Sem o token do contexto, o balão some silenciosamente e os envios dariam 401.
+  const sessionToken = token ?? undefined
+
+  const visitor = getChatVisitorContext({
+    supportMode,
+    authUserName: user?.name,
+    token,
+  })
 
   const refreshTyping = useCallback(async (id: string) => {
     try {
@@ -66,7 +75,7 @@ export function ChatWidget({ supportMode = false }: ChatWidgetProps) {
     if (!open || greeted) return
     setGreeted(true)
     if (!conversationId) return
-    sendChatMessage(conversationId, '')
+    sendChatMessage(conversationId, '', sessionToken)
       .then((res) => {
         setStatus(res.status)
         setMessages(res.messages)
@@ -118,7 +127,7 @@ export function ChatWidget({ supportMode = false }: ChatWidgetProps) {
       },
     ])
     try {
-      const res = await sendChatMessage(conversationId, text)
+      const res = await sendChatMessage(conversationId, text, sessionToken)
       setConversationId(res.conversation_id)
       sessionStorage.setItem('chat_conversation_id', res.conversation_id)
       setStatus(res.status)
@@ -143,8 +152,8 @@ export function ChatWidget({ supportMode = false }: ChatWidgetProps) {
     if (!conversationId || sending) return
     setSending(true)
     try {
-      await requestChatHandoff(conversationId, 'Solicitado pelo visitante no chat.')
-      const res = await sendChatMessage(conversationId, '')
+      await requestChatHandoff(conversationId, 'Solicitado pelo visitante no chat.', sessionToken)
+      const res = await sendChatMessage(conversationId, '', sessionToken)
       setStatus(res.status)
       setMessages(res.messages)
     } catch {
@@ -157,7 +166,8 @@ export function ChatWidget({ supportMode = false }: ChatWidgetProps) {
   const handleDraftChange = (value: string) => {
     setDraft(value)
     if (!conversationId) return
-    if (!typingSignalRef.current) typingSignalRef.current = createTypingSignal(conversationId)
+    if (!typingSignalRef.current)
+      typingSignalRef.current = createTypingSignal(conversationId, sessionToken)
     if (value.trim()) typingSignalRef.current(true)
   }
 
@@ -170,7 +180,7 @@ export function ChatWidget({ supportMode = false }: ChatWidgetProps) {
   // Confirmação de leitura: com o chat aberto e o documento visível, marca como
   // lida ao abrir, ao chegar mensagem nova e ao voltar para a aba. O servidor
   // resolve o lado (visitante) pela sessão — nunca confia no body.
-  useChatReadReceipts(conversationId, !!conversationId && open, messages.length)
+  useChatReadReceipts(conversationId, !!conversationId && open, messages.length, sessionToken)
 
   const myLastRead = (m: ChatMessageRecord) =>
     m.sender === 'visitor' ? chatMyMessageIsRead(conversationMeta, 'visitor', m.created) : null

@@ -14,17 +14,20 @@ export function useChatReadReceipts(
   conversationId: string,
   enabled: boolean,
   lastMessageCount: number,
+  sessionToken?: string | null,
 ): void {
   const signalRef = useRef<(() => Promise<void>) | null>(null)
   const markRef = useRef<() => void>(() => {})
 
-  // Um signal por conversa (closure segura no id).
+  // Um signal por conversa (closure segura no id). O token da sessão React é
+  // repassado — o authStore pode estar limpo (rotinas de segurança do portal).
   useEffect(() => {
-    signalRef.current = conversationId && enabled ? createReadSignal(conversationId) : null
+    signalRef.current =
+      conversationId && enabled ? createReadSignal(conversationId, sessionToken) : null
     return () => {
       signalRef.current = null
     }
-  }, [conversationId, enabled])
+  }, [conversationId, enabled, sessionToken])
 
   markRef.current = () => {
     if (document.visibilityState === 'hidden') return
