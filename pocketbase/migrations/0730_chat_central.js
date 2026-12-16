@@ -1,18 +1,18 @@
 // 0730_chat_central.js — Central de Atendimento via Chat (LÓGOS AITSM)
 // Coleções chat_conversations + chat_messages, permissões e agente nativo.
+// Padrão JSVM: parâmetro `app` (NÃO usar $app aqui).
 
 migrate(
   (app) => {
     // ---------- chat_conversations ----------
     let conv
     try {
-      conv = $app.findCollectionByNameOrId('chat_conversations')
+      conv = app.findCollectionByNameOrId('chat_conversations')
     } catch (_) {
       conv = new Collection({
         name: 'chat_conversations',
         type: 'base',
-        // Escrita só pelo hook A0_chat_central e pelo agente nativo; leitura
-        // pelo operador autenticado.
+        // Escrita só pelo hook A0_chat_central; leitura pelo operador autenticado.
         listRule: '@request.auth.id != ""',
         viewRule: '@request.auth.id != ""',
         createRule: null,
@@ -23,9 +23,8 @@ migrate(
             name: 'company',
             type: 'relation',
             required: true,
-            collectionId: $app.findCollectionByNameOrId('companies').id,
+            collectionId: app.findCollectionByNameOrId('companies').id,
             maxSelect: 1,
-            cascadeDelete: false,
           },
           {
             name: 'visitor_kind',
@@ -47,17 +46,16 @@ migrate(
             type: 'relation',
             collectionId: '_pb_users_auth_',
             maxSelect: 1,
-            cascadeDelete: false,
           },
           { name: 'operator_name', type: 'text', max: 200 },
           {
             name: 'ticket',
             type: 'relation',
-            collectionId: $app.findCollectionByNameOrId('tickets').id,
+            collectionId: app.findCollectionByNameOrId('tickets').id,
             maxSelect: 1,
-            cascadeDelete: false,
           },
           { name: 'handoff_reason', type: 'text', max: 500 },
+          { name: 'handoff_at', type: 'date' },
           { name: 'last_message_at', type: 'date' },
         ],
         indexes: [
@@ -66,13 +64,13 @@ migrate(
           'CREATE INDEX idx_chatconv_token ON chat_conversations (visitor_token)',
         ],
       })
-      $app.save(conv)
+      app.save(conv)
     }
 
     // ---------- chat_messages ----------
     let msgs
     try {
-      msgs = $app.findCollectionByNameOrId('chat_messages')
+      msgs = app.findCollectionByNameOrId('chat_messages')
     } catch (_) {
       msgs = new Collection({
         name: 'chat_messages',
@@ -103,25 +101,25 @@ migrate(
         ],
         indexes: ['CREATE INDEX idx_chatmsg_conv ON chat_messages (conversation)'],
       })
-      $app.save(msgs)
+      app.save(msgs)
     }
 
     // ---------- Permissões (regra permanente: todo recurso novo tem item no catálogo) ----------
     // Catálogo em permissions-registry.ts; concessão em profile_permissions.
-    const profilePerms = $app.findCollectionByNameOrId('profile_permissions')
+    const profilePerms = app.findCollectionByNameOrId('profile_permissions')
     const modules = [
       { key: 'chat_attendance_view', moduleKey: 'atendimento' },
       { key: 'chat_attendance_operate', moduleKey: 'atendimento' },
     ]
     try {
-      const profiles = $app.findRecordsByFilter('profiles', '', '', 500, 0)
+      const profiles = app.findRecordsByFilter('profiles', '', '', 500, 0)
       for (const prof of profiles) {
         const isAdminProfile = /admin/i.test(prof.getString('name'))
         for (const m of modules) {
           const wantGrant = isAdminProfile || m.key === 'chat_attendance_view'
           let already = null
           try {
-            already = $app.findFirstRecordByFilter(
+            already = app.findFirstRecordByFilter(
               profilePerms,
               "profile='" + prof.id + "' && item_key='" + m.key + "'",
             )
@@ -129,7 +127,7 @@ migrate(
           if (already) {
             if (wantGrant && !already.getBool('granted')) {
               already.set('granted', true)
-              $app.save(already)
+              app.save(already)
             }
             continue
           }
@@ -138,14 +136,14 @@ migrate(
           rec.set('module_key', m.moduleKey)
           rec.set('item_key', m.key)
           rec.set('granted', wantGrant)
-          $app.save(rec)
+          app.save(rec)
         }
       }
     } catch (err) {
       console.log('0730 seed profile_permissions: ' + err)
     }
 
-    // ---------- Agente nativo de primeiro atendimento ----------
+    // ---------- Agente nativo de primeiro atendimento (Skip Cloud $ai.agents) ----------
     try {
       $ai.agents.delete(app, 'primeiro-atendimento')
     } catch (_) {}

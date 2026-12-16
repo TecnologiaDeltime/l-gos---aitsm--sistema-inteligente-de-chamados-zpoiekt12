@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T02:20:37.202Z",
+  "generatedAt": "2026-12-16T02:43:21.099Z",
   "collections": [
     {
       "name": "users",
@@ -15730,6 +15730,135 @@
         "CREATE INDEX idx_change_normal_templates_type ON change_normal_templates (change_type)",
         "CREATE INDEX idx_change_normal_templates_active ON change_normal_templates (active)"
       ]
+    },
+    {
+      "name": "chat_conversations",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "company",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "companies"
+        },
+        {
+          "name": "visitor_kind",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["client", "collaborator"]
+        },
+        {
+          "name": "visitor_label",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "visitor_token",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["ai", "waiting_operator", "with_operator", "closed"]
+        },
+        {
+          "name": "operator",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "operator_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ticket",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "tickets"
+        },
+        {
+          "name": "handoff_reason",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "handoff_at",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "last_message_at",
+          "type": "date",
+          "required": false,
+          "system": false
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_chatconv_company ON chat_conversations (company)",
+        "CREATE INDEX idx_chatconv_status ON chat_conversations (status)",
+        "CREATE INDEX idx_chatconv_token ON chat_conversations (visitor_token)"
+      ]
+    },
+    {
+      "name": "chat_messages",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "conversation",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "chat_conversations"
+        },
+        {
+          "name": "sender",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["visitor", "ai", "operator"]
+        },
+        {
+          "name": "author_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "content",
+          "type": "text",
+          "required": true,
+          "system": false
+        }
+      ],
+      "indexes": ["CREATE INDEX idx_chatmsg_conv ON chat_messages (conversation)"]
     }
   ]
 }
