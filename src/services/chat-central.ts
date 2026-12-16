@@ -1,5 +1,4 @@
 import { pb } from '@/lib/pocketbase/client'
-import { useAuth } from '@/hooks/use-auth'
 
 /** Base do backend (VITE_POCKETBASE_URL) — o frontend nunca hospeda /backend. */
 const API_BASE = (import.meta.env.VITE_POCKETBASE_URL || window.location.origin).replace(/\/$/, '')
@@ -35,7 +34,7 @@ export type ChatVisitorContext = {
  * Em modo suporte (impersonação/visualização), o chat fica desabilitado.
  */
 export function getChatVisitorContext(
-  opts: { supportMode?: boolean; authUserName?: string } = {},
+  opts: { supportMode?: boolean; authUserName?: string; token?: string | null } = {},
 ): ChatVisitorContext | null {
   const isCollaboratorRoute = window.location.pathname.startsWith('/portal/colaborador')
 
@@ -44,9 +43,13 @@ export function getChatVisitorContext(
     return { kind: 'collaborator', label: name, supportMode: false }
   }
 
-  // Portal do Cliente: usa o token de auth do PocketBase (operador no modo suporte
-  // não abre conversa — o chat é ocultado via `supportMode`).
-  if (!pb.authStore.isValid) return null
+  // Portal do Cliente: a sessão válida é a do contexto de auth (useAuth). O
+  // authStore do PocketBase pode ser limpo por rotinas de segurança do portal
+  // (heartbeat/401 em chamadas de dados) sem que a sessão do portal acabe — se
+  // dependêssemos só dele, o balão do chat sumiria para um ponto focal logado.
+  // Operador no modo suporte não abre conversa (chat oculto via `supportMode`).
+  const token = opts.token || (pb.authStore.isValid ? pb.authStore.token : '')
+  if (!token) return null
   return {
     kind: 'client',
     label: opts.authUserName || 'Cliente',
@@ -58,8 +61,9 @@ export function getChatVisitorContext(
 export async function sendChatMessage(
   conversationId: string,
   message: string,
+  sessionToken?: string | null,
 ): Promise<ChatSessionResponse> {
-  const token = pb.authStore.token
+  const token = sessionToken || pb.authStore.token
   const res = await fetch(`${API_BASE}/backend/v1/chat/session`, {
     method: 'POST',
     headers: {
@@ -76,8 +80,12 @@ export async function sendChatMessage(
 }
 
 /** Solicita transferência para operador humano (a IA avisa na conversa). */
-export async function requestChatHandoff(conversationId: string, reason: string): Promise<void> {
-  const token = pb.authStore.token
+export async function requestChatHandoff(
+  conversationId: string,
+  reason: string,
+  sessionToken?: string | null,
+): Promise<void> {
+  const token = sessionToken || pb.authStore.token
   await fetch(`${API_BASE}/backend/v1/chat/handoff`, {
     method: 'POST',
     headers: {
@@ -243,8 +251,8 @@ export function readTypingState(
  * (POST /backend/v1/chat/typing) — as coleções de chat não aceitam escrita
  * do navegador.
  */
-export function createTypingSignal(conversationId: string) {
-  const token = pb.authStore.token
+export function createTypingSignal(conversationId: string, sessionToken?: string | null) {
+  const token = sessionToken || pb.authStore.token
   let lastSent = 0
   return async (typing: boolean): Promise<void> => {
     const now = Date.now()
@@ -295,8 +303,11 @@ export function chatMyMessageIsRead(
  * deixa uma chamada final agendada dentro da janela, para a última marcação
  * nunca se perder em rajada de mensagens. Falha de rede é silenciosa.
  */
-export function createReadSignal(conversationId: string): () => Promise<void> {
-  const token = pb.authStore.token
+export function createReadSignal(
+  conversationId: string,
+  sessionToken?: string | null,
+): () => Promise<void> {
+  const token = sessionToken || pb.authStore.token
   let lastSent = 0
   let trailing: ReturnType<typeof setTimeout> | null = null
   const send = async (): Promise<void> => {
