@@ -1,4 +1,4 @@
-import pb from '@/lib/pocketbase/client'
+import { pb } from '@/lib/pocketbase/client'
 import { useAuth } from '@/hooks/use-auth'
 
 /** Base do backend (VITE_POCKETBASE_URL) — o frontend nunca hospeda /backend. */
@@ -189,6 +189,77 @@ export async function closeChatConversation(conversationId: string): Promise<voi
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
     throw new Error(err.error || 'Falha ao encerrar a conversa.')
+  }
+}
+
+/** Estado de digitação persistido em chat_conversations (via hook). */
+export interface ChatConversationTypingState {
+  typing_side?: string
+  typing_user_id?: string
+  typing_name?: string
+  typing_at?: string
+}
+
+/** Quem está digitando (resolvido e ainda dentro da janela de expiração). */
+export interface ChatTypingState {
+  side: 'operator' | 'visitor'
+  userId: string
+  name: string
+  at: number
+}
+
+/** Janela (ms) em que o indicador de digitação ainda vale sem atualização. */
+export const CHAT_TYPING_TTL_MS = 8000
+
+/** Intervalo mínimo (ms) entre sinais de digitação (throttle no frontend). */
+export const CHAT_TYPING_SIGNAL_INTERVAL_MS = 3000
+
+/** Lê o estado de digitação da conversa; null quando não há ninguém digitando. */
+export function readTypingState(
+  conversation: ChatConversationTypingState | null | undefined,
+  viewerId: string,
+): ChatTypingState | null {
+  if (!conversation) return null
+  const side = conversation.typing_side
+  const userId = conversation.typing_user_id
+  if (!side || !userId) return null
+  if (viewerId && userId === viewerId) return null // quem digita não vê o próprio indicador
+  const at = conversation.typing_at ? new Date(conversation.typing_at).getTime() : 0
+  if (!at || Date.now() - at > CHAT_TYPING_TTL_MS) return null // expirado
+  return {
+    side: side === 'operator' ? 'operator' : 'visitor',
+    userId,
+    name: conversation.typing_name || '',
+    at,
+  }
+}
+
+/**
+ * Sinaliza que o participante está (ou parou de) digitar, com throttle local:
+ * em modo "digitando" só reenvia a cada CHAT_TYPING_SIGNAL_INTERVAL_MS; o
+ * "parou" (typing=false) passa direto. Escrita via rota do hook
+ * (POST /backend/v1/chat/typing) — as coleções de chat não aceitam escrita
+ * do navegador.
+ */
+export function createTypingSignal(conversationId: string) {
+  const token = pb.authStore.token
+  let lastSent = 0
+  return async (typing: boolean): Promise<void> => {
+    const now = Date.now()
+    if (typing && now - lastSent < CHAT_TYPING_SIGNAL_INTERVAL_MS) return
+    lastSent = now
+    try {
+      await fetch(`${API_BASE}/backend/v1/chat/typing`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ conversation_id: conversationId, typing }),
+      })
+    } catch {
+      /* indicador é efêmero: falha de rede não deve incomodar o usuário */
+    }
   }
 }
 

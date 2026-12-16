@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T03:17:40.307Z",
+  "generatedAt": "2026-12-16T04:40:22.220Z",
   "collections": [
     {
       "name": "users",
@@ -15809,6 +15809,30 @@
         },
         {
           "name": "last_message_at",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "typing_side",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "typing_user_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "typing_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "typing_at",
           "type": "date",
           "required": false,
           "system": false

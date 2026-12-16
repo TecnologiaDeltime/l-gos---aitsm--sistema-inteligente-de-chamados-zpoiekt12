@@ -542,6 +542,14 @@ function chatTransfer(c) {
 
   const targetName = target.getString('name') || target.getString('email')
 
+  // A transferência limpa o indicador de digitação de quem transferiu.
+  if (conversation.getString('typing_user_id') === session.id) {
+    conversation.set('typing_side', '')
+    conversation.set('typing_user_id', '')
+    conversation.set('typing_name', '')
+    conversation.set('typing_at', null)
+  }
+
   // A propriedade muda para o operador destino: sai da lista ativa de quem
   // transfere e entra na lista do destino, que assume e responde normalmente.
   conversation.set('operator', target.id)
@@ -693,6 +701,13 @@ function chatOperatorMessage(c) {
       $app.save(conversation)
     }
   }
+  // Mensagem enviada: o indicador de digitação de quem enviou sai na hora.
+  if (conversation.getString('typing_user_id') === session.id) {
+    conversation.set('typing_side', '')
+    conversation.set('typing_user_id', '')
+    conversation.set('typing_name', '')
+    conversation.set('typing_at', null)
+  }
   conversation.set('last_message_at', nowIso())
   $app.save(conversation)
 
@@ -764,6 +779,69 @@ function chatOperatorTakeover(c) {
   })
 }
 
+// POST /backend/v1/chat/typing — sinaliza que o participante está digitando.
+// Body: { conversation_id, typing }. Grava typing_side/typing_user_id/typing_name/typing_at
+// na conversa; o outro participante vê via realtime e considera expirado após
+// 8s sem atualização. O frontend chama com throttle de ~3s. Escreve SOMENTE o
+// estado de digitação (nunca o conteúdo do rascunho).
+// Quem pode sinalizar: operador com gate chat_attendance_operate OU o próprio
+// visitante dono da conversa (mesma sessão/empresa, como em /chat/session).
+function chatTyping(c) {
+  const session = chatAuthSession(c)
+  if (!session) {
+    return c.json(401, { error: 'Não autenticado.' })
+  }
+  const bearer = String(c.request.header.get('Authorization') || '').replace(/^Bearer /, '')
+  const body = jparse(c.requestInfo().body, {})
+  const conversationId = String(body.conversation_id || '')
+  if (!conversationId) return c.json(400, { error: 'conversation_id é obrigatório.' })
+
+  let conversation
+  try {
+    conversation = $app.findRecordById(CONV_COLLECTION, conversationId)
+  } catch (_) {
+    return c.json(404, { error: 'Conversa não encontrada.' })
+  }
+
+  const isCollaborator = session.collection().name === 'portal_collaborators'
+  const isOperator = !isCollaborator && chatIsOperator(session) && chatUserCanOperateChat(session)
+  const isVisitorOwner = isCollaborator
+    ? session.getString('session_token') === conversation.getString('visitor_token')
+    : session.getString('company') === conversation.getString('company') &&
+      bearer === conversation.getString('visitor_token')
+  if (!isOperator && !isVisitorOwner) {
+    return c.json(403, { error: 'Você não participa desta conversa.' })
+  }
+
+  const side = isOperator ? 'operator' : 'visitor'
+  if (conversation.getString('status') === 'closed') {
+    return c.json(200, { ok: true, typing: false })
+  }
+
+  const isTyping = body.typing !== false
+  if (!isTyping) {
+    // Parou de digitar / enviou: limpa só se for o próprio indicador dele.
+    if (
+      conversation.getString('typing_side') === side &&
+      conversation.getString('typing_user_id') === session.id
+    ) {
+      conversation.set('typing_side', '')
+      conversation.set('typing_user_id', '')
+      conversation.set('typing_name', '')
+      conversation.set('typing_at', null)
+      $app.save(conversation)
+    }
+    return c.json(200, { ok: true, typing: false })
+  }
+
+  conversation.set('typing_side', side)
+  conversation.set('typing_user_id', session.id)
+  conversation.set('typing_name', session.getString('name') || session.getString('email'))
+  conversation.set('typing_at', nowIso())
+  $app.save(conversation)
+  return c.json(200, { ok: true, typing: true })
+}
+
 // POST /backend/v1/chat/operator-close — encerra a conversa (escrita só pelo hook;
 // coleções de chat têm createRule/updateRule null).
 function chatOperatorClose(c) {
@@ -777,6 +855,10 @@ function chatOperatorClose(c) {
     return c.json(200, { ok: true, status: 'closed' })
   }
   conversation.set('status', 'closed')
+  conversation.set('typing_side', '')
+  conversation.set('typing_user_id', '')
+  conversation.set('typing_name', '')
+  conversation.set('typing_at', null)
   $app.save(conversation)
   return c.json(200, { ok: true, status: 'closed' })
 }
@@ -811,4 +893,5 @@ routerAdd('POST', '/backend/v1/chat/transfer', chatTransfer)
 routerAdd('POST', '/backend/v1/chat/operator-message', chatOperatorMessage)
 routerAdd('POST', '/backend/v1/chat/operator-takeover', chatOperatorTakeover)
 routerAdd('POST', '/backend/v1/chat/operator-close', chatOperatorClose)
+routerAdd('POST', '/backend/v1/chat/typing', chatTyping)
 routerAdd('GET', '/backend/v1/chat/conversation-messages', chatOperatorMessagesGet)

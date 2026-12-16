@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -19,10 +19,12 @@ import { usePermissions } from '@/hooks/use-permissions'
 import { ChatTransferDialog } from '@/components/chat/ChatTransferDialog'
 import {
   closeChatConversation,
+  createTypingSignal,
   sendOperatorChatMessage,
   takeOverChatConversation,
   transferChatConversation,
 } from '@/services/chat-central'
+import { useChatTypingIndicator, typingLabel } from '@/hooks/use-chat-typing-indicator'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -41,6 +43,10 @@ export interface ChatConversationRecord {
   ticket: string
   handoff_reason: string
   last_message_at: string
+  typing_side?: string
+  typing_user_id?: string
+  typing_name?: string
+  typing_at?: string
   expand?: {
     company?: { trade_name?: string; legal_name?: string }
     ticket?: { title?: string; ticket_number?: string }
@@ -96,6 +102,7 @@ export default function ChatCentralPage() {
   const [toast, setToast] = useState('')
   const [scope, setScope] = useState<'mine' | 'all'>('mine')
   const [transferOpen, setTransferOpen] = useState(false)
+  const typingSignalRef = useRef<((typing: boolean) => Promise<void>) | null>(null)
 
   const loadConversations = useCallback(async () => {
     try {
@@ -169,6 +176,8 @@ export default function ChatCentralPage() {
     if (!text || !selectedId) return
     setSending(true)
     setDraft('')
+    // O indicador de quem envia sai na hora (o hook também limpa no backend).
+    typingSignalRef.current?.(false)
     try {
       await sendOperatorChatMessage(selectedId, text)
       loadMessages(selectedId)
@@ -193,6 +202,22 @@ export default function ChatCentralPage() {
   }
 
   const selected = conversations.find((c) => c.id === selectedId) ?? null
+
+  // Sinal de digitação: cria por conversa selecionada (closure segura no id).
+  useEffect(() => {
+    typingSignalRef.current = selectedId ? createTypingSignal(selectedId) : null
+    return () => {
+      typingSignalRef.current = null
+    }
+  }, [selectedId])
+
+  const handleDraftChange = (value: string) => {
+    setDraft(value)
+    if (value.trim() && typingSignalRef.current) typingSignalRef.current(true)
+  }
+
+  const typing = useChatTypingIndicator(selected, user?.id || '')
+  const typingText = typingLabel(typing)
 
   // "Minhas": conversas sob responsabilidade do operador + fila (aguardando
   // operador, ainda sem responsável). "Todas": visão de supervisão.
@@ -409,6 +434,20 @@ export default function ChatCentralPage() {
                   </div>
                 </div>
 
+                {typingText && (
+                  <div
+                    className="flex items-center gap-1.5 px-4 pt-2 text-xs text-muted-foreground"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <span className="flex gap-0.5" aria-hidden>
+                      <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:0ms]" />
+                      <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:150ms]" />
+                      <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:300ms]" />
+                    </span>
+                    {typingText}
+                  </div>
+                )}
                 <div
                   className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
                   role="log"
@@ -454,7 +493,7 @@ export default function ChatCentralPage() {
                     <Input
                       aria-labelledby="op-msg-label"
                       value={draft}
-                      onChange={(e) => setDraft(e.target.value)}
+                      onChange={(e) => handleDraftChange(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && !e.shiftKey) {
                           e.preventDefault()

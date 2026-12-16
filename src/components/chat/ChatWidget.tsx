@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { MessageCircle, X, Send, Sparkles, Loader2, Headset } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/hooks/use-auth'
+import { pb } from '@/lib/pocketbase/client'
 import {
   sendChatMessage,
   requestChatHandoff,
   getChatVisitorContext,
-  ChatMessageRecord,
-  ChatSessionResponse,
+  createTypingSignal,
+  type ChatConversationTypingState,
 } from '@/services/chat-central'
+import { useChatTypingIndicator, typingLabel } from '@/hooks/use-chat-typing-indicator'
+import type { ChatMessageRecord, ChatSessionResponse } from '@/services/chat-central'
 
 const GREETING =
   'Olá! 👋 Eu sou o assistente virtual da central de atendimento. Como posso te ajudar hoje? Posso abrir um chamado, dar notícias de um chamado existente ou chamar um atendente pra você — é só conversar comigo.'
@@ -28,10 +31,21 @@ export function ChatWidget({ supportMode = false }: ChatWidgetProps) {
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
   const [greeted, setGreeted] = useState(false)
+  const [conversationMeta, setConversationMeta] = useState<ChatConversationTypingState | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const typingSignalRef = useRef<((typing: boolean) => Promise<void>) | null>(null)
   const { user } = useAuth()
 
   const visitor = getChatVisitorContext({ supportMode, authUserName: user?.name })
+
+  const refreshTyping = useCallback(async (id: string) => {
+    try {
+      const meta = await getChatConversationMeta(id)
+      setConversationMeta(meta)
+    } catch {
+      /* indicador é efêmero — falha é silenciosa */
+    }
+  }, [])
 
   useEffect(() => {
     if (!supportMode) sessionStorage.removeItem('chat_conversation_id')
@@ -57,11 +71,39 @@ export function ChatWidget({ supportMode = false }: ChatWidgetProps) {
       .catch(() => {})
   }, [open, greeted, conversationId])
 
+  // Realtime: subscribe na conversa para o indicador de digitação do operador
+  // (typing_* muda via hook) e nas mensagens novas.
+  useEffect(() => {
+    if (!open || !conversationId) return
+    let unsubConv: (() => void) | undefined
+    let unsubMsgs: (() => void) | undefined
+    let cancelled = false
+    ;(async () => {
+      try {
+        unsubConv = await pb.collection('chat_conversations').subscribe(conversationId, () => {
+          refreshTyping(conversationId)
+        })
+        unsubMsgs = await pb.collection('chat_messages').subscribe('*', () => {
+          // mensagem nova do operador: o indicador cai no próximo refresh
+          refreshTyping(conversationId)
+        })
+      } catch {
+        /* realtime indisponível — indicador só fica obsoleto */
+      }
+    })()
+    return () => {
+      cancelled = true
+      void unsubConv?.()
+      void unsubMsgs?.()
+    }
+  }, [open, conversationId, refreshTyping])
+
   const handleSend = async () => {
     const text = draft.trim()
     if (!text || sending) return
     setSending(true)
     setDraft('')
+    typingSignalRef.current?.(false)
     setMessages((prev) => [
       ...prev,
       {
@@ -108,6 +150,19 @@ export function ChatWidget({ supportMode = false }: ChatWidgetProps) {
       setSending(false)
     }
   }
+
+  const handleDraftChange = (value: string) => {
+    setDraft(value)
+    if (!conversationId) return
+    if (!typingSignalRef.current) typingSignalRef.current = createTypingSignal(conversationId)
+    if (value.trim()) typingSignalRef.current(true)
+  }
+
+  const typing = useChatTypingIndicator(
+    conversationMeta,
+    '', // o widget nunca é o operador — sem viewerId para esconder
+  )
+  const typingText = typing?.side === 'operator' ? typingLabel(typing) : ''
 
   if (!visitor || visitor.supportMode) return null
 
@@ -170,6 +225,20 @@ export function ChatWidget({ supportMode = false }: ChatWidgetProps) {
                 </div>
               </div>
             ))}
+            {typingText && (
+              <div
+                className="flex items-center gap-1.5 text-xs text-muted-foreground"
+                role="status"
+                aria-live="polite"
+              >
+                <span className="flex gap-0.5" aria-hidden>
+                  <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground" />
+                  <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:150ms]" />
+                  <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:300ms]" />
+                </span>
+                {typingText}
+              </div>
+            )}
             {sending && (
               <div className="flex justify-start">
                 <div className="rounded-2xl rounded-bl-sm bg-muted px-3 py-2">
@@ -197,7 +266,7 @@ export function ChatWidget({ supportMode = false }: ChatWidgetProps) {
             <Input
               aria-labelledby="chat-input-label"
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => handleDraftChange(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault()
@@ -232,11 +301,24 @@ export function ChatWidget({ supportMode = false }: ChatWidgetProps) {
         size="lg"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        aria-label={open ? 'Fechar atendimento' : 'Abrir atendimento via chat'}
+        aria-label={open ? 'Fechar atendimento via chat' : 'Abrir atendimento via chat'}
         className="size-14 rounded-full shadow-lg"
       >
         <MessageCircle className="size-6" />
       </Button>
     </div>
   )
+}
+
+/** Busca o estado de digitação (e status) da conversa para o widget. */
+async function getChatConversationMeta(id: string): Promise<ChatConversationTypingState | null> {
+  const rec = await pb.collection('chat_conversations').getOne(id, {
+    fields: 'typing_side,typing_user_id,typing_name,typing_at',
+  })
+  return {
+    typing_side: rec?.typing_side,
+    typing_user_id: rec?.typing_user_id,
+    typing_name: rec?.typing_name,
+    typing_at: rec?.typing_at,
+  }
 }
