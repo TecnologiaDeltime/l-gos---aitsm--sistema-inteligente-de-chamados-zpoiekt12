@@ -764,7 +764,8 @@ function chatOperatorTakeover(c) {
   })
 }
 
-// POST /backend/v1/chat/operator-close — encerra a conversa.
+// POST /backend/v1/chat/operator-close — encerra a conversa (escrita só pelo hook;
+// coleções de chat têm createRule/updateRule null).
 function chatOperatorClose(c) {
   const session = chatRequireOperator(c)
   if (!session) return
