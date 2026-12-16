@@ -2,8 +2,9 @@
 // Rota: POST /backend/v1/chat/session  — cria (ou recupera) a conversa do visitante,
 //       grava a mensagem dele e devolve as mensagens existentes.
 // A resposta da IA é gerada pelo agente nativo 'primeiro-atendimento' (migração 0730):
-// $ai.agents.chat(slug, messages, { collection, recordId, persistMemory }) e gravada
+// $ai.agent('primeiro-atendimento').chat({ user_id, conversation_id, message }) e gravada
 // como mensagem 'ai'. Handoff: status waiting_operator + notificação inline com dedupe.
+// Todas as rotas (session e handoff) exigem Bearer token válido do visitante.
 //
 // Regras JSVM: JSON.parse(String(raw)) para campos JSON; pb.send com { method:'GET' }.
 
@@ -31,13 +32,13 @@ function safeContent(text) {
     .slice(0, 4000)
 }
 
-function chatSession(c) {
-  // Autenticação por token do portal (cliente/ponto focal) ou operador logado.
+function chatAuthSession(c) {
+  // Autenticação compartilhada: token Bearer válido — auth record do PocketBase
+  // (usuário do portal cliente / operador) OU sessão de portal_collaborators.
+  // Devolve o record da sessão ou null.
   const token = String(c.request.header.get('Authorization') || '')
   const bearer = token.startsWith('Bearer ') ? token.slice(7) : token
-  if (!bearer) {
-    return c.json(401, { error: 'Não autenticado.' })
-  }
+  if (!bearer) return null
 
   let session = null
   try {
@@ -45,7 +46,7 @@ function chatSession(c) {
   } catch (_) {
     session = null
   }
-  // Sessão de portal (A2_collaborator_portal) pode não ser um auth record.
+  // Sessão de portal (A2_collaborator_portal) não é um auth record.
   if (!session) {
     try {
       const escaped = bearer.split("'").join("\\'")
@@ -57,9 +58,24 @@ function chatSession(c) {
       session = null
     }
   }
+  return session
+}
+
+function chatIsOperator(session) {
+  // Operador tem company vazio (a sessão de portal sempre amarra uma empresa).
+  return (
+    !!session &&
+    session.collection().name !== 'portal_collaborators' &&
+    !session.getString('company')
+  )
+}
+
+function chatSession(c) {
+  const session = chatAuthSession(c)
   if (!session) {
-    return c.json(401, { error: 'Sessão inválida ou expirada.' })
+    return c.json(401, { error: 'Não autenticado.' })
   }
+  const bearer = String(c.request.header.get('Authorization') || '').replace(/^Bearer /, '')
 
   const isCollaborator = session.collection().name === 'portal_collaborators'
   const body = jparse(c.requestInfo().body, {})
@@ -67,7 +83,7 @@ function chatSession(c) {
   const conversationId = String(body.conversation_id || '')
   const userKind = isCollaborator ? 'collaborator' : 'contact'
   const userLabel = safeContent(
-    isCollaborator ? session.getString('name') : session.getString('full_name'),
+    isCollaborator ? session.getString('name') : session.getString('name'),
   )
 
   // ---------- contexto do visitante ----------
@@ -135,39 +151,18 @@ function chatSession(c) {
   // ---------- resposta da IA ----------
   const withOperator = conversation.getString('status') === 'with_operator'
   if (!withOperator && message) {
-    const convColl = $app.findCollectionByNameOrId(CONV_COLLECTION)
     conversation.set('last_message_at', nowIso())
     $app.save(conversation)
 
     try {
-      const history = $app.findRecordsByFilter(
-        MSG_COLLECTION,
-        'conversation={:c}',
-        '-created',
-        24,
-        0,
-        { c: conversation.id },
-      )
-      const ordered = []
-      for (let i = history.length - 1; i >= 0; i--) ordered.push(history[i])
-
-      const agentMessages = ordered.map((m) => {
-        const sender = m.getString('sender')
-        return {
-          role: sender === 'visitor' ? 'user' : 'assistant',
-          content: m.getString('content'),
-        }
+      // O histórico já está persistido no chat_messages; o agente nativo
+      // mantém a memória da conversa pelo conversation_id dele.
+      const agentResult = $ai.agent(AGENT_SLUG).chat({
+        user_id: conversation.getString('visitor_token') || conversation.id,
+        conversation_id: conversation.id,
+        message: message,
       })
-
-      const aiResult = $ai.agents.chat(AGENT_SLUG, agentMessages, {
-        collection: CONV_COLLECTION,
-        recordId: conversation.id,
-        persistMemory: true,
-      })
-      const aiText = safeContent(
-        (aiResult && (aiResult.reply || aiResult.text || aiResult.content || aiResult.answer)) ||
-          '',
-      )
+      const aiText = safeContent(agentResult && agentResult.content)
       if (aiText) {
         const msgColl = $app.findCollectionByNameOrId(MSG_COLLECTION)
         const aiMsg = new Record(msgColl)
@@ -218,6 +213,12 @@ function chatSession(c) {
 
 // ---------- Handoff para operador (chamado pelo próprio agente via HTTP tool) ----------
 function chatHandoff(c) {
+  const session = chatAuthSession(c)
+  if (!session) {
+    return c.json(401, { error: 'Não autenticado.' })
+  }
+  const bearer = String(c.request.header.get('Authorization') || '').replace(/^Bearer /, '')
+
   const body = jparse(c.requestInfo().body, {})
   const conversationId = String(body.conversation_id || '')
   const reason = safeContent(body.reason || '')
@@ -228,6 +229,10 @@ function chatHandoff(c) {
     conversation = $app.findRecordById(CONV_COLLECTION, conversationId)
   } catch (_) {
     return c.json(404, { error: 'Conversa não encontrada.' })
+  }
+  // Token tem de ser da MESMA sessão que abriu a conversa (exceto operador).
+  if (conversation.getString('visitor_token') !== bearer && !chatIsOperator(session)) {
+    return c.json(403, { error: 'Conversa pertence a outro visitante.' })
   }
   if (conversation.getString('status') === 'closed') {
     return c.json(400, { error: 'Conversa já encerrada.' })
