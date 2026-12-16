@@ -46,7 +46,6 @@ export interface ChatConversationRecord {
 interface ChatMessage {
   id: string
   sender: 'visitor' | 'ai' | 'operator'
->>>>>>>
   author_name: string
   content: string
   created: string
@@ -498,6 +497,13 @@ export default function ChatCentralPage() {
           </div>
         </div>
       </div>
+      <ChatTransferDialog
+        open={transferOpen}
+        onOpenChange={setTransferOpen}
+        visitorLabel={selected?.visitor_label || ''}
+        currentOperatorId={user?.id || ''}
+        onConfirm={handleTransfer}
+      />
     </>
   )
 }

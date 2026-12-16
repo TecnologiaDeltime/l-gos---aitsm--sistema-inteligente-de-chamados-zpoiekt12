@@ -97,6 +97,7 @@ export interface ChatTransferOperator {
   email: string
   online: boolean
   last_activity?: string
+  avatar?: string
 }
 
 /** Lista os operadores elegíveis a receber transferência (têm chat_attendance_operate). */

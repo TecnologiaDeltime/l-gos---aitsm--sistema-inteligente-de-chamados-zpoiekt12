@@ -14,7 +14,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { listChatTransferOperators, type ChatTransferOperator } from '@/services/chat-central'
-import { avatarUrl } from '@/lib/avatar'
+import { getUserAvatarUrl } from '@/lib/avatar'
 
 interface TransferDialogProps {
   open: boolean
@@ -152,7 +152,12 @@ export function ChatTransferDialog({
                   )}
                 >
                   <Avatar className="size-8">
-                    {op.avatar ? <AvatarImage src={avatarUrl(op.avatar, op.id)} alt="" /> : null}
+                    {op.avatar ? (
+                      <AvatarImage
+                        src={getUserAvatarUrl({ id: op.id, avatar: op.avatar })}
+                        alt=""
+                      />
+                    ) : null}
                     <AvatarFallback>{getInitials(op.name)}</AvatarFallback>
                   </Avatar>
                   <span className="min-w-0 flex-1">
