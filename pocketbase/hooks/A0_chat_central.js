@@ -71,6 +71,18 @@ function chatIsOperator(session) {
 }
 
 function chatSession(c) {
+  const jparse = globalThis.__chatJparse,
+    nowIso = globalThis.__chatNowIso,
+    safeContent = globalThis.__chatSafeContent,
+    chatAuthSession = globalThis.__chatAuthSession,
+    chatIsOperator = globalThis.__chatIsOperator,
+    chatUserCanOperateChat = globalThis.__chatCanOperate,
+    chatOperatorEntry = globalThis.__chatOperatorEntry,
+    chatEscapeFilter = globalThis.__chatEscapeFilter,
+    chatRequireOperator = globalThis.__chatRequireOperator,
+    chatLoadConversationForOperator = globalThis.__chatLoadConv,
+    chatLastMessages = globalThis.__chatLastMessages,
+    notifyOperatorsQueue = globalThis.__chatNotifyQueue
   const session = chatAuthSession(c)
   if (!session) {
     return c.json(401, { error: 'Não autenticado.' })
@@ -168,18 +180,63 @@ function chatSession(c) {
   }
 
   // ---------- resposta da IA ----------
-  const withOperator = conversation.getString('status') === 'with_operator'
-  if (!withOperator && message) {
+  // A IA responde enquanto a conversa ainda está com ela (status 'ai');
+  // depois do handoff quem responde é o operador.
+  if (conversation.getString('status') === 'ai' && message) {
     conversation.set('last_message_at', nowIso())
     $app.save(conversation)
 
     try {
-      // O histórico já está persistido no chat_messages; o agente nativo
-      // mantém a memória da conversa pelo conversation_id dele.
+      // O agente nativo precisa rodar com uma identidade REAL de 'users' com
+      // papel admin: o runtime dele resolve user_id na coleção users e executa
+      // as ferramentas (criar chamado, atualizar conversa) nesse contexto.
+      // Token de visitante não existe em users — por isso a IA nunca respondeu.
+      let agentUserId = ''
+      try {
+        const admins = $app.findRecordsByFilter(
+          'users',
+          "role='admin' && active=true",
+          'created',
+          1,
+          0,
+        )
+        if (admins && admins.length) agentUserId = admins[0].id
+      } catch (_) {}
+      if (!agentUserId) {
+        try {
+          const anyUser = $app.findRecordsByFilter('users', 'active=true', 'created', 1, 0)
+          if (anyUser && anyUser.length) agentUserId = anyUser[0].id
+        } catch (_) {}
+      }
+      if (!agentUserId) throw new Error('Nenhum usuário interno disponível para o agente de chat')
+
+      const visitorEmail = String(session.getString('email') || '').trim()
+      const convCtx = [
+        'CONTEXTO INTERNO (use para agir; não repita literalmente ao cliente):',
+        '- Conversa id ' +
+          conversation.id +
+          ' (coleção chat_conversations), empresa id ' +
+          companyId +
+          '.',
+        '- Cliente: ' + userLabel + (visitorEmail ? ' <' + visitorEmail + '>' : '') + '.',
+        '- ABRIR CHAMADO: crie em tickets com company=' +
+          companyId +
+          ', requester_name="' +
+          userLabel +
+          '"' +
+          (visitorEmail ? ', requester_email="' + visitorEmail + '"' : '') +
+          ', type="Incidente" (ou o mais adequado), source="Portal", prioridade P4 (P2/P1 só se crítico), title curto e description com o relato do cliente (mencione que veio do chat). Para o campo number (obrigatório), consulte os chamados mais recentes e siga o MESMO padrão, incrementando a sequência. Depois, atualize a conversa (chat_conversations id ' +
+          conversation.id +
+          ') gravando o id do chamado no campo ticket, e informe o número ao cliente.',
+        '- PEDIR ATENDENTE / assunto crítico: atualize a conversa (chat_conversations id ' +
+          conversation.id +
+          ') com status="waiting_operator" e handoff_reason com o motivo, e avise o cliente que um atendente vai continuar por ali.',
+      ].join('\n')
+
       const agentResult = $ai.agent(AGENT_SLUG).chat({
-        user_id: conversation.getString('visitor_token') || conversation.id,
+        user_id: agentUserId,
         conversation_id: conversation.id,
-        message: message,
+        message: convCtx + '\n\nMensagem do cliente: ' + message,
       })
       const aiText = safeContent(agentResult && agentResult.content)
       if (aiText) {
@@ -205,6 +262,24 @@ function chatSession(c) {
       $app.save(fb)
       console.log('chat agent error: ' + err)
     }
+
+    // Rede de segurança do handoff: se o cliente pediu atendente e a IA não
+    // sinalizou (ferramenta não executou), sinaliza aqui. Também notifica a
+    // fila quando a conversa ficou aguardando operador (dedupe interno 30min).
+    try {
+      const fresh = $app.findRecordById(CONV_COLLECTION, conversation.id)
+      const wantsHuman =
+        /atendente|operador|humano|pessoa real|falar com algu[eé]m|encaminh|transfer/i.test(message)
+      if (wantsHuman && fresh.getString('status') === 'ai') {
+        fresh.set('status', 'waiting_operator')
+        fresh.set('handoff_reason', 'Cliente pediu atendente (sinalização automática)')
+        fresh.set('handoff_at', nowIso())
+        $app.save(fresh)
+      }
+      if (fresh.getString('status') === 'waiting_operator') {
+        notifyOperatorsQueue(fresh, fresh.getString('handoff_reason') || 'Cliente pediu atendente')
+      }
+    } catch (_) {}
   }
 
   // ---------- devolve o estado ----------
@@ -232,6 +307,18 @@ function chatSession(c) {
 
 // ---------- Handoff para operador (chamado pelo próprio agente via HTTP tool) ----------
 function chatHandoff(c) {
+  const jparse = globalThis.__chatJparse,
+    nowIso = globalThis.__chatNowIso,
+    safeContent = globalThis.__chatSafeContent,
+    chatAuthSession = globalThis.__chatAuthSession,
+    chatIsOperator = globalThis.__chatIsOperator,
+    chatUserCanOperateChat = globalThis.__chatCanOperate,
+    chatOperatorEntry = globalThis.__chatOperatorEntry,
+    chatEscapeFilter = globalThis.__chatEscapeFilter,
+    chatRequireOperator = globalThis.__chatRequireOperator,
+    chatLoadConversationForOperator = globalThis.__chatLoadConv,
+    chatLastMessages = globalThis.__chatLastMessages,
+    notifyOperatorsQueue = globalThis.__chatNotifyQueue
   const session = chatAuthSession(c)
   if (!session) {
     return c.json(401, { error: 'Não autenticado.' })
@@ -433,6 +520,18 @@ function chatOperatorEntry(u) {
 // GET /backend/v1/chat/operators — lista de operadores elegíveis a receber
 // transferência (têm chat_attendance_operate), com indicador de online.
 function chatOperatorsList(c) {
+  const jparse = globalThis.__chatJparse,
+    nowIso = globalThis.__chatNowIso,
+    safeContent = globalThis.__chatSafeContent,
+    chatAuthSession = globalThis.__chatAuthSession,
+    chatIsOperator = globalThis.__chatIsOperator,
+    chatUserCanOperateChat = globalThis.__chatCanOperate,
+    chatOperatorEntry = globalThis.__chatOperatorEntry,
+    chatEscapeFilter = globalThis.__chatEscapeFilter,
+    chatRequireOperator = globalThis.__chatRequireOperator,
+    chatLoadConversationForOperator = globalThis.__chatLoadConv,
+    chatLastMessages = globalThis.__chatLastMessages,
+    notifyOperatorsQueue = globalThis.__chatNotifyQueue
   const session = chatAuthSession(c)
   if (!session) {
     return c.json(401, { error: 'Não autenticado.' })
@@ -499,6 +598,18 @@ function chatOperatorsList(c) {
 // Regras: quem transfere é o responsável atual (ou admin/gestor com a permissão);
 // o destino precisa ter chat_attendance_operate — 403 caso contrário.
 function chatTransfer(c) {
+  const jparse = globalThis.__chatJparse,
+    nowIso = globalThis.__chatNowIso,
+    safeContent = globalThis.__chatSafeContent,
+    chatAuthSession = globalThis.__chatAuthSession,
+    chatIsOperator = globalThis.__chatIsOperator,
+    chatUserCanOperateChat = globalThis.__chatCanOperate,
+    chatOperatorEntry = globalThis.__chatOperatorEntry,
+    chatEscapeFilter = globalThis.__chatEscapeFilter,
+    chatRequireOperator = globalThis.__chatRequireOperator,
+    chatLoadConversationForOperator = globalThis.__chatLoadConv,
+    chatLastMessages = globalThis.__chatLastMessages,
+    notifyOperatorsQueue = globalThis.__chatNotifyQueue
   const session = chatAuthSession(c)
   if (!session) {
     return c.json(401, { error: 'Não autenticado.' })
@@ -683,6 +794,18 @@ function chatLastMessages(conversationId) {
 // POST /backend/v1/chat/operator-message — mensagem do operador na conversa.
 // Assumir a conversa automaticamente quando ela ainda está com a IA ou na fila.
 function chatOperatorMessage(c) {
+  const jparse = globalThis.__chatJparse,
+    nowIso = globalThis.__chatNowIso,
+    safeContent = globalThis.__chatSafeContent,
+    chatAuthSession = globalThis.__chatAuthSession,
+    chatIsOperator = globalThis.__chatIsOperator,
+    chatUserCanOperateChat = globalThis.__chatCanOperate,
+    chatOperatorEntry = globalThis.__chatOperatorEntry,
+    chatEscapeFilter = globalThis.__chatEscapeFilter,
+    chatRequireOperator = globalThis.__chatRequireOperator,
+    chatLoadConversationForOperator = globalThis.__chatLoadConv,
+    chatLastMessages = globalThis.__chatLastMessages,
+    notifyOperatorsQueue = globalThis.__chatNotifyQueue
   const session = chatRequireOperator(c)
   if (!session) return
   const loaded = chatLoadConversationForOperator(c, session)
@@ -742,6 +865,18 @@ function chatOperatorMessage(c) {
 
 // POST /backend/v1/chat/operator-takeover — assume a conversa da fila/IA.
 function chatOperatorTakeover(c) {
+  const jparse = globalThis.__chatJparse,
+    nowIso = globalThis.__chatNowIso,
+    safeContent = globalThis.__chatSafeContent,
+    chatAuthSession = globalThis.__chatAuthSession,
+    chatIsOperator = globalThis.__chatIsOperator,
+    chatUserCanOperateChat = globalThis.__chatCanOperate,
+    chatOperatorEntry = globalThis.__chatOperatorEntry,
+    chatEscapeFilter = globalThis.__chatEscapeFilter,
+    chatRequireOperator = globalThis.__chatRequireOperator,
+    chatLoadConversationForOperator = globalThis.__chatLoadConv,
+    chatLastMessages = globalThis.__chatLastMessages,
+    notifyOperatorsQueue = globalThis.__chatNotifyQueue
   const session = chatRequireOperator(c)
   if (!session) return
   const loaded = chatLoadConversationForOperator(c, session)
@@ -808,6 +943,18 @@ function chatOperatorTakeover(c) {
 // Quem pode sinalizar: operador com gate chat_attendance_operate OU o próprio
 // visitante dono da conversa (mesma sessão/empresa, como em /chat/session).
 function chatTyping(c) {
+  const jparse = globalThis.__chatJparse,
+    nowIso = globalThis.__chatNowIso,
+    safeContent = globalThis.__chatSafeContent,
+    chatAuthSession = globalThis.__chatAuthSession,
+    chatIsOperator = globalThis.__chatIsOperator,
+    chatUserCanOperateChat = globalThis.__chatCanOperate,
+    chatOperatorEntry = globalThis.__chatOperatorEntry,
+    chatEscapeFilter = globalThis.__chatEscapeFilter,
+    chatRequireOperator = globalThis.__chatRequireOperator,
+    chatLoadConversationForOperator = globalThis.__chatLoadConv,
+    chatLastMessages = globalThis.__chatLastMessages,
+    notifyOperatorsQueue = globalThis.__chatNotifyQueue
   const session = chatAuthSession(c)
   if (!session) {
     return c.json(401, { error: 'Não autenticado.' })
@@ -876,6 +1023,18 @@ function chatTyping(c) {
 // Só atualiza quando o timestamp avança (idempotente) e grava via $app.save —
 // as coleções de chat têm createRule/updateRule null (nunca via navegador).
 function chatRead(c) {
+  const jparse = globalThis.__chatJparse,
+    nowIso = globalThis.__chatNowIso,
+    safeContent = globalThis.__chatSafeContent,
+    chatAuthSession = globalThis.__chatAuthSession,
+    chatIsOperator = globalThis.__chatIsOperator,
+    chatUserCanOperateChat = globalThis.__chatCanOperate,
+    chatOperatorEntry = globalThis.__chatOperatorEntry,
+    chatEscapeFilter = globalThis.__chatEscapeFilter,
+    chatRequireOperator = globalThis.__chatRequireOperator,
+    chatLoadConversationForOperator = globalThis.__chatLoadConv,
+    chatLastMessages = globalThis.__chatLastMessages,
+    notifyOperatorsQueue = globalThis.__chatNotifyQueue
   const session = chatAuthSession(c)
   if (!session) {
     return c.json(401, { error: 'Não autenticado.' })
@@ -918,6 +1077,18 @@ function chatRead(c) {
 // POST /backend/v1/chat/operator-close — encerra a conversa (escrita só pelo hook;
 // coleções de chat têm createRule/updateRule null).
 function chatOperatorClose(c) {
+  const jparse = globalThis.__chatJparse,
+    nowIso = globalThis.__chatNowIso,
+    safeContent = globalThis.__chatSafeContent,
+    chatAuthSession = globalThis.__chatAuthSession,
+    chatIsOperator = globalThis.__chatIsOperator,
+    chatUserCanOperateChat = globalThis.__chatCanOperate,
+    chatOperatorEntry = globalThis.__chatOperatorEntry,
+    chatEscapeFilter = globalThis.__chatEscapeFilter,
+    chatRequireOperator = globalThis.__chatRequireOperator,
+    chatLoadConversationForOperator = globalThis.__chatLoadConv,
+    chatLastMessages = globalThis.__chatLastMessages,
+    notifyOperatorsQueue = globalThis.__chatNotifyQueue
   const session = chatRequireOperator(c)
   if (!session) return
   const loaded = chatLoadConversationForOperator(c, session)
@@ -939,6 +1110,18 @@ function chatOperatorClose(c) {
 // GET /backend/v1/chat/conversation-messages?conversation_id=... — mensagens da
 // conversa para o operador (complemento do realtime; mesma autenticação).
 function chatOperatorMessagesGet(c) {
+  const jparse = globalThis.__chatJparse,
+    nowIso = globalThis.__chatNowIso,
+    safeContent = globalThis.__chatSafeContent,
+    chatAuthSession = globalThis.__chatAuthSession,
+    chatIsOperator = globalThis.__chatIsOperator,
+    chatUserCanOperateChat = globalThis.__chatCanOperate,
+    chatOperatorEntry = globalThis.__chatOperatorEntry,
+    chatEscapeFilter = globalThis.__chatEscapeFilter,
+    chatRequireOperator = globalThis.__chatRequireOperator,
+    chatLoadConversationForOperator = globalThis.__chatLoadConv,
+    chatLastMessages = globalThis.__chatLastMessages,
+    notifyOperatorsQueue = globalThis.__chatNotifyQueue
   const session = chatAuthSession(c)
   if (!session) return c.json(401, { error: 'Não autenticado.' })
   if (!chatIsOperator(session)) return c.json(403, { error: 'Apenas operadores internos.' })
@@ -969,3 +1152,27 @@ routerAdd('POST', '/backend/v1/chat/operator-close', chatOperatorClose)
 routerAdd('POST', '/backend/v1/chat/typing', chatTyping)
 routerAdd('POST', '/backend/v1/chat/read', chatRead)
 routerAdd('GET', '/backend/v1/chat/conversation-messages', chatOperatorMessagesGet)
+
+// ---------- Publicação de helpers (JSVM) ----------
+// No Skip Cloud cada callback de rota é executado em escopo PRÓPRIO (re-serializado
+// no pb.js): helpers de topo de arquivo não são visíveis dentro do callback —
+// "ReferenceError: chatAuthSession is not defined". Mesmo padrão dos hooks
+// A0_email_alert_helpers.js / A0_inventory.js: publicar em globalThis e sombrear
+// os nomes no início de cada callback.
+const __chatHelpers = {
+  __chatJparse: jparse,
+  __chatNowIso: nowIso,
+  __chatSafeContent: safeContent,
+  __chatAuthSession: chatAuthSession,
+  __chatIsOperator: chatIsOperator,
+  __chatCanOperate: chatUserCanOperateChat,
+  __chatOperatorEntry: chatOperatorEntry,
+  __chatEscapeFilter: chatEscapeFilter,
+  __chatRequireOperator: chatRequireOperator,
+  __chatLoadConv: chatLoadConversationForOperator,
+  __chatLastMessages: chatLastMessages,
+  __chatNotifyQueue: notifyOperatorsQueue,
+}
+for (const __k in __chatHelpers) {
+  globalThis[__k] = __chatHelpers[__k]
+}
