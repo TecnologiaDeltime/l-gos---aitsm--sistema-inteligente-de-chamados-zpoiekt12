@@ -15,6 +15,8 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { HHMMInput } from '@/components/ui/HHMMInput'
 import { ContextTip } from '@/components/ContextTip'
+import { AiTextProofreadPanel } from '@/components/AiTextProofreadPanel'
+import { usePermissions } from '@/hooks/use-permissions'
 import { cn } from '@/lib/utils'
 
 const IMAGE_ACCEPT = 'image/png,image/jpeg,image/webp'
@@ -54,6 +56,8 @@ export function InteractionComposer({
   sendLabel = 'Enviar Interação',
   compact = false,
 }: InteractionComposerProps) {
+  const { canEdit } = usePermissions()
+  const canProofread = canEdit('tickets.tickets_ai_text_review')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
@@ -193,6 +197,15 @@ export function InteractionComposer({
         >
           <ImagePlus className="h-4 w-4" aria-hidden="true" />
         </Button>
+        {value && canProofread && (
+          <AiTextProofreadPanel
+            value={value}
+            onApply={onChange}
+            kind="log"
+            iconOnly
+            buttonLabel="Revisar com IA (correção de texto)"
+          />
+        )}
         {value && (
           <Button
             type="button"
@@ -212,6 +225,8 @@ export function InteractionComposer({
           </span>
         )}
       </div>
+
+      {/* Painel de sugestão da correção (abaixo do campo, quando houver) */}
 
       {/* Campo de escrita — altura maior para registros explicativos */}
       <Textarea

@@ -180,6 +180,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         path: '/portal',
       },
       {
+        key: 'tickets_ai_text_review',
+        label: 'Correção de Texto por IA (Logs e Resolução)',
+        description:
+          'Revisão ortográfica e gramatical por IA do texto da log de acompanhamento e da resolução do chamado: sugere a versão corrigida para o operador aceitar ou descartar — sem substituir o texto sozinho',
+        path: '/tickets',
+      },
+      {
         key: 'tickets_ai_tags',
         label: 'Sugestão de Tags por IA em Chamados',
         description:
