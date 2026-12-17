@@ -359,6 +359,13 @@ export default function Dashboard() {
                           paused={t.sla_paused}
                           deadline={t.sla_solution_deadline}
                           createdAt={t.created}
+                          // Resolvido/Encerrado encerra o SLA Solução: barra
+                          // congela no instante do fim (mesma regra da ficha).
+                          frozenAt={
+                            t.status === 'Resolvido' || t.status === 'Encerrado'
+                              ? t.sla_solution_at || t.resolution_date
+                              : undefined
+                          }
                         />
                       </td>
                     </tr>

@@ -37,7 +37,7 @@ export function SlaProgressBar({
   businessHours,
   holidays,
 }: SlaProgressBarProps) {
-  const isResolved = status === 'Dentro do Prazo' || status === 'Violado'
+  const isResolved = status === 'Dentro do Prazo' || status === 'Violado' || Boolean(frozenAt)
   // Congela o relógio no instante de encerramento (captura/resolução):
   // now efetivo = min(agora, frozenAt) — antes do encerramento, não afeta.
   const frozenMs = frozenAt ? new Date(String(frozenAt).replace(' ', 'T')).getTime() : NaN
