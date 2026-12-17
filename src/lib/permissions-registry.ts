@@ -1077,6 +1077,21 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
     ],
   },
   {
+    key: 'integracoes',
+    label: 'Integrações',
+    description: 'Acesso às integrações do sistema com ferramentas externas',
+    category: 'Administração',
+    items: [
+      {
+        key: 'integrations_view',
+        label: 'Integrações',
+        description: 'Acessar integrações do sistema',
+        path: '/integracoes',
+        defaultGranted: true,
+      },
+    ],
+  },
+  {
     key: 'settings',
     label: 'Configurações do Sistema',
     description: 'Parâmetros globais, automações, e-mail IMAP, filas e segurança',
