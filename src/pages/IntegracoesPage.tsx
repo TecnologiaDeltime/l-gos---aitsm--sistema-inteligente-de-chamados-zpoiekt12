@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, ExternalLink, Plug } from 'lucide-react'
+import { AlertTriangle, ExternalLink, Link2, Plug, Save, ShieldAlert } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useToast } from '@/hooks/use-toast'
 import { usePermissions } from '@/hooks/use-permissions'
 import { cn } from '@/lib/utils'
 
@@ -13,18 +16,20 @@ const NEXUS_URL_FALLBACK = 'https://nexus.deltime.com.br'
  * Lê a URL do Sistema Nexus de system_settings (registro key="global",
  * campo integrations_nexus_url). Fallback fixo para o endereço padrão.
  */
-async function fetchNexusUrl(): Promise<string> {
+async function fetchNexusUrl(): Promise<{ url: string; recordId: string | null }> {
   try {
     const records = await pb.collection('system_settings').getList<any>(1, 1, {
       filter: 'key = "global"',
       requestKey: null,
     })
-    const raw = (records.items[0]?.integrations_nexus_url || '').trim()
-    if (raw) return raw
+    const item = records.items[0]
+    const raw = (item?.integrations_nexus_url || '').trim()
+    if (raw) return { url: raw, recordId: item?.id ?? null }
+    return { url: NEXUS_URL_FALLBACK, recordId: item?.id ?? null }
   } catch (e) {
     console.warn('Erro ao ler integrations_nexus_url de system_settings:', e)
+    return { url: NEXUS_URL_FALLBACK, recordId: null }
   }
-  return NEXUS_URL_FALLBACK
 }
 
 /** Normaliza a URL do Nexus para uso em iframe/ancora (acrescenta https:// se faltar). */
@@ -35,21 +40,34 @@ function normalizeUrl(raw: string): string {
 }
 
 export default function IntegracoesPage() {
-  const { canView } = usePermissions()
+  const { canView, canEdit } = usePermissions()
+  const { toast } = useToast()
   const [nexusUrl, setNexusUrl] = useState<string>(NEXUS_URL_FALLBACK)
   const [loadingUrl, setLoadingUrl] = useState(true)
+  const [saving, setSaving] = useState(false)
   const [iframeLoaded, setIframeLoaded] = useState(false)
   const [embedBlocked, setEmbedBlocked] = useState(false)
+  // Valor do campo de edição (separa da URL em uso para não recarregar o iframe a cada tecla)
+  const [editValue, setEditValue] = useState<string>(NEXUS_URL_FALLBACK)
+  const [recordId, setRecordId] = useState<string | null>(null)
   // X-Frame-Options/CSP frame-ancestors: o onload do iframe NÃO dispara quando o
   // destino bloqueia o embed (a página é recusada antes de carregar). Um timer de
   // cortesia decide: onload ausente dentro da janela => provável bloqueio.
   const embedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
+  // Permissão de edição da URL do Nexus (item integrations_nexus_config do
+  // módulo 'integracoes', semeado pela migração 0740). Administrador tem sempre.
+  const canEditNexusUrl = canEdit('integracoes.integrations_nexus_config')
+
   useEffect(() => {
     let cancelled = false
     fetchNexusUrl()
-      .then((url) => {
-        if (!cancelled) setNexusUrl(normalizeUrl(url))
+      .then(({ url, recordId: id }) => {
+        if (cancelled) return
+        const normalized = normalizeUrl(url)
+        setNexusUrl(normalized)
+        setEditValue(normalized)
+        setRecordId(id)
       })
       .catch(() => {})
       .finally(() => {
@@ -78,6 +96,50 @@ export default function IntegracoesPage() {
     if (embedTimerRef.current) clearTimeout(embedTimerRef.current)
     setIframeLoaded(true)
     setEmbedBlocked(false)
+  }
+
+  /** Salva a URL em system_settings e aplica imediatamente (iframe + nova aba). */
+  const handleSaveUrl = async () => {
+    if (!canEditNexusUrl || saving) return
+
+    const raw = editValue.trim()
+    if (raw && !/^https?:\/\//i.test(raw)) {
+      toast({
+        title: 'URL inválida',
+        description: 'O endereço deve começar com http:// ou https://.',
+        variant: 'destructive',
+      })
+      return
+    }
+    // Campo vazio = volta ao fallback padrão
+    const finalValue = raw || NEXUS_URL_FALLBACK
+
+    setSaving(true)
+    try {
+      const payload = { key: 'global', integrations_nexus_url: finalValue }
+      if (recordId) {
+        await pb.collection('system_settings').update(recordId, payload)
+      } else {
+        const created = await pb.collection('system_settings').create(payload)
+        setRecordId(created.id)
+      }
+
+      const normalized = normalizeUrl(finalValue)
+      setNexusUrl(normalized)
+      setEditValue(normalized)
+      toast({
+        title: 'URL do Nexus atualizada',
+        description: `Endereço salvo: ${normalized}`,
+      })
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao salvar URL',
+        description: err?.message || 'Falha ao gravar o endereço nas configurações do sistema.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSaving(false)
+    }
   }
 
   // Abertura em nova aba via <a target="_blank"> (âncora real): navegação de
@@ -142,6 +204,47 @@ export default function IntegracoesPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {/* Configuração da URL — editável só por quem tem a permissão própria */}
+          <div className="space-y-2">
+            <Label htmlFor="nexus_url" className="text-sm font-medium flex items-center gap-2">
+              <Link2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              Endereço do Sistema Nexus
+            </Label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                id="nexus_url"
+                type="url"
+                inputMode="url"
+                autoComplete="off"
+                placeholder={NEXUS_URL_FALLBACK}
+                value={editValue}
+                onChange={(e) => setEditValue(e.target.value)}
+                readOnly={!canEditNexusUrl}
+                aria-readonly={!canEditNexusUrl}
+                disabled={loadingUrl}
+                className="font-mono flex-1"
+              />
+              {canEditNexusUrl && (
+                <Button onClick={handleSaveUrl} disabled={saving || loadingUrl} className="gap-2">
+                  <Save className="h-4 w-4" aria-hidden="true" />
+                  {saving ? 'Salvando…' : 'Salvar'}
+                </Button>
+              )}
+            </div>
+            {canEditNexusUrl ? (
+              <p className="text-xs text-muted-foreground">
+                Ao salvar, o endereço passa a valer imediatamente no painel abaixo e no botão de
+                nova aba. Vazio volta a usar o padrão {NEXUS_URL_FALLBACK}.
+              </p>
+            ) : (
+              <p className="text-xs text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                <ShieldAlert className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+                Somente leitura: seu perfil não tem a permissão "Configurar URL do Sistema Nexus"
+                (concedida em Perfis de Acesso).
+              </p>
+            )}
+          </div>
+
           {loadingUrl ? (
             <Skeleton className="h-[480px] w-full rounded-md" aria-label="Carregando Nexus" />
           ) : (
@@ -178,7 +281,7 @@ export default function IntegracoesPage() {
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            Endereço configurado:{' '}
+            Endereço em uso:{' '}
             <span className="font-mono break-all">{nexusUrl || NEXUS_URL_FALLBACK}</span> (campo{' '}
             <span className="font-mono">integrations_nexus_url</span> das configurações do sistema)
           </p>

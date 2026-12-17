@@ -1089,6 +1089,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         path: '/integracoes',
         defaultGranted: true,
       },
+      {
+        key: 'integrations_nexus_config',
+        label: 'Configurar URL do Sistema Nexus',
+        description:
+          'Editar o endereço do Sistema Nexus usado na tela /integracoes (iframe e nova aba)',
+        defaultGranted: false,
+      },
     ],
   },
   {
