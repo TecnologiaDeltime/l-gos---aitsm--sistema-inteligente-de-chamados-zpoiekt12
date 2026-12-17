@@ -2,6 +2,14 @@
 
 Registro de versões, tags e pontos de restauração do projeto LUIZ - Sistema ITSM de Chamados.
 
+## [v0.0.764] - 2026-12-17
+
+- **Versão**: 0.0.764 (commit `d0e4ece`)
+- **Escopo**: Varredura de consistência de SLA/horas — correções de congelamento de relógios e carimbo de SLA no servidor.
+- **Backend**:
+  - `on_ticket_resolve_consume_hours.js` no ar: congela todos os relógios no servidor também em status Encerrado (não só Resolvido) e resolução sem captura carimba `sla_response_at` no momento da resolução.
+- **Status**: QA limpo (setup, oxlint, tsc e build aprovados); backend deployado.
+
 ---
 
 ## [restore-point-v0.0.246] - 2026-10-31
