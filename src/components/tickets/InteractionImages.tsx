@@ -19,7 +19,7 @@ export interface InteractionImage {
 /** URL de download da imagem do anexo (autenticado via token do usuário). */
 export function interactionImageUrl(rec: InteractionImage, thumb = false) {
   return pb.files.getURL(
-    { collectionIdOrId: 'ticket_attachments', id: rec.id } as any,
+    { collectionName: 'ticket_attachments', id: rec.id } as any,
     rec.file,
     thumb ? { thumb: '300x300' } : {},
   )

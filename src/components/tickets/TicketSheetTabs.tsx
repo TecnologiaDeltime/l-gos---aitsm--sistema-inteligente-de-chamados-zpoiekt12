@@ -1,24 +1,14 @@
 import { useState } from 'react'
-import {
-  Clock,
-  Paperclip,
-  Loader2,
-  History,
-  MessageSquare,
-  Download,
-  Send,
-  Pencil,
-} from 'lucide-react'
+import { Paperclip, Loader2, History, MessageSquare, Download, Pencil } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { HHMMInput } from '@/components/ui/HHMMInput'
-import { ContextTip } from '@/components/ContextTip'
 import { getAttachmentFileUrl } from '@/services/attachments'
 import type { TicketAttachmentRecord } from '@/services/attachments'
 import type { TicketInteractionRecord } from '@/services/tickets'
-import { formatSeconds, parseHHMMToMinutes } from '@/lib/duration'
+import { formatSeconds } from '@/lib/duration'
+import { MarkdownLite } from '@/lib/markdown-lite'
+import { InteractionComposer } from '@/components/tickets/InteractionComposer'
+import { InteractionImages } from '@/components/tickets/InteractionImages'
 
 export interface HistoryRecord {
   id: string
@@ -46,6 +36,9 @@ interface TicketSheetTabsProps {
   newInteractionMinutes: string
   onNewInteractionChange: (value: string) => void
   onNewInteractionMinutesChange: (value: string) => void
+  /** Imagens pendentes do composer (coladas/arrastadas) — gravadas no envio. */
+  pendingImages: File[]
+  onPendingImagesChange: (files: File[]) => void
   onSendInteraction: () => void
   onAttach: (files: FileList | null) => void
 }
@@ -67,10 +60,16 @@ export function TicketSheetTabs({
   newInteractionMinutes,
   onNewInteractionChange,
   onNewInteractionMinutesChange,
+  pendingImages,
+  onPendingImagesChange,
   onSendInteraction,
   onAttach,
 }: TicketSheetTabsProps) {
   const [sendingAttachment, setSendingAttachment] = useState(false)
+
+  // Imagens da interação: anexos vinculados por `interaction`, em ordem de envio.
+  const imagesOf = (interactionId: string) =>
+    attachments.filter((a) => a.interaction === interactionId)
 
   return (
     <Tabs defaultValue="interactions">
@@ -130,7 +129,8 @@ export function TicketSheetTabs({
                 </span>
               </span>
             </div>
-            <p className="whitespace-pre-wrap text-sm">{it.content}</p>
+            <MarkdownLite text={it.content} className="text-sm leading-relaxed" />
+            <InteractionImages images={imagesOf(it.id)} />
           </div>
         ))}
         {/* GATE DE CAPTURA (v0.0.696): chamado aberto não capturado não mostra
@@ -143,44 +143,17 @@ export function TicketSheetTabs({
           </p>
         )}
         {!isClosed && !captureGateBlocked && (
-          <div className="space-y-2 pt-2">
-            <Textarea
+          <div className="pt-2">
+            <InteractionComposer
               value={newInteraction}
-              onChange={(e) => onNewInteractionChange(e.target.value)}
-              rows={3}
-              placeholder="Registrar uma interação (comentário interno ou para o cliente)..."
+              onChange={onNewInteractionChange}
+              minutes={newInteractionMinutes}
+              onMinutesChange={onNewInteractionMinutesChange}
+              pendingFiles={pendingImages}
+              onPendingFilesChange={onPendingImagesChange}
+              sending={sendingInteraction}
+              onSend={onSendInteraction}
             />
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1.5">
-                <Clock className="h-4 w-4 shrink-0 text-muted-foreground" />
-                <span className="whitespace-nowrap text-xs font-medium text-muted-foreground">
-                  Tempo&nbsp;(00:00)
-                </span>
-                <ContextTip
-                  label="Como lançar o tempo da interação"
-                  text="O tempo lançado aqui soma nas HORAS DE LOG do chamado. Digite só números — os dois-pontos aparecem sozinhos: 90 vira 01:30, 1030 vira 10:30. Deixe vazio para registrar a interação sem tempo."
-                  align="start"
-                />
-                <HHMMInput
-                  value={newInteractionMinutes}
-                  onChange={onNewInteractionMinutesChange}
-                  aria-label="Tempo da interação (horas e minutos)"
-                  className="w-24"
-                />
-              </div>
-              <Button
-                size="sm"
-                onClick={onSendInteraction}
-                disabled={sendingInteraction || !newInteraction.trim()}
-              >
-                {sendingInteraction ? (
-                  <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-                ) : (
-                  <Send className="mr-1 h-4 w-4" />
-                )}
-                Enviar Interação
-              </Button>
-            </div>
           </div>
         )}
       </TabsContent>

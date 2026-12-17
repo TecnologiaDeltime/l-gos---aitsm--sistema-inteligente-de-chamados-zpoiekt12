@@ -39,6 +39,7 @@ import {
 import pb from '@/lib/pocketbase/client'
 import { formatDateTime } from '@/lib/date-format'
 import { useToast } from '@/hooks/use-toast'
+import { InteractionImages, type InteractionImage } from '@/components/tickets/InteractionImages'
 
 interface TicketPublicDetailDialogProps {
   ticket: TicketRecord | null
@@ -101,6 +102,9 @@ export default function TicketPublicDetailDialog({
   const isWithinReopenWindow = !!(deadlineDate && now <= deadlineDate)
   const hasReopenExpired = !!(deadlineDate && now > deadlineDate)
 
+  // Imagens (ticket_attachments) de cada log pública, por id da interação
+  const [logImages, setLogImages] = useState<Record<string, InteractionImage[]>>({})
+
   // Carrega e inicializa dados
   const loadLogs = async () => {
     if (!ticket) return
@@ -108,6 +112,21 @@ export default function TicketPublicDetailDialog({
       setLoading(true)
       const data = await getTicketPublicLogs(ticket.id)
       setLogs(data)
+      // Carrega as imagens das logs em paralelo; falha de galeria não bloqueia a timeline
+      const results = await Promise.allSettled(
+        data.map(async (log) => {
+          const imgs = await pb.collection('ticket_attachments').getFullList<InteractionImage>({
+            filter: `interaction = "${log.id}"`,
+            sort: 'created',
+          })
+          return [log.id, imgs] as const
+        }),
+      )
+      const map: Record<string, InteractionImage[]> = {}
+      for (const r of results) {
+        if (r.status === 'fulfilled' && r.value[1].length) map[r.value[0]] = r.value[1]
+      }
+      setLogImages(map)
     } catch {
       toast({
         title: 'Erro ao carregar timeline',
@@ -641,6 +660,9 @@ export default function TicketPublicDetailDialog({
                       <p className="text-foreground whitespace-pre-wrap leading-relaxed text-xs">
                         {log.content}
                       </p>
+                      {logImages[log.id]?.length > 0 && (
+                        <InteractionImages images={logImages[log.id]} layout="row" />
+                      )}
                     </div>
                   )
                 })}

@@ -118,6 +118,9 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
   const [newInteraction, setNewInteraction] = useState('')
   const [newInteractionMinutes, setNewInteractionMinutes] = useState('')
   const [sendingInteraction, setSendingInteraction] = useState(false)
+  // Imagens pendentes do composer (coladas/arrastadas/anexadas) — gravadas
+  // como ticket_attachments vinculados à interação após o envio.
+  const [pendingImages, setPendingImages] = useState<File[]>([])
 
   const canPauseWorkCycle = canAccessItem('tickets', 'tickets_work_cycle_pause')
   const canUseAiReply = canAccessItem('tickets', 'tickets_ai_reply')
@@ -369,10 +372,13 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
 
   // ---- Interações com TEMPO (duration_minutes → horas de log do chamado) ----
   const handleSendInteraction = async () => {
-    if (!newInteraction.trim() || !user?.id) return
+    // content é obrigatório na coleção: log só de imagem recebe um texto mínimo.
+    const textContent = newInteraction.trim() || '(imagem anexada)'
+    if ((!newInteraction.trim() && pendingImages.length === 0) || !user?.id) return
     setSendingInteraction(true)
     try {
       const minutes = parseHHMMToMinutes(newInteractionMinutes)
+      let interactionId: string | null = null
       if (minutes !== null) {
         // GATE DE CATEGORIA (v0.0.697): sem Categoria + Atividade, interação
         // com tempo (log de horas) é recusada antes do gate de captura.
@@ -397,24 +403,48 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
         // Interação com tempo = log de horas: debita a franquia do cliente e
         // soma nas horas do chamado (work_hours/accompaniment_seconds) via a
         // rota de acompanhamento (/backend/v1/tickets/{id}/accompaniment).
-        await addAccompanimentHours(id!, {
-          content: newInteraction.trim(),
+        const res = await addAccompanimentHours(id!, {
+          content: textContent,
           duration_minutes: minutes,
         })
+        interactionId = res.interaction_id || null
       } else {
-        await createInteraction({
+        const created = await createInteraction({
           ticket: id!,
           author: user.id,
           type: 'Comentário',
-          content: newInteraction.trim(),
+          content: textContent,
           origin: 'interno',
         })
+        interactionId = created?.id || null
+      }
+      // Imagens do composer → ticket_attachments vinculados à interação.
+      // Falha de imagem NÃO derruba a interação: avisa e segue.
+      const failed: string[] = []
+      if (interactionId && pendingImages.length > 0) {
+        for (const file of pendingImages) {
+          try {
+            await uploadAttachment(id!, file, user.id, interactionId)
+          } catch {
+            failed.push(file.name)
+          }
+        }
+        setAttachments(await getTicketAttachments(id!))
       }
       setInteractions(await getTicketInteractions(id!))
       await refreshTicket()
       setNewInteraction('')
       setNewInteractionMinutes('')
-      toast({ title: 'Interação registrada' })
+      setPendingImages([])
+      toast(
+        failed.length
+          ? {
+              title: 'Interação registrada, mas algumas imagens falharam',
+              description: `Não foi possível anexar: ${failed.join(', ')}`,
+              variant: 'destructive',
+            }
+          : { title: 'Interação registrada' },
+      )
     } catch (err) {
       toast({
         title: 'Erro ao registrar interação',
@@ -651,6 +681,8 @@ export default function TicketDetail({ variant = 'page', ticketId, onDeleted }: 
             sendingInteraction={sendingInteraction}
             newInteraction={newInteraction}
             newInteractionMinutes={newInteractionMinutes}
+            pendingImages={pendingImages}
+            onPendingImagesChange={setPendingImages}
             onNewInteractionChange={setNewInteraction}
             onNewInteractionMinutesChange={setNewInteractionMinutes}
             onSendInteraction={handleSendInteraction}
