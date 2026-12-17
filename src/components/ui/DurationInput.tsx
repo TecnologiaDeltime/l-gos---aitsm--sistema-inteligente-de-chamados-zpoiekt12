@@ -9,6 +9,7 @@ import React, {
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { validateHHMMSS } from '@/lib/duration'
+import { useCursorRestore } from './use-cursor-restore'
 
 export interface DurationInputProps extends Omit<
   React.InputHTMLAttributes<HTMLInputElement>,
@@ -111,6 +112,16 @@ export function formatProgressiveDuration(raw: string): string {
   return `${digits.slice(0, 2)}:${digits.slice(2, 4)}:${digits.slice(4)}`
 }
 
+/**
+ * Campo de duração em HORAS:MINUTOS:SEGUNDOS (00:00:00) com ':' progressivo.
+ *
+ * Fluidez (correção do "cursor pula"): o cursor é restaurado SINCronamente no
+ * mesmo commit do React (useLayoutEffect, antes da pintura) — nunca depois,
+ * via requestAnimationFrame, que rodava após o navegador já ter reposicionado
+ * o cursor no fim do campo. O valor CRU mantido localmente (displayRef) é a
+ * fonte de verdade entre teclas: o valor do pai só é adotado fora do foco
+ * (carregamento, reset, normalização do próprio blur).
+ */
 export const DurationInput = forwardRef<HTMLInputElement, DurationInputProps>(
   (
     {
@@ -177,20 +188,15 @@ export const DurationInput = forwardRef<HTMLInputElement, DurationInputProps>(
       }
     }, [displayValue, requiredDuration])
 
+    const restoreAfterRender = useCursorRestore(inputRef, () => isFocusedRef.current)
+
     const updateValueWithCursor = useCallback(
       (newVal: string, desiredCursor: number) => {
         setDisplay(newVal)
+        restoreAfterRender(desiredCursor)
         onChange(newVal)
-        // Restaura o cursor após o commit do valor controlado (sem isso o
-        // navegador reposiciona o cursor para o fim a cada máscara aplicada).
-        requestAnimationFrame(() => {
-          if (inputRef.current && isFocusedRef.current) {
-            const clamped = Math.min(desiredCursor, newVal.length)
-            inputRef.current.setSelectionRange(clamped, clamped)
-          }
-        })
       },
-      [onChange, setDisplay],
+      [onChange, restoreAfterRender, setDisplay],
     )
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -372,23 +378,26 @@ export const DurationInput = forwardRef<HTMLInputElement, DurationInputProps>(
     }
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-      // Trata paste (colar) ou auto-fill
+      // Cobertura para teclados virtuais/IME (key "Unidentified"): o navegador
+      // já inseriu o texto — remascama PROGRESSIVAMENTE (sem completar HH:MM:SS
+      // no meio da digitação) preservando a posição relativa do cursor. A
+      // normalização completa acontece só no blur.
       const raw = e.target.value
       if (!raw) {
         updateValueWithCursor('', 0)
         return
       }
-
-      // Se colou formato completo ou com colons, normaliza
-      if (raw.includes(':') || raw.length >= 6) {
-        const normalized = normalizeDurationString(raw)
-        updateValueWithCursor(normalized, normalized.length)
-        return
-      }
-
-      // Dígitos colados
       const formatted = formatProgressiveDuration(raw)
-      updateValueWithCursor(formatted, formatted.length)
+      if (formatted === displayRef.current) return
+      const sel = e.target.selectionStart ?? raw.length
+      const digitsBeforeCursor = raw.slice(0, Math.max(0, sel - 1)).replace(/\D/g, '').length
+      let pos = 0
+      let seen = 0
+      while (pos < formatted.length && seen < digitsBeforeCursor + 1) {
+        if (/\d/.test(formatted[pos])) seen += 1
+        pos += 1
+      }
+      updateValueWithCursor(formatted, pos)
     }
 
     const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
@@ -438,30 +447,28 @@ export const DurationInput = forwardRef<HTMLInputElement, DurationInputProps>(
     const activeError = errorMessage || internalError
 
     return (
-      <div className="relative inline-flex flex-col">
-        <Input
-          ref={inputRef}
-          type="text"
-          inputMode="numeric"
-          autoComplete="off"
-          spellCheck={false}
-          value={displayValue}
-          onChange={handleChange}
-          onKeyDown={handleKeyDown}
-          onPaste={handlePaste}
-          onFocus={handleFocus}
-          onBlur={handleBlurInternal}
-          placeholder={placeholder}
-          disabled={disabled}
-          maxLength={8}
-          className={cn(
-            'font-mono tracking-wider',
-            activeError && 'border-red-500 focus-visible:ring-red-400',
-            className,
-          )}
-          {...rest}
-        />
-      </div>
+      <Input
+        ref={inputRef}
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        spellCheck={false}
+        value={displayValue}
+        onChange={handleChange}
+        onKeyDown={handleKeyDown}
+        onPaste={handlePaste}
+        onFocus={handleFocus}
+        onBlur={handleBlurInternal}
+        placeholder={placeholder}
+        disabled={disabled}
+        maxLength={8}
+        className={cn(
+          'font-mono tracking-wider',
+          activeError && 'border-red-500 focus-visible:ring-red-400',
+          className,
+        )}
+        {...rest}
+      />
     )
   },
 )

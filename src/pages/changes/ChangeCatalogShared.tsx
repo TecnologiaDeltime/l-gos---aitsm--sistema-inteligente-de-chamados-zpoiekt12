@@ -238,7 +238,8 @@ export function CatalogFormFields({
             id="catalog-sla"
             value={minutesToHHMM(form.sla_minutes)}
             placeholder="00:00"
-            onChange={(v) => setForm({ ...form, sla_minutes: parseHHMMToMinutes(v) ?? 0 })}
+            shortUnit="hours"
+            onChange={(v) => setForm({ ...form, sla_minutes: parseHHMMToMinutes(v, 'hours') ?? 0 })}
           />
           <p className="text-[11px] text-muted-foreground mt-1">
             {form.sla_minutes > 0 ? formatSlaMinutes(form.sla_minutes) : 'Sem SLA definido'}

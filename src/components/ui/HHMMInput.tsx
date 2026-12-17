@@ -8,7 +8,8 @@ import React, {
 } from 'react'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { maskHHMMInput, normalizeHHMMInput } from '@/lib/duration'
+import { maskHHMMInput, normalizeHHMMInput, type HHMMShortUnit } from '@/lib/duration'
+import { useCursorRestore } from './use-cursor-restore'
 
 export interface HHMMInputProps extends Omit<
   React.InputHTMLAttributes<HTMLInputElement>,
@@ -20,6 +21,12 @@ export interface HHMMInputProps extends Omit<
   onChange: (value: string) => void
   /** Se true, completa ao perder o foco: "5" -> "05:00", "45" -> "45:00", "053" -> "05:30". Padrão: true */
   normalizeOnBlur?: boolean
+  /**
+   * Significado de entradas curtas (1-2 dígitos) ao completar no blur:
+   * 'minutes' (padrão) = "45" -> "00:45", "90" -> "01:30" (tempo de interação/horas);
+   * 'hours' = "4" -> "04:00", "45" -> "45:00" (SLA dos catálogos).
+   */
+  shortUnit?: HHMMShortUnit
 }
 
 /**
@@ -36,6 +43,12 @@ const COLON_POS = 2
  * - Setas esquerda/direita pulam o ':' naturalmente (o ':' nunca fica sob o cursor).
  * - Ao perder o foco, completa com zeros: "45" -> "45:00", "053" -> "05:30".
  * - Colar "0530", "5:30", "5h30" etc. também normaliza.
+ *
+ * Fluidez (correção do "cursor pula"): o cursor é restaurado SINCronamente no
+ * mesmo commit do React (useLayoutEffect, antes da pintura) — nunca depois, via
+ * requestAnimationFrame, que rodava após o navegador já ter reposicionado o
+ * cursor no fim do campo. O estado interno (displayRef) é a fonte de verdade
+ * entre teclas: o valor do pai só é adotado quando o campo NÃO está em foco.
  */
 export const HHMMInput = forwardRef<HTMLInputElement, HHMMInputProps>(
   (
@@ -43,6 +56,7 @@ export const HHMMInput = forwardRef<HTMLInputElement, HHMMInputProps>(
       value,
       onChange,
       normalizeOnBlur = true,
+      shortUnit = 'minutes',
       className,
       onKeyDown,
       onBlur,
@@ -55,29 +69,42 @@ export const HHMMInput = forwardRef<HTMLInputElement, HHMMInputProps>(
     const inputRef = useRef<HTMLInputElement>(null)
     useImperativeHandle(ref, () => inputRef.current as HTMLInputElement)
 
-    const [display, setDisplay] = useState(value != null ? String(value) : '')
+    const stringified = value != null ? String(value) : ''
+
+    // Texto exibido — a fonte de verdade ENQUANTO digita (o pai ecoa o mesmo
+    // valor de volta, mas adotá-lo de novo não muda nada; e fora do foco o
+    // pai manda o valor normalizado/carregado, que é adotado).
+    const [display, setDisplayState] = useState(stringified)
+    const displayRef = useRef(stringified)
+    const isFocusedRef = useRef(false)
     const [isFocused, setIsFocused] = useState(false)
 
-    // Sincroniza com o valor externo quando o campo NÃO está em foco
+    const setDisplay = useCallback((next: string) => {
+      displayRef.current = next
+      setDisplayState(next)
+    }, [])
+
+    // Sincroniza com o valor externo SOMENTE fora do foco (load, reset,
+    // normalização do próprio blur). Em foco, o que foi digitado vence —
+    // evita o "eco" do estado do formulário reformatando a cada tecla.
     useEffect(() => {
-      if (!isFocused) setDisplay(value != null ? String(value) : '')
-    }, [value, isFocused])
+      if (!isFocusedRef.current && displayRef.current !== stringified) {
+        setDisplay(stringified)
+      }
+    }, [stringified, setDisplay])
+
+    const restoreAfterRender = useCursorRestore(inputRef, () => isFocusedRef.current)
 
     const commit = useCallback(
       (next: string, cursor: number) => {
         setDisplay(next)
+        // Nunca deixa o cursor parar em cima do ':' travado
+        const clamped = Math.min(Math.max(cursor, 0), next.length)
+        const pos = clamped === COLON_POS ? clamped - 1 : clamped
+        restoreAfterRender(pos)
         onChange(next)
-        requestAnimationFrame(() => {
-          const el = inputRef.current
-          if (el) {
-            const clamped = Math.min(Math.max(cursor, 0), next.length)
-            // Nunca deixa o cursor parar em cima do ':' travado
-            const pos = clamped === COLON_POS ? clamped - 1 : clamped
-            el.setSelectionRange(pos, pos)
-          }
-        })
       },
-      [onChange],
+      [onChange, restoreAfterRender, setDisplay],
     )
 
     const countDigits = (s: string) => s.replace(/\D/g, '').length
@@ -94,7 +121,7 @@ export const HHMMInput = forwardRef<HTMLInputElement, HHMMInputProps>(
 
       const selStart = el.selectionStart ?? 0
       const selEnd = el.selectionEnd ?? 0
-      const cur = display
+      const cur = displayRef.current
 
       // ':' digitado manualmente: ignora (o ':' já é desenhado pela máscara)
       if (e.key === ':') {
@@ -188,14 +215,34 @@ export const HHMMInput = forwardRef<HTMLInputElement, HHMMInputProps>(
         return
       }
 
-      // Bloqueia qualquer outro caractere (letras, hifen, espaço, etc.)
+      // Navegação e edição de sistema passam sem intervenção
+      if (
+        ['Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown'].includes(e.key) ||
+        e.key.length > 1
+      ) {
+        return
+      }
+
+      // Bloqueia qualquer outro caractere (letras, hífen, espaço, etc.)
       e.preventDefault()
     }
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-      // Cobertura para colar (paste vai pelo onPaste, mas autofill/IME vêm por aqui)
-      const formatted = maskHHMMInput(e.target.value)
-      commit(formatted, formatted.length)
+      // Cobertura para teclados virtuais/IME (key "Unidentified"): o navegador
+      // já inseriu o texto — remascara preservando a posição relativa do cursor.
+      const raw = e.target.value
+      const formatted = maskHHMMInput(raw)
+      if (formatted === displayRef.current) return
+      const sel = e.target.selectionStart ?? raw.length
+      const digitsBeforeCursor = raw.slice(0, Math.max(0, sel - 1)).replace(/\D/g, '').length
+      // Reposiciona o cursor após o último dígito inserido
+      let pos = 0
+      let seen = 0
+      while (pos < formatted.length && seen < digitsBeforeCursor + 1) {
+        if (/\d/.test(formatted[pos])) seen += 1
+        pos += 1
+      }
+      commit(formatted, pos)
     }
 
     const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
@@ -205,14 +252,16 @@ export const HHMMInput = forwardRef<HTMLInputElement, HHMMInputProps>(
     }
 
     const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+      isFocusedRef.current = true
       setIsFocused(true)
       onFocus?.(e)
     }
 
     const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+      isFocusedRef.current = false
       setIsFocused(false)
-      if (normalizeOnBlur && display.trim()) {
-        const normalized = normalizeHHMMInput(display)
+      if (normalizeOnBlur && displayRef.current.trim()) {
+        const normalized = normalizeHHMMInput(displayRef.current, shortUnit)
         setDisplay(normalized)
         onChange(normalized)
       }
