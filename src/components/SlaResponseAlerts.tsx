@@ -155,8 +155,10 @@ export function SlaResponseAlerts() {
         getTicket(ticketId)
           .then((t: TicketRecord) => {
             // Captura encerra o SLA Resposta: chamado já capturado não dispara
-            // (nem segue contando) o alerta de resposta.
+            // (nem segue contando) o alerta de resposta. Resolvido/Encerrado
+            // sem captura também não: o relógio parou no encerramento.
             if (t.sla_response_at) return
+            if (t.status === 'Resolvido' || t.status === 'Encerrado') return
             alert.title = t.title
             alert.deadline = t.sla_response_deadline
             alert.number = t.number

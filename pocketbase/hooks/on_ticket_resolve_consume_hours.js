@@ -64,8 +64,13 @@ onRecordAfterUpdateSuccess((e) => {
     }
   }
 
-  // Se passou para Resolvido e ainda não tem sla_solution_at, carimba o timestamp e encerra SLA
-  if (newStatus === 'Resolvido' && !record.getString('sla_solution_at')) {
+  // Se passou para Resolvido OU Encerrado e ainda não tem sla_solution_at,
+  // carimba o timestamp e encerra o SLA Solução (chamado pode ir direto para
+  // Encerrado sem passar por Resolvido — nada continua contando depois).
+  if (
+    (newStatus === 'Resolvido' || newStatus === 'Encerrado') &&
+    !record.getString('sla_solution_at')
+  ) {
     try {
       var nowIso = new Date().toISOString()
       record.set('sla_solution_at', nowIso)
@@ -85,6 +90,42 @@ onRecordAfterUpdateSuccess((e) => {
       }
       $app.save(record)
     } catch (_) {}
+  }
+
+  // Encerramento do SLA RESPOSTA sem captura: se o chamado vai para Resolvido/
+  // Encerrado sem nenhuma captura (sla_response_at vazio), a captura nunca vai
+  // acontecer — carimba o fim do SLA Resposta AGORA, senão o cronômetro de
+  // resposta continua contando para sempre na exibição e os alertas disparam.
+  if (
+    (newStatus === 'Resolvido' || newStatus === 'Encerrado') &&
+    !record.getString('sla_response_at')
+  ) {
+    try {
+      var nowRespIso = new Date().toISOString()
+      var nowRespTime = new Date(nowRespIso).getTime()
+      var createdRespStr = record.getString('created').trim().replace(' ', 'T')
+      if (createdRespStr && !/[Zz]|[+-]\d{2}:?\d{2}$/.test(createdRespStr)) createdRespStr += 'Z'
+      var createdRespTime = new Date(createdRespStr).getTime()
+      var elapsedRespSec =
+        !isNaN(createdRespTime) && nowRespTime >= createdRespTime
+          ? Math.max(0, Math.round((nowRespTime - createdRespTime) / 1000))
+          : 0
+      var respMet = true
+      var respDeadline = record.getString('sla_response_deadline')
+      if (respDeadline) {
+        var respDlTime = new Date(respDeadline).getTime()
+        if (!isNaN(respDlTime)) respMet = nowRespTime <= respDlTime
+      }
+      if (!record.getString('sla_response_start')) {
+        record.set('sla_response_start', nowRespIso)
+      }
+      record.set('sla_response_at', nowRespIso)
+      record.set('sla_response_time_seconds', elapsedRespSec)
+      record.set('sla_response_compliance', respMet ? 'Em conformidade' : 'Fora de conformidade')
+      $app.save(record)
+    } catch (rErr) {
+      $app.logger().error('on_ticket_resolve: stamp response SLA failed', 'error', rErr.message)
+    }
   }
 
   // Se o ticket foi REABERTO a partir de Resolvido/Encerrado:

@@ -84,7 +84,11 @@ export function computeSlaResponseStatus(
   // Captura ENCERRA o SLA Resposta: somente sla_response_at grava o fim.
   // sla_response_start é apenas a marca de INÍCIO do atendimento — enquanto
   // não houver captura, o SLA resposta continua contando.
-  const respondedAt = parseDatetime(ticket.sla_response_at)
+  // Chamado Resolvido/Encerrado SEM captura (legado ou resolvido direto): o
+  // relógio congela no encerramento (resolution_date) — nunca continua contando.
+  const respondedAt =
+    parseDatetime(ticket.sla_response_at) ??
+    (isResolvedStatus(ticket.status) ? parseDatetime(ticket.resolution_date) : null)
   if (respondedAt !== null) {
     return respondedAt <= deadline ? 'Dentro do Prazo' : 'Violado'
   }

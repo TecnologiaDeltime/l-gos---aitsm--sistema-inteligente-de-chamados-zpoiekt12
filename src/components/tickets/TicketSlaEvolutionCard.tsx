@@ -23,6 +23,7 @@ export function TicketSlaEvolutionCard({
   ticket,
   canViewHistory = false,
 }: TicketSlaEvolutionCardProps) {
+  const isClosed = ticket.status === 'Resolvido' || ticket.status === 'Encerrado'
   const showTimeline = useMemo(() => canViewHistory, [canViewHistory])
 
   return (
@@ -47,8 +48,10 @@ export function TicketSlaEvolutionCard({
         // Captura encerra o SLA Resposta: completedAt/frozen somente em
         // sla_response_at — sla_response_start é só o início do atendimento
         // (antes da captura o tempo restante continua contando).
-        completedAt={ticket.sla_response_at}
-        responseFrozenAt={ticket.sla_response_at}
+        // Resolvido/Encerrado sem captura: congela no encerramento, igual ao
+        // indicador da Fila e à regra do backend.
+        completedAt={ticket.sla_response_at || (isClosed ? ticket.resolution_date : undefined)}
+        responseFrozenAt={ticket.sla_response_at || (isClosed ? ticket.resolution_date : undefined)}
         createdAt={ticket.created}
         responseTimeSeconds={ticket.sla_response_time_seconds}
         compliance={ticket.sla_response_compliance}
