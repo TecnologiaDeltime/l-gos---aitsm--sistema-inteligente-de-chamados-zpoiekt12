@@ -684,7 +684,7 @@ export default function Layout() {
   // Integrações: acesso ao Sistema Nexus e outras ferramentas da organização
   const integracoesSubmenuItems = [
     {
-      label: 'Integrações',
+      label: 'Nexus',
       path: '/integracoes',
       icon: Plug,
       show: permissions.canAccessItem('integracoes', 'integrations_view'),

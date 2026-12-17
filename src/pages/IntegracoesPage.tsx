@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, ExternalLink, Plug } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { Button } from '@/components/ui/button'
@@ -74,15 +74,16 @@ export default function IntegracoesPage() {
     }
   }, [nexusUrl])
 
-  const handleIframeLoad = useCallback(() => {
+  const handleIframeLoad = () => {
     if (embedTimerRef.current) clearTimeout(embedTimerRef.current)
     setIframeLoaded(true)
     setEmbedBlocked(false)
-  }, [])
+  }
 
-  const openInNewTab = useCallback(() => {
-    window.open(nexusUrl, '_blank', 'noopener,noreferrer')
-  }, [nexusUrl])
+  // Abertura em nova aba via <a target="_blank"> (âncora real): navegação de
+  // link não é tratada como popup pelo navegador, ao contrário de window.open
+  // chamado dentro do handler de clique, que bloqueadores podem cancelar.
+  const nexusHref = normalizeUrl(nexusUrl || NEXUS_URL_FALLBACK)
 
   // Sem permissão integrations_view: aviso (a rota já é gated em App.tsx)
   if (!canView('integracoes.integrations_view') && !canView('integrations_view')) {
@@ -116,8 +117,7 @@ export default function IntegracoesPage() {
           </div>
         </div>
         <Button
-          type="button"
-          onClick={openInNewTab}
+          asChild
           size="lg"
           aria-label="Abrir Sistema Nexus em nova aba"
           className={cn(
@@ -126,8 +126,10 @@ export default function IntegracoesPage() {
               'ring-2 ring-amber-500 ring-offset-2 ring-offset-background animate-pulse',
           )}
         >
-          <ExternalLink className="h-4 w-4" aria-hidden="true" />
-          Abrir Sistema Nexus em nova aba
+          <a href={nexusHref} target="_blank" rel="noopener noreferrer">
+            <ExternalLink className="h-4 w-4" aria-hidden="true" />
+            Abrir Sistema Nexus em nova aba
+          </a>
         </Button>
       </div>
 
@@ -165,9 +167,11 @@ export default function IntegracoesPage() {
                     </strong>{' '}
                     acima para acessá-lo.
                   </p>
-                  <Button type="button" variant="outline" onClick={openInNewTab} className="gap-2">
-                    <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                    Abrir em nova aba
+                  <Button asChild variant="outline" className="gap-2">
+                    <a href={nexusHref} target="_blank" rel="noopener noreferrer">
+                      <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                      Abrir em nova aba
+                    </a>
                   </Button>
                 </div>
               )}
