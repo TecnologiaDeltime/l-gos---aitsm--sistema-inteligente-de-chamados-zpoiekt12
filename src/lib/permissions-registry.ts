@@ -1084,8 +1084,8 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
     items: [
       {
         key: 'integrations_view',
-        label: 'Integrações',
-        description: 'Acessar integrações do sistema',
+        label: 'Configuração de integração',
+        description: 'Acessar a tela de configuração das integrações do sistema',
         path: '/integracoes',
         defaultGranted: true,
       },

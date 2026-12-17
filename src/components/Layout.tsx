@@ -107,7 +107,9 @@ import { GlobalSearch } from '@/components/GlobalSearch'
 import { AiAssistantDrawer } from '@/components/AiAssistantDrawer'
 import { NewTicketToast } from '@/components/NewTicketToast'
 import { RefreshIndicator } from '@/components/RefreshIndicator'
+import pb from '@/lib/pocketbase/client'
 import { autoRegisterMenuItems } from '@/lib/permissions-registry'
+import { fetchNexusUrl, normalizeNexusUrl } from '@/lib/nexus-url'
 import { LogosMonogram } from '@/components/brand/LogosLogo'
 import { ChatTopBarIcon } from '@/components/chat/ChatTopBarIcon'
 
@@ -161,6 +163,20 @@ export default function Layout() {
   const [projectsMenuOpen, setProjectsMenuOpen] = useState(false)
   const [helpMenuOpen, setHelpMenuOpen] = useState(false)
   const [integracoesMenuOpen, setIntegracoesMenuOpen] = useState(false)
+  // URL do Sistema Nexus (system_settings.integrations_nexus_url) para o item Nexus do menu
+  const [nexusUrl, setNexusUrl] = useState<string>(() => normalizeNexusUrl(''))
+
+  useEffect(() => {
+    let cancelled = false
+    fetchNexusUrl()
+      .then(({ url }) => {
+        if (!cancelled) setNexusUrl(normalizeNexusUrl(url))
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     if (user) {
@@ -681,12 +697,15 @@ export default function Layout() {
   const helpGroupVisible =
     !permissions.isModuleHidden('help') && helpSubmenuItems.some((i) => i.show)
 
-  // Integrações: acesso ao Sistema Nexus e outras ferramentas da organização
+  // Integrações: acesso ao Sistema Nexus e outras ferramentas da organização.
+  // O item Nexus abre DIRETO a URL do Nexus em nova aba (system_settings
+  // integrations_nexus_url, com fallback); a tela de configuração fica em /integracoes.
   const integracoesSubmenuItems = [
     {
       label: 'Nexus',
-      path: '/integracoes',
+      path: nexusUrl,
       icon: Plug,
+      external: true,
       show: permissions.canAccessItem('integracoes', 'integrations_view'),
     },
   ]

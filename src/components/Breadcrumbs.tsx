@@ -55,6 +55,7 @@ const NAV_GROUPS: { label: string; prefixes: string[]; root: string }[] = [
   { label: 'Pesquisa de Satisfação', prefixes: ['/satisfaction'], root: '/satisfaction' },
   { label: 'Equipes', prefixes: ['/team'], root: '/team' },
   { label: 'Ajuda', prefixes: ['/ajuda'], root: '/ajuda' },
+  { label: 'Integrações', prefixes: ['/integracoes'], root: '/integracoes' },
 ]
 
 /** Rótulo por rota exata — mesmos rótulos do menu lateral e das páginas. */
@@ -169,6 +170,8 @@ const PATH_LABELS: Record<string, string> = {
   '/satisfaction': 'Pesquisa de Satisfação',
   '/suggestions': 'Sugestões',
   '/ajuda': 'Central de Ajuda',
+  // Integrações (tela de configuração da integração Nexus)
+  '/integracoes': 'Configuração de integração',
 }
 
 /** Variantes com ?tab= — mesmos rótulos dos itens de menu que apontam para abas. */

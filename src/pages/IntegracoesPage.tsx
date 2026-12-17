@@ -9,35 +9,10 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useToast } from '@/hooks/use-toast'
 import { usePermissions } from '@/hooks/use-permissions'
 import { cn } from '@/lib/utils'
+import { NEXUS_URL_FALLBACK, fetchNexusUrl, normalizeNexusUrl } from '@/lib/nexus-url'
 
-const NEXUS_URL_FALLBACK = 'https://nexus.deltime.com.br'
-
-/**
- * Lê a URL do Sistema Nexus de system_settings (registro key="global",
- * campo integrations_nexus_url). Fallback fixo para o endereço padrão.
- */
-async function fetchNexusUrl(): Promise<{ url: string; recordId: string | null }> {
-  try {
-    const records = await pb.collection('system_settings').getList<any>(1, 1, {
-      filter: 'key = "global"',
-      requestKey: null,
-    })
-    const item = records.items[0]
-    const raw = (item?.integrations_nexus_url || '').trim()
-    if (raw) return { url: raw, recordId: item?.id ?? null }
-    return { url: NEXUS_URL_FALLBACK, recordId: item?.id ?? null }
-  } catch (e) {
-    console.warn('Erro ao ler integrations_nexus_url de system_settings:', e)
-    return { url: NEXUS_URL_FALLBACK, recordId: null }
-  }
-}
-
-/** Normaliza a URL do Nexus para uso em iframe/ancora (acrescenta https:// se faltar). */
-function normalizeUrl(raw: string): string {
-  const trimmed = (raw || '').trim()
-  if (!trimmed) return NEXUS_URL_FALLBACK
-  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
-}
+/** Página de configuração da integração Nexus (/integracoes). */
+const PAGE_TITLE = 'Configuração de integração'
 
 export default function IntegracoesPage() {
   const { canView, canEdit } = usePermissions()
@@ -64,7 +39,7 @@ export default function IntegracoesPage() {
     fetchNexusUrl()
       .then(({ url, recordId: id }) => {
         if (cancelled) return
-        const normalized = normalizeUrl(url)
+        const normalized = normalizeNexusUrl(url)
         setNexusUrl(normalized)
         setEditValue(normalized)
         setRecordId(id)
@@ -124,7 +99,7 @@ export default function IntegracoesPage() {
         setRecordId(created.id)
       }
 
-      const normalized = normalizeUrl(finalValue)
+      const normalized = normalizeNexusUrl(finalValue)
       setNexusUrl(normalized)
       setEditValue(normalized)
       toast({
@@ -145,7 +120,7 @@ export default function IntegracoesPage() {
   // Abertura em nova aba via <a target="_blank"> (âncora real): navegação de
   // link não é tratada como popup pelo navegador, ao contrário de window.open
   // chamado dentro do handler de clique, que bloqueadores podem cancelar.
-  const nexusHref = normalizeUrl(nexusUrl || NEXUS_URL_FALLBACK)
+  const nexusHref = normalizeNexusUrl(nexusUrl || NEXUS_URL_FALLBACK)
 
   // Sem permissão integrations_view: aviso (a rota já é gated em App.tsx)
   if (!canView('integracoes.integrations_view') && !canView('integrations_view')) {
@@ -153,7 +128,7 @@ export default function IntegracoesPage() {
       <div className="p-6 md:p-8 space-y-4 max-w-3xl mx-auto">
         <div className="flex items-center gap-3">
           <Plug className="h-6 w-6 text-primary" aria-hidden="true" />
-          <h1 className="text-2xl font-semibold">Integrações</h1>
+          <h1 className="text-2xl font-semibold">{PAGE_TITLE}</h1>
         </div>
         <p className="text-sm text-muted-foreground">
           Seu perfil de acesso não tem permissão para abrir esta tela. Solicite ao administrador do
@@ -172,9 +147,9 @@ export default function IntegracoesPage() {
             <Plug className="h-5 w-5 text-primary" aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <h1 className="text-xl md:text-2xl font-semibold truncate">Integrações</h1>
+            <h1 className="text-xl md:text-2xl font-semibold truncate">{PAGE_TITLE}</h1>
             <p className="text-sm text-muted-foreground">
-              Acesso ao Sistema Nexus e outras integrações da organização
+              Configuração do endereço de acesso ao Sistema Nexus
             </p>
           </div>
         </div>
