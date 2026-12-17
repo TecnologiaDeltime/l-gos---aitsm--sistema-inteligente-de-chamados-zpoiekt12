@@ -16,12 +16,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Loader2, CheckCircle2 } from 'lucide-react'
+import { Loader2, CheckCircle2, Sparkles } from 'lucide-react'
 import { getActiveTemplates, TicketTemplateRecord } from '@/services/ticket-templates'
 import { updateTicket } from '@/services/tickets'
 import pb from '@/lib/pocketbase/client'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/hooks/use-auth'
+import { usePermissions } from '@/hooks/use-permissions'
+import { AiTextProofreadPanel } from '@/components/AiTextProofreadPanel'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
 
 interface ResolveTicketDialogProps {
@@ -39,6 +41,8 @@ export function ResolveTicketDialog({
 }: ResolveTicketDialogProps) {
   const { user } = useAuth()
   const { toast } = useToast()
+  const { canEdit } = usePermissions()
+  const canProofread = canEdit('tickets.tickets_ai_text_review')
   const [solution, setSolution] = useState('')
   const [templates, setTemplates] = useState<TicketTemplateRecord[]>([])
   const [selectedTemplate, setSelectedTemplate] = useState<TicketTemplateRecord | null>(null)
@@ -139,9 +143,17 @@ export function ResolveTicketDialog({
             </p>
           )}
           <div className="space-y-1.5">
-            <Label className="text-sm font-medium">
-              Solução <span className="text-red-500">*</span>
-            </Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label className="text-sm font-medium">
+                Solução <span className="text-red-500">*</span>
+              </Label>
+              {canProofread && (
+                <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                  <Sparkles className="h-3 w-3" aria-hidden="true" />
+                  Revisão por IA disponível
+                </span>
+              )}
+            </div>
             <Textarea
               value={solution}
               onChange={(e) => {
@@ -151,6 +163,18 @@ export function ResolveTicketDialog({
               rows={6}
               placeholder="Descreva a solução aplicada ao chamado (mínimo 10 caracteres)..."
             />
+            {canProofread && solution.trim() && (
+              <AiTextProofreadPanel
+                value={solution}
+                onApply={(corrected) => {
+                  setSolution(corrected)
+                  setError('')
+                }}
+                kind="resolution"
+                buttonLabel="Revisar solução com IA (correção de texto)"
+                buttonClassName="h-7 w-7"
+              />
+            )}
             {error && <p className="text-xs text-red-500">{error}</p>}
             <p className="text-xs text-slate-400">{solution.trim().length} caracteres</p>
           </div>
