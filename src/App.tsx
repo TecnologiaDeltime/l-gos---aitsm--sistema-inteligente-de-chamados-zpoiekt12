@@ -131,6 +131,7 @@ import AlertAuditPage from '@/pages/reports/AlertAuditPage'
 import AssetAutomationLogsPage from '@/pages/reports/AssetAutomationLogsPage'
 import ImplementedFeaturesReport from '@/pages/reports/ImplementedFeaturesReport'
 import PeriodClosingPage from '@/pages/reports/PeriodClosingPage'
+import IntegracoesPage from '@/pages/IntegracoesPage'
 import ZabbixReportPage from '@/pages/reports/ZabbixReportPage'
 import ChangesReportPage from '@/pages/reports/ChangesReportPage'
 import ChangeNormalTemplates from '@/pages/changes/ChangeNormalTemplates'
@@ -290,6 +291,14 @@ const App = () => (
                       requiredItem="chat_attendance_view"
                     >
                       <ChatCentralPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/integracoes"
+                  element={
+                    <ProtectedRoute requiredModule="integracoes" requiredItem="integrations_view">
+                      <IntegracoesPage />
                     </ProtectedRoute>
                   }
                 />
@@ -478,6 +487,14 @@ const App = () => (
                   element={
                     <ProtectedRoute requiredModule="reports" requiredItem="period_closing_report">
                       <PeriodClosingPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/integracoes"
+                  element={
+                    <ProtectedRoute requiredModule="integracoes" requiredItem="integrations_view">
+                      <IntegracoesPage />
                     </ProtectedRoute>
                   }
                 />

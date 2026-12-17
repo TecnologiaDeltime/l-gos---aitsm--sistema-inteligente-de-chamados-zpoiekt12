@@ -73,6 +73,7 @@ import {
   CalendarCheck2,
   Radar,
   Headset,
+  Plug,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/use-auth'
 import { getUserAvatarUrl } from '@/lib/avatar'
@@ -159,6 +160,7 @@ export default function Layout() {
   const [knowledgeMenuOpen, setKnowledgeMenuOpen] = useState(false)
   const [projectsMenuOpen, setProjectsMenuOpen] = useState(false)
   const [helpMenuOpen, setHelpMenuOpen] = useState(false)
+  const [integracoesMenuOpen, setIntegracoesMenuOpen] = useState(false)
 
   useEffect(() => {
     if (user) {
@@ -679,6 +681,18 @@ export default function Layout() {
   const helpGroupVisible =
     !permissions.isModuleHidden('help') && helpSubmenuItems.some((i) => i.show)
 
+  // Integrações: acesso ao Sistema Nexus e outras ferramentas da organização
+  const integracoesSubmenuItems = [
+    {
+      label: 'Integrações',
+      path: '/integracoes',
+      icon: Plug,
+      show: permissions.canAccessItem('integracoes', 'integrations_view'),
+    },
+  ]
+  const integracoesGroupVisible =
+    !permissions.isModuleHidden('integracoes') && integracoesSubmenuItems.some((i) => i.show)
+
   const adminSubmenuItems = [
     {
       label: 'Operadores',
@@ -961,6 +975,7 @@ export default function Layout() {
   autoRegisterMenuItems('admin', 'Administração', adminSubmenuItems)
   autoRegisterMenuItems('settings', 'Administração', configuracoesSubmenuItems)
   autoRegisterMenuItems('help', 'Operações & Gestão', helpSubmenuItems)
+  autoRegisterMenuItems('integracoes', 'Administração', integracoesSubmenuItems)
 
   const configuracoesGroupVisible =
     !permissions.isModuleHidden('settings') && configuracoesSubmenuItems.some((i) => i.show)
@@ -1486,6 +1501,16 @@ export default function Layout() {
             items: helpSubmenuItems,
             isOpen: helpMenuOpen,
             onToggle: () => setHelpMenuOpen(!helpMenuOpen),
+          })}
+
+        {integracoesGroupVisible &&
+          renderNavGroup({
+            key: 'integracoes-group',
+            label: 'Integrações',
+            icon: Plug,
+            items: integracoesSubmenuItems,
+            isOpen: integracoesMenuOpen,
+            onToggle: () => setIntegracoesMenuOpen(!integracoesMenuOpen),
           })}
       </nav>
 
