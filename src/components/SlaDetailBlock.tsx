@@ -1,7 +1,9 @@
-import { PauseCircle } from 'lucide-react'
+import { CheckCircle2, PauseCircle } from 'lucide-react'
 import { SlaProgressBar } from './SlaProgressBar'
 import { SlaStatusBadge } from './SlaStatusBadge'
-import { formatDeadline, computeRemainingUsefulTime } from '@/lib/sla-status'
+import { formatDeadline, computeRemainingUsefulTime, usefulSlaPercent } from '@/lib/sla-status'
+import { parseDatetime } from '@/lib/business-hours'
+import { formatSeconds } from '@/lib/duration'
 import { useCompanyBusinessHours } from '@/hooks/use-company-business-hours'
 import { useMinuteTick } from '@/hooks/use-minute-tick'
 
@@ -31,9 +33,9 @@ export function SlaDetailBlock({
   respondedAt,
   completedAt,
   responseFrozenAt,
-  createdAt: _createdAt,
-  responseTimeSeconds: _responseTimeSeconds,
-  compliance: _compliance,
+  createdAt,
+  responseTimeSeconds,
+  compliance,
   pausedAt,
   pauseTotalMinutes,
   totalPauseMinutes,
@@ -41,10 +43,37 @@ export function SlaDetailBlock({
   const label = type === 'response' ? 'Resposta' : 'Solução'
   const { week, holidays } = useCompanyBusinessHours()
   const nowMs = useMinuteTick()
+
+  // Congelamento do relógio (v0.0.767): captura encerra o SLA Resposta
+  // (sla_response_at) e Resolvido/Encerrado encerra o SLA Solução
+  // (sla_solution_at/resolution_date). O "agora" efetivo = min(agora, fim) —
+  // a barra para de contar no instante do encerramento, em qualquer tela.
+  const frozenAt = type === 'response' ? responseFrozenAt || completedAt : completedAt || undefined
+
   const remaining =
     status !== 'Pausado' && status !== 'Não definido' && !completedAt
       ? computeRemainingUsefulTime(deadline, week, holidays, nowMs)
       : null
+
+  // SLA encerrado (captura/resolução): em vez do tempo restante (que não
+  // existe mais), mostra o que DECORREU até o encerramento — percentual útil
+  // consumido nesse instante + rótulo de conformidade. Nunca fica em branco.
+  const frozenMs = frozenAt ? parseDatetime(frozenAt) : null
+  const percentConsumed =
+    completedAt && frozenMs !== null
+      ? usefulSlaPercent(deadline, createdAt, week ? { week, holidays } : undefined, frozenMs)
+      : null
+  const consumedLabel =
+    percentConsumed !== null ? `${Math.round(percentConsumed)}% do tempo útil consumido` : null
+  const complianceLabel =
+    typeof compliance === 'string' && compliance.trim()
+      ? compliance.trim()
+      : typeof compliance === 'number' && Number.isFinite(compliance)
+        ? compliance <= 1
+          ? `Conformidade: ${Math.round(compliance * 100)}%`
+          : `Conformidade: ${compliance}`
+        : null
+  const frozenSummary = [consumedLabel, complianceLabel].filter(Boolean).join(' · ')
 
   // Fora do expediente (janela carregada): relógio PAUSADO, nunca "Vencido".
   const pausedOutsideWindow = Boolean(remaining?.outsideWindow && week)
@@ -65,11 +94,12 @@ export function SlaDetailBlock({
       </div>
       <SlaProgressBar
         deadline={deadline}
-        createdAt={_createdAt}
+        createdAt={createdAt}
         status={status}
-        // Captura encerra o SLA Resposta: barra congela em sla_response_at
+        // Captura encerra o SLA Resposta (sla_response_at) e Resolvido/
+        // Encerrado encerra o SLA Solução: barra congela no instante do fim
         // (min(now, frozenAt) no cálculo do percentual útil).
-        frozenAt={type === 'response' ? responseFrozenAt : undefined}
+        frozenAt={frozenAt}
         paused={pausedOutsideWindow || status === 'Pausado'}
         pausedResumeText={resumeText}
         businessHours={week}
@@ -110,11 +140,33 @@ export function SlaDetailBlock({
               SLA pausado — prazo congelado
             </p>
           )}
-          {!completedAt && status !== 'Pausado' && status !== 'Não definido' && remaining?.text && (
-            <p className="flex items-center gap-1 text-xs font-medium">
-              <span>{remaining.text}</span>
-            </p>
-          )}
+          {completedAt
+            ? // SLA encerrado: resumo congelado (tempo consumido até o fim +
+              // conformidade) — nunca em branco. responseTimeSeconds do servidor
+              // tem prioridade quando existir (carimbo oficial da captura).
+              frozenSummary && (
+                <p className="flex items-center gap-1 text-xs font-medium">
+                  <CheckCircle2
+                    className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {typeof responseTimeSeconds === 'number' && responseTimeSeconds > 0
+                      ? `${formatSeconds(responseTimeSeconds)} até a resposta${
+                          complianceLabel ? ` · ${complianceLabel}` : ''
+                        }`
+                      : frozenSummary}
+                  </span>
+                </p>
+              )
+            : !completedAt &&
+              status !== 'Pausado' &&
+              status !== 'Não definido' &&
+              remaining?.text && (
+                <p className="flex items-center gap-1 text-xs font-medium">
+                  <span>{remaining.text}</span>
+                </p>
+              )}
         </>
       )}
     </div>

@@ -68,10 +68,12 @@ export function TicketSummaryPanel({ ticket, onClose }: TicketSummaryPanelProps)
 
   const operatorName = ticket.expand?.assigned_to?.name || 'Não atribuído'
   const companyName = ticket.expand?.company?.trade_name || ticket.expand?.company?.name || '-'
-  const resolvedAt =
-    ticket.status === 'Resolvido' || ticket.status === 'Encerrado'
-      ? ticket.resolution_date || ticket.sla_solution_at
-      : undefined
+  const isClosed = ticket.status === 'Resolvido' || ticket.status === 'Encerrado'
+  const resolvedAt = isClosed ? ticket.resolution_date || ticket.sla_solution_at : undefined
+  // Fim do SLA Solução: carimbo do servidor — resolução quando finalizado.
+  const solutionCompletedAt = ticket.sla_solution_at || (isClosed ? resolvedAt : undefined)
+  // Fim do SLA Resposta: captura; finalizado sem captura congela no encerramento.
+  const responseCompletedAt = ticket.sla_response_at || (isClosed ? resolvedAt : undefined)
 
   return (
     <div className="flex h-full flex-col rounded-xl border bg-white shadow-sm dark:bg-slate-900">
@@ -127,7 +129,7 @@ export function TicketSummaryPanel({ ticket, onClose }: TicketSummaryPanelProps)
                 type="response"
                 status={computeSlaResponseStatus(ticket)}
                 deadline={ticket.sla_response_deadline}
-                completedAt={ticket.sla_response_at}
+                completedAt={responseCompletedAt}
               />
               <span className="text-xs text-muted-foreground">
                 {formatDeadline(ticket.sla_response_deadline)}
@@ -137,7 +139,7 @@ export function TicketSummaryPanel({ ticket, onClose }: TicketSummaryPanelProps)
               type="response"
               status={computeSlaResponseStatus(ticket)}
               deadline={ticket.sla_response_deadline}
-              completedAt={ticket.sla_response_at}
+              completedAt={responseCompletedAt}
               // Captura encerra o SLA Resposta: barra congela no instante da captura.
               responseFrozenAt={ticket.sla_response_at}
               createdAt={ticket.created}
@@ -147,7 +149,7 @@ export function TicketSummaryPanel({ ticket, onClose }: TicketSummaryPanelProps)
                 type="solution"
                 status={computeSlaSolutionStatus(ticket)}
                 deadline={ticket.sla_solution_deadline}
-                completedAt={ticket.sla_solution_at}
+                completedAt={solutionCompletedAt}
               />
               <span className="text-xs text-muted-foreground">
                 {formatDeadline(ticket.sla_solution_deadline)}
@@ -157,7 +159,7 @@ export function TicketSummaryPanel({ ticket, onClose }: TicketSummaryPanelProps)
               type="solution"
               status={computeSlaSolutionStatus(ticket)}
               deadline={ticket.sla_solution_deadline}
-              completedAt={ticket.sla_solution_at}
+              completedAt={solutionCompletedAt}
               createdAt={ticket.created}
               totalPauseMinutes={ticket.sla_pause_total_minutes || 0}
             />
