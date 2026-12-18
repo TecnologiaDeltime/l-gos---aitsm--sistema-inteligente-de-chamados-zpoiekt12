@@ -8,7 +8,7 @@ import React, {
 } from 'react'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { maskHHMMInput, normalizeHHMMInput, type HHMMShortUnit } from '@/lib/duration'
+import { maskHHMMInput, normalizeHHMMInput } from '@/lib/duration'
 import { useCursorRestore } from './use-cursor-restore'
 
 export interface HHMMInputProps extends Omit<
@@ -21,12 +21,6 @@ export interface HHMMInputProps extends Omit<
   onChange: (value: string) => void
   /** Se true, completa ao perder o foco: "5" -> "05:00", "45" -> "45:00", "053" -> "05:30". Padrão: true */
   normalizeOnBlur?: boolean
-  /**
-   * Significado de entradas curtas (1-2 dígitos) ao completar no blur:
-   * 'minutes' (padrão) = "45" -> "00:45", "90" -> "01:30" (tempo de interação/horas);
-   * 'hours' = "4" -> "04:00", "45" -> "45:00" (SLA dos catálogos).
-   */
-  shortUnit?: HHMMShortUnit
 }
 
 /**
@@ -56,7 +50,6 @@ export const HHMMInput = forwardRef<HTMLInputElement, HHMMInputProps>(
       value,
       onChange,
       normalizeOnBlur = true,
-      shortUnit = 'minutes',
       className,
       onKeyDown,
       onBlur,
@@ -261,7 +254,7 @@ export const HHMMInput = forwardRef<HTMLInputElement, HHMMInputProps>(
       isFocusedRef.current = false
       setIsFocused(false)
       if (normalizeOnBlur && displayRef.current.trim()) {
-        const normalized = normalizeHHMMInput(displayRef.current, shortUnit)
+        const normalized = normalizeHHMMInput(displayRef.current)
         setDisplay(normalized)
         onChange(normalized)
       }

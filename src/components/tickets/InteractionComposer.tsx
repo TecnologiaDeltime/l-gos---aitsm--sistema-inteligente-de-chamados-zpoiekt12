@@ -283,7 +283,7 @@ export function InteractionComposer({
           {!compact && (
             <ContextTip
               label="Como lançar o tempo da interação"
-              text="O tempo lançado aqui soma nas HORAS DE LOG do chamado. Digite só números — os dois-pontos aparecem sozinhos: 90 vira 01:30, 1030 vira 10:30. Deixe vazio para registrar a interação sem tempo."
+              text="O tempo lançado aqui soma nas HORAS DE LOG do chamado. Formato HH:MM: digite primeiro a hora e depois os minutos (0130 vira 01:30, 1030 vira 10:30). Os dois-pontos aparecem sozinhos. Deixe vazio para registrar a interação sem tempo."
               align="start"
             />
           )}

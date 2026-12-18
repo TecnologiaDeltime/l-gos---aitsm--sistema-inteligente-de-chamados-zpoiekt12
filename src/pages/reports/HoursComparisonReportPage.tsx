@@ -7,6 +7,7 @@ import {
   type HoursComparisonReport,
 } from '@/services/hours-comparison-report'
 import { downloadCsv } from '@/services/hours-integrity-reports'
+import { formatHoursToHHMMSS } from '@/lib/duration'
 import { getActiveCompanies, type CompanyRecord } from '@/services/companies'
 import {
   Select,
@@ -54,7 +55,14 @@ import {
   YAxis,
 } from 'recharts'
 
+/** Horas em formato hh:mm:ss (negativo com sinal). Ex.: 1.5 -> "01:30:00". */
 function fmtHours(v: number): string {
+  const sign = v < 0 ? '-' : ''
+  return sign + formatHoursToHHMMSS(Math.abs(v))
+}
+
+/** Horas em decimal pt-BR com 2 casas. Ex.: 1.5 -> "1,50". */
+function fmtDecimal(v: number): string {
   return v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
@@ -170,25 +178,27 @@ export default function HoursComparisonReportPage() {
     [report, filteredRows],
   )
 
-  const exportTableCsv = () => {
+  const exportTableCsv = (format: 'hms' | 'decimal') => {
     if (!report) return
     // CSV exporta o recorte em exibição (cliente filtrado, se houver).
+    // Modo decimal: somente "Horas utilizadas" vira decimal; os demais campos seguem hh:mm:ss.
+    const fmtUsed = format === 'decimal' ? fmtDecimal : fmtHours
     const headers = [
       'Cliente',
       'Contrato',
       'Horas contratadas',
-      'Horas utilizadas',
+      format === 'decimal' ? 'Horas utilizadas (decimal)' : 'Horas utilizadas',
       'Saldo',
       'Situação',
     ]
     downloadCsv(
-      `comparativo-horas-${refMonth || 'atual'}${csvSuffix}.csv`,
+      `comparativo-horas-${refMonth || 'atual'}${format === 'decimal' ? '-decimal' : ''}${csvSuffix}.csv`,
       headers,
       filteredRows.map((r) => [
         r.companyName,
         r.contractNumber || '—',
         fmtHours(r.contractedHours),
-        fmtHours(r.usedHours),
+        fmtUsed(r.usedHours),
         fmtHours(r.balance),
         r.contractedHours <= 0
           ? 'Sem contrato ativo'
@@ -231,9 +241,17 @@ export default function HoursComparisonReportPage() {
             <RefreshCw className={'mr-2 h-4 w-4' + (loading ? ' animate-spin' : '')} />
             Atualizar
           </Button>
-          <Button onClick={exportTableCsv} disabled={loading || !report?.rows.length}>
+          <Button onClick={() => exportTableCsv('hms')} disabled={loading || !report?.rows.length}>
             <Download className="mr-2 h-4 w-4" />
-            Exportar CSV
+            Exportar CSV (hh:mm:ss)
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => exportTableCsv('decimal')}
+            disabled={loading || !report?.rows.length}
+          >
+            <Download className="mr-2 h-4 w-4" />
+            Exportar CSV (horas utilizadas em decimal)
           </Button>
         </div>
       </div>
@@ -311,7 +329,7 @@ export default function HoursComparisonReportPage() {
                 <CardTitle className="text-sm font-medium">Horas contratadas (vigente)</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">{fmtHours(totals.contracted)}h</div>
+                <div className="text-2xl font-bold">{fmtHours(totals.contracted)}</div>
               </CardContent>
             </Card>
             <Card>
@@ -319,7 +337,7 @@ export default function HoursComparisonReportPage() {
                 <CardTitle className="text-sm font-medium">Horas utilizadas (12 meses)</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">{fmtHours(totals.used)}h</div>
+                <div className="text-2xl font-bold">{fmtHours(totals.used)}</div>
               </CardContent>
             </Card>
             <Card className="border-red-200/60 bg-red-50/60 dark:border-red-900/40 dark:bg-red-950/20">
@@ -471,8 +489,13 @@ export default function HoursComparisonReportPage() {
                       >
                         <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                         <XAxis dataKey="month" fontSize={11} tickLine={false} />
-                        <YAxis fontSize={11} tickLine={false} axisLine={false} />
-                        <Tooltip formatter={(v: number) => `${fmtHours(Number(v))}h`} />
+                        <YAxis
+                          fontSize={11}
+                          tickLine={false}
+                          axisLine={false}
+                          tickFormatter={(v: number) => fmtHours(Number(v))}
+                        />
+                        <Tooltip formatter={(v: number) => fmtHours(Number(v))} />
                         <Legend />
                         <Line
                           type="monotone"
@@ -513,7 +536,7 @@ export function MonthlyBarPreview({ row }: { row: CompanyHoursRow }) {
           }))}
         >
           <XAxis dataKey="month" fontSize={10} />
-          <Tooltip formatter={(v: number) => `${fmtHours(Number(v))}h`} />
+          <Tooltip formatter={(v: number) => fmtHours(Number(v))} />
           <Bar dataKey="horas" fill="#d97706" />
         </BarChart>
       </ResponsiveContainer>

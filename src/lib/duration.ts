@@ -156,26 +156,16 @@ export function maskHHMMInput(raw: string): string {
 }
 
 /**
- * Normaliza uma entrada parcial de HH:MM ao perder o foco, com a mesma
- * semântica ensinada na dica do campo de tempo da interação:
- * - 1-2 dígitos = MINUTOS: "5" -> "00:05", "45" -> "00:45", "90" -> "01:30".
+ * Normaliza uma entrada parcial de HH:MM ao perder o foco. A ordem é sempre
+ * HORA primeiro (hh) e depois MINUTOS (mm); dígitos soltos NUNCA viram minutos:
+ * - 1-2 dígitos = horas inteiras: "4" -> "04:00", "90" -> "90:00".
  * - 3-4 dígitos = HH:MM (completa à direita): "103" -> "10:30", "1030" -> "10:30".
  * Vazio continua vazio.
  */
-export type HHMMShortUnit = 'minutes' | 'hours'
-
-export function normalizeHHMMInput(raw: string, shortUnit: HHMMShortUnit = 'minutes'): string {
+export function normalizeHHMMInput(raw: string): string {
   const digits = (raw || '').replace(/\D/g, '').slice(0, 4)
   if (!digits) return ''
-  if (digits.length <= 2) {
-    if (shortUnit === 'hours') {
-      // Catálogos de SLA: "4" -> "04:00", "45" -> "45:00"
-      return `${digits.padStart(2, '0')}:00`
-    }
-    // Tempo de interação/horas: "5" -> "00:05", "90" -> "01:30"
-    const m = parseInt(digits, 10)
-    return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
-  }
+  if (digits.length <= 2) return `${digits.padStart(2, '0')}:00`
   return maskHHMMInput(digits.padEnd(4, '0'))
 }
 
@@ -185,11 +175,8 @@ export function normalizeHHMMInput(raw: string, shortUnit: HHMMShortUnit = 'minu
  * MM:SS — aqui "00:45" são 45 MINUTOS (horas:minutos).
  * Retorna null quando vazio; minutos >= 60 caem em null (inválido).
  */
-export function parseHHMMToMinutes(
-  value: string | null | undefined,
-  shortUnit: HHMMShortUnit = 'minutes',
-): number | null {
-  const normalized = normalizeHHMMInput(value || '', shortUnit)
+export function parseHHMMToMinutes(value: string | null | undefined): number | null {
+  const normalized = normalizeHHMMInput(value || '')
   if (!normalized) return null
   const [h, m] = normalized.split(':').map((p) => parseInt(p, 10))
   if (Number.isNaN(h) || Number.isNaN(m) || m > 59) return null
