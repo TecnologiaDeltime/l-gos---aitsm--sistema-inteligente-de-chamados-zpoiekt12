@@ -6,8 +6,12 @@ import {
   type CompanyHoursRow,
   type HoursComparisonReport,
 } from '@/services/hours-comparison-report'
-import { downloadCsv } from '@/services/hours-integrity-reports'
 import { formatHoursToHHMMSS } from '@/lib/duration'
+import {
+  exportHoursComparisonMonthlyXlsx,
+  exportHoursComparisonXlsx,
+  type HoursComparisonXlsxRow,
+} from '@/lib/hours-comparison-xlsx'
 import { getActiveCompanies, type CompanyRecord } from '@/services/companies'
 import {
   Select,
@@ -59,11 +63,6 @@ import {
 function fmtHours(v: number): string {
   const sign = v < 0 ? '-' : ''
   return sign + formatHoursToHHMMSS(Math.abs(v))
-}
-
-/** Horas em decimal pt-BR com 2 casas. Ex.: 1.5 -> "1,50". */
-function fmtDecimal(v: number): string {
-  return v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
 /** Nome seguro para sufixo de arquivo CSV (cliente filtrado). */
@@ -178,50 +177,42 @@ export default function HoursComparisonReportPage() {
     [report, filteredRows],
   )
 
-  const exportTableCsv = (format: 'hms' | 'decimal') => {
+  const toXlsxRows = (rows: CompanyHoursRow[]): HoursComparisonXlsxRow[] =>
+    rows.map((r) => ({
+      companyName: r.companyName,
+      contractNumber: r.contractNumber,
+      contractedHours: r.contractedHours,
+      usedHours: r.usedHours,
+      balance: r.balance,
+    }))
+
+  const exportTableXlsx = (mode: 'hms' | 'decimal') => {
     if (!report) return
-    // CSV exporta o recorte em exibição (cliente filtrado, se houver).
+    // XLSX exporta o recorte em exibição (cliente filtrado, se houver).
     // Modo decimal: somente "Horas utilizadas" vira decimal; os demais campos seguem hh:mm:ss.
-    const fmtUsed = format === 'decimal' ? fmtDecimal : fmtHours
-    const headers = [
-      'Cliente',
-      'Contrato',
-      'Horas contratadas',
-      format === 'decimal' ? 'Horas utilizadas (decimal)' : 'Horas utilizadas',
-      'Saldo',
-      'Situação',
-    ]
-    downloadCsv(
-      `comparativo-horas-${refMonth || 'atual'}${format === 'decimal' ? '-decimal' : ''}${csvSuffix}.csv`,
-      headers,
-      filteredRows.map((r) => [
-        r.companyName,
-        r.contractNumber || '—',
-        fmtHours(r.contractedHours),
-        fmtUsed(r.usedHours),
-        fmtHours(r.balance),
-        r.contractedHours <= 0
-          ? 'Sem contrato ativo'
-          : r.balance < 0
-            ? 'Saldo negativo'
-            : 'Dentro do contrato',
-      ]),
-    )
+    exportHoursComparisonXlsx({
+      refMonth,
+      suffix: csvSuffix,
+      mode,
+      rows: toXlsxRows(filteredRows),
+    })
   }
 
-  const exportDetailCsv = () => {
+  const exportDetailXlsx = () => {
     if (!report) return
-    const headers = ['Cliente', 'Contrato', ...report.months.map(getMonthLabel), 'Total utilizado']
-    downloadCsv(
-      `comparativo-horas-mensal-${refMonth || 'atual'}${csvSuffix}.csv`,
-      headers,
-      filteredRows.map((r) => [
-        r.companyName,
-        r.contractNumber || '—',
-        ...report.months.map((mk) => fmtHours(r.monthly[mk] || 0)),
-        fmtHours(r.usedHours),
-      ]),
-    )
+    exportHoursComparisonMonthlyXlsx({
+      refMonth,
+      suffix: csvSuffix,
+      months: report.months,
+      monthLabel: getMonthLabel,
+      rows: filteredRows,
+      meta: (r) => ({
+        name: r.companyName,
+        contract: r.contractNumber,
+        totalHours: r.usedHours,
+      }),
+      monthly: (r, mk) => r.monthly[mk] || 0,
+    })
   }
 
   return (
@@ -241,17 +232,17 @@ export default function HoursComparisonReportPage() {
             <RefreshCw className={'mr-2 h-4 w-4' + (loading ? ' animate-spin' : '')} />
             Atualizar
           </Button>
-          <Button onClick={() => exportTableCsv('hms')} disabled={loading || !report?.rows.length}>
+          <Button onClick={() => exportTableXlsx('hms')} disabled={loading || !report?.rows.length}>
             <Download className="mr-2 h-4 w-4" />
-            Exportar CSV (hh:mm:ss)
+            Exportar XLSX (hh:mm:ss)
           </Button>
           <Button
             variant="outline"
-            onClick={() => exportTableCsv('decimal')}
+            onClick={() => exportTableXlsx('decimal')}
             disabled={loading || !report?.rows.length}
           >
             <Download className="mr-2 h-4 w-4" />
-            Exportar CSV (horas utilizadas em decimal)
+            Exportar XLSX (horas utilizadas em decimal)
           </Button>
         </div>
       </div>
@@ -462,11 +453,11 @@ export default function HoursComparisonReportPage() {
                 <div className="mt-3 flex justify-end">
                   <Button
                     variant="outline"
-                    onClick={exportDetailCsv}
+                    onClick={exportDetailXlsx}
                     disabled={!report.rows.length}
                   >
                     <Download className="mr-2 h-4 w-4" />
-                    Exportar detalhe mensal (CSV)
+                    Exportar detalhe mensal (XLSX)
                   </Button>
                 </div>
               </TabsContent>
