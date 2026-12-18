@@ -611,24 +611,137 @@ routerAdd('POST', '/backend/v1/emails/ingest', (e) => {
                 ticket.set('category', catRec.id)
               }
 
-              // Calcular SLA pelo catálogo
+              // Calcular SLA pelo catálogo — helper de expediente 100% INLINE.
+              // REGRA (comprovada): globalThis.bhComputeDeadline NÃO é visível
+              // entre pools de VM da JSVM e o fallback de calendário contínuo
+              // gravava prazo FORA do expediente (caso 'Prazo 18/12, 23:52').
+              // Sem cadastro de expediente => null => calendário contínuo 24x7.
               var respMin = catRec.getInt('sla_response_minutes') || 30
               var solMin = catRec.getInt('sla_solution_minutes') || 240
-              var offset =
-                typeof globalThis.TZ_OFFSET_SAO_PAULO_MIN !== 'undefined'
-                  ? globalThis.TZ_OFFSET_SAO_PAULO_MIN
-                  : -180
-              var respDl = null
-              var solDl = null
-              try {
-                if (typeof globalThis.bhComputeDeadline === 'function') {
-                  var nowMs = Date.now()
-                  respDl = globalThis.bhComputeDeadline(nowMs, respMin, offset)
-                  solDl = globalThis.bhComputeDeadline(nowMs, solMin, offset)
+              var bhDeadline = function (fromMs, minutes) {
+                if (!minutes || minutes <= 0) return null
+                var cs = null
+                try {
+                  var rows = $app.findRecordsByFilter('company_settings', 'id != ""', '', 1, 0)
+                  if (rows && rows.length > 0) cs = rows[0]
+                } catch (_) {}
+                if (!cs) return null
+                var parsed = null
+                try {
+                  parsed = JSON.parse(String(cs.get('business_hours')))
+                } catch (_) {}
+                if (!parsed) return null
+                var hhmm = function (s) {
+                  if (!s) return -1
+                  var m = String(s)
+                    .trim()
+                    .match(/^(\d{1,2}):(\d{2})$/)
+                  if (!m) return -1
+                  var h = parseInt(m[1], 10)
+                  var mi = parseInt(m[2], 10)
+                  if (isNaN(h) || isNaN(mi) || h > 24 || mi > 59) return -1
+                  return h * 60 + mi
                 }
-              } catch (_) {}
-              if (!respDl) respDl = new Date(Date.now() + respMin * 60000).toISOString()
-              if (!solDl) solDl = new Date(Date.now() + solMin * 60000).toISOString()
+                var week = []
+                var hasAny = false
+                for (var d = 0; d < 7; d++) {
+                  var day = parsed[String(d)] || parsed[d] || null
+                  var en = !!(day && (day.enabled === true || day.enabled === 'true'))
+                  var st = day ? hhmm(day.start) : -1
+                  var ed = day ? hhmm(day.end) : -1
+                  var ok = en && st >= 0 && ed > st
+                  week.push({ enabled: ok, start: ok ? st : -1, end: ok ? ed : -1 })
+                  if (ok) hasAny = true
+                }
+                if (!hasAny) return null
+                var offsetMin = -180
+                var tz = cs.getString('timezone') || ''
+                if (tz && tz !== 'America/Sao_Paulo') {
+                  var op = parseInt(tz, 10)
+                  if (!isNaN(op)) offsetMin = op * 60
+                }
+                var hol = null
+                try {
+                  var hp = JSON.parse(String(cs.get('holidays')))
+                  if (hp && hp.length) {
+                    hol = {}
+                    for (var hi = 0; hi < hp.length; hi++) {
+                      var it = hp[hi]
+                      if (!it) continue
+                      var ds = typeof it === 'string' ? it : String(it.date || '')
+                      var ymd = ds.match(/^(\d{4})-(\d{2})-(\d{2})/)
+                      if (ymd) hol[ymd[1] + '-' + ymd[2] + '-' + ymd[3]] = true
+                      else {
+                        var dm = ds.match(/^(\d{1,2})\/(\d{1,2})$/)
+                        if (dm)
+                          hol['*-' + ('0' + dm[2]).slice(-2) + '-' + ('0' + dm[1]).slice(-2)] = true
+                        else hol[ds] = true
+                      }
+                    }
+                  }
+                } catch (_) {}
+                var keyOf = function (utcMs) {
+                  var d = new Date(utcMs + offsetMin * 60000)
+                  return (
+                    d.getUTCFullYear() +
+                    '-' +
+                    ('0' + (d.getUTCMonth() + 1)).slice(-2) +
+                    '-' +
+                    ('0' + d.getUTCDate()).slice(-2)
+                  )
+                }
+                var nextKey = function (k) {
+                  var d = new Date(new Date(k + 'T00:00:00Z').getTime() + 86400000)
+                  return (
+                    d.getUTCFullYear() +
+                    '-' +
+                    ('0' + (d.getUTCMonth() + 1)).slice(-2) +
+                    '-' +
+                    ('0' + d.getUTCDate()).slice(-2)
+                  )
+                }
+                var winFor = function (k) {
+                  var d0 = new Date(k + 'T00:00:00Z')
+                  var day = week[d0.getUTCDay()]
+                  if (!day || !day.enabled) return null
+                  if (hol && (hol[k] || hol['*-' + k.slice(5)])) return null
+                  var base = d0.getTime() - offsetMin * 60000
+                  return { start: base + day.start * 60000, end: base + day.end * 60000 }
+                }
+                var remaining = minutes
+                var guard = 0
+                var cursor = fromMs
+                var dKey = keyOf(cursor)
+                while (remaining > 0 && guard < 400) {
+                  guard++
+                  var win = winFor(dKey)
+                  if (!win) {
+                    dKey = nextKey(dKey)
+                    continue
+                  }
+                  if (cursor < win.start) cursor = win.start
+                  if (cursor >= win.end) {
+                    dKey = nextKey(dKey)
+                    continue
+                  }
+                  var avail = Math.floor((win.end - cursor) / 60000)
+                  if (avail >= remaining) {
+                    cursor += remaining * 60000
+                    remaining = 0
+                    break
+                  }
+                  remaining -= avail
+                  cursor = win.end
+                  dKey = nextKey(dKey)
+                }
+                if (remaining > 0) return null
+                return new Date(cursor).toISOString()
+              }
+              var nowMs = Date.now()
+              var respDl = bhDeadline(nowMs, respMin)
+              var solDl = bhDeadline(nowMs, solMin)
+              if (!respDl) respDl = new Date(nowMs + respMin * 60000).toISOString()
+              if (!solDl) solDl = new Date(nowMs + solMin * 60000).toISOString()
 
               ticket.set('sla_response_deadline', respDl)
               ticket.set('sla_solution_deadline', solDl)

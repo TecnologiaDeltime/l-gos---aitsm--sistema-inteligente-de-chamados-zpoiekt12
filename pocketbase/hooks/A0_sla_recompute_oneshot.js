@@ -45,12 +45,13 @@
  */
 
 cronAdd('sla_recompute_oneshot', '* * * * *', function () {
-  // Guard v2: a rodada v1 rodou ANTES da correção do parse de JSON na JSVM —
-  // chamados criados nessa janela (ex.: CLI-001 - 00002, aberto domingo com
-  // prazo gravado em tempo corrido) ficaram fora do recálculo. Versão nova
-  // força reexecução com o parse JSON.parse(String(raw)) corrigido.
-  var GUARD_KEY = 'sla_recompute_oneshot_v2'
-  var GUARD_KEY_RESPONSE = 'sla_response_recompute_oneshot_v2'
+  // Guard v3: escritores de prazo (portal/email/start-service/atividade) usavam
+  // globalThis.bhComputeDeadline, INVISÍVEL entre pools de VM da JSVM, e caíam
+  // no fallback de calendário contínuo — prazos gravados FORA do expediente
+  // (caso 'Prazo 18/12, 23:52', CLI-001 - 00001). Versão nova força reexecução
+  // do recálculo (só estende) para corrigir os prazos já gravados errados.
+  var GUARD_KEY = 'sla_recompute_oneshot_v3'
+  var GUARD_KEY_RESPONSE = 'sla_response_recompute_oneshot_v3'
   var TAG = '[A0_sla_recompute_oneshot]'
 
   function parsePbDate(s) {

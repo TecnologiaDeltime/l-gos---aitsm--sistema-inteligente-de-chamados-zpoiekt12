@@ -601,23 +601,135 @@ routerAdd(
       // da triagem não pode consumir o tempo já parado.
       const pauseTotalMin = rec.getInt('sla_pause_total_minutes') || 0
 
-      // Contabilidade por expediente (empresa operadora, globalThis.bh*);
-      // sem cadastro => calendário contínuo 24x7.
-      let respDl = null
-      let solDl = null
-      const offset =
-        typeof globalThis.TZ_OFFSET_SAO_PAULO_MIN !== 'undefined'
-          ? globalThis.TZ_OFFSET_SAO_PAULO_MIN
-          : -180
-      try {
-        if (typeof globalThis.bhComputeDeadline === 'function') {
-          const nowMs = Date.now()
-          respDl = globalThis.bhComputeDeadline(nowMs, resp, offset)
-          solDl = globalThis.bhComputeDeadline(nowMs, sol + pauseTotalMin, offset)
+      // Contabilidade por expediente (empresa operadora) — helper 100% INLINE.
+      // REGRA (comprovada): globalThis.bhComputeDeadline publicado por
+      // A1_sla_business_hours.js NÃO é visível entre pools de VM da JSVM e o
+      // fallback de calendário contínuo gravava prazo FORA do expediente
+      // (caso 'Prazo 18/12, 23:52' no card SLA Solução). Sem cadastro de
+      // expediente => null => calendário contínuo 24x7 (comportamento correto).
+      const bhDeadline = function (fromMs, minutes) {
+        if (!minutes || minutes <= 0) return null
+        let cs = null
+        try {
+          const rows = $app.findRecordsByFilter('company_settings', 'id != ""', '', 1, 0)
+          if (rows && rows.length > 0) cs = rows[0]
+        } catch (_) {}
+        if (!cs) return null
+        let parsed = null
+        try {
+          parsed = JSON.parse(String(cs.get('business_hours')))
+        } catch (_) {}
+        if (!parsed) return null
+        const hhmm = function (s) {
+          if (!s) return -1
+          const m = String(s)
+            .trim()
+            .match(/^(\d{1,2}):(\d{2})$/)
+          if (!m) return -1
+          const h = parseInt(m[1], 10)
+          const mi = parseInt(m[2], 10)
+          if (isNaN(h) || isNaN(mi) || h > 24 || mi > 59) return -1
+          return h * 60 + mi
         }
-      } catch (_) {}
-      if (!respDl) respDl = new Date(Date.now() + resp * 60000).toISOString()
-      if (!solDl) solDl = new Date(Date.now() + (sol + pauseTotalMin) * 60000).toISOString()
+        const week = []
+        let hasAny = false
+        for (let d = 0; d < 7; d++) {
+          const day = parsed[String(d)] || parsed[d] || null
+          const en = !!(day && (day.enabled === true || day.enabled === 'true'))
+          const st = day ? hhmm(day.start) : -1
+          const ed = day ? hhmm(day.end) : -1
+          const ok = en && st >= 0 && ed > st
+          week.push({ enabled: ok, start: ok ? st : -1, end: ok ? ed : -1 })
+          if (ok) hasAny = true
+        }
+        if (!hasAny) return null
+        let offsetMin = -180
+        const tz = cs.getString('timezone') || ''
+        if (tz && tz !== 'America/Sao_Paulo') {
+          const op = parseInt(tz, 10)
+          if (!isNaN(op)) offsetMin = op * 60
+        }
+        let hol = null
+        try {
+          const hp = JSON.parse(String(cs.get('holidays')))
+          if (hp && hp.length) {
+            hol = {}
+            for (let hi = 0; hi < hp.length; hi++) {
+              const it = hp[hi]
+              if (!it) continue
+              const ds = typeof it === 'string' ? it : String(it.date || '')
+              const ymd = ds.match(/^(\d{4})-(\d{2})-(\d{2})/)
+              if (ymd) hol[ymd[1] + '-' + ymd[2] + '-' + ymd[3]] = true
+              else {
+                const dm = ds.match(/^(\d{1,2})\/(\d{1,2})$/)
+                if (dm) hol['*-' + ('0' + dm[2]).slice(-2) + '-' + ('0' + dm[1]).slice(-2)] = true
+                else hol[ds] = true
+              }
+            }
+          }
+        } catch (_) {}
+        const keyOf = function (utcMs) {
+          const d = new Date(utcMs + offsetMin * 60000)
+          return (
+            d.getUTCFullYear() +
+            '-' +
+            ('0' + (d.getUTCMonth() + 1)).slice(-2) +
+            '-' +
+            ('0' + d.getUTCDate()).slice(-2)
+          )
+        }
+        const nextKey = function (k) {
+          const d = new Date(new Date(k + 'T00:00:00Z').getTime() + 86400000)
+          return (
+            d.getUTCFullYear() +
+            '-' +
+            ('0' + (d.getUTCMonth() + 1)).slice(-2) +
+            '-' +
+            ('0' + d.getUTCDate()).slice(-2)
+          )
+        }
+        const winFor = function (k) {
+          const d0 = new Date(k + 'T00:00:00Z')
+          const day = week[d0.getUTCDay()]
+          if (!day || !day.enabled) return null
+          if (hol && (hol[k] || hol['*-' + k.slice(5)])) return null
+          const base = d0.getTime() - offsetMin * 60000
+          return { start: base + day.start * 60000, end: base + day.end * 60000 }
+        }
+        let remaining = minutes
+        let guard = 0
+        let cursor = fromMs
+        let dKey = keyOf(cursor)
+        while (remaining > 0 && guard < 400) {
+          guard++
+          const win = winFor(dKey)
+          if (!win) {
+            dKey = nextKey(dKey)
+            continue
+          }
+          if (cursor < win.start) cursor = win.start
+          if (cursor >= win.end) {
+            dKey = nextKey(dKey)
+            continue
+          }
+          const avail = Math.floor((win.end - cursor) / 60000)
+          if (avail >= remaining) {
+            cursor += remaining * 60000
+            remaining = 0
+            break
+          }
+          remaining -= avail
+          cursor = win.end
+          dKey = nextKey(dKey)
+        }
+        if (remaining > 0) return null
+        return new Date(cursor).toISOString()
+      }
+      const nowMs = Date.now()
+      let respDl = bhDeadline(nowMs, resp)
+      let solDl = bhDeadline(nowMs, sol + pauseTotalMin)
+      if (!respDl) respDl = new Date(nowMs + resp * 60000).toISOString()
+      if (!solDl) solDl = new Date(nowMs + (sol + pauseTotalMin) * 60000).toISOString()
 
       return { resp: resp, sol: sol, respDl: respDl, solDl: solDl, actName: actName }
     }
