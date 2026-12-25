@@ -25,6 +25,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { getCompanies, deleteCompanyCascade, CompanyRecord } from '@/services/companies'
+import { exportClientDeleteXlsx } from '@/lib/client-delete-export'
 import { getAllClientContacts } from '@/services/client-contacts'
 import { getAllCompanyUnits } from '@/services/company-units'
 import { useRealtime } from '@/hooks/use-realtime'
@@ -43,7 +44,10 @@ export default function ClientList() {
 
   const { canEdit, canDelete, canManageClients, canView } = usePermissions()
   const canEditClients = canEdit('clients_cadastro') || canEdit('clients') || canManageClients
-  const canDeleteClients = canDelete('clients_cadastro') || canDelete('clients')
+  // 'clients_delete' é o item dedicado à exclusão com exportação XLSX automática
+  // (migração 0741 semeia a concessão para Administrador/Administrador Padrão).
+  const canDeleteClients =
+    canDelete('clients_delete') || canDelete('clients_cadastro') || canDelete('clients')
   const canImportCollaborators =
     canEdit('clients_collaborator_import') ||
     canView('clients_collaborator_import') ||
@@ -128,12 +132,17 @@ export default function ClientList() {
     let successCount = 0
     const errors: string[] = []
     for (const id of ids) {
+      const company = companies.find((c) => c.id === id)
       try {
+        // Exportação XLSX vem ANTES da exclusão: se a coleta falhar, o cliente
+        // não é apagado sem backup em planilha.
+        await exportClientDeleteXlsx(id, company?.trade_name || company?.legal_name || 'cliente')
         await deleteCompanyCascade(id)
         successCount++
       } catch (err: any) {
-        const msg = err?.response?.error || err?.response?.message || getErrorMessage(err)
-        errors.push(msg)
+        const msg =
+          err?.response?.error || err?.response?.message || getErrorMessage(err) || err?.message
+        errors.push(`${company?.trade_name || id}: ${msg}`)
       }
     }
     setDeleting(false)
@@ -141,7 +150,7 @@ export default function ClientList() {
     if (successCount > 0) {
       toast({
         title: 'Clientes excluídos',
-        description: `${successCount} cliente(s) excluído(s) com sucesso. Todos os registros relacionados foram removidos.`,
+        description: `${successCount} cliente(s) excluído(s) com sucesso. A planilha XLSX de backup (chamados, equipamentos e horas) foi baixada automaticamente.`,
       })
     }
     if (errors.length > 0) {
@@ -351,7 +360,8 @@ export default function ClientList() {
               não pode ser desfeita. <strong>Todos os registros relacionados</strong> serão
               permanentemente removidos, incluindo: filiais, departamentos, contatos, equipamentos,
               contratos, chamados, visitas técnicas, aprovações, pesquisas de satisfação e demais
-              dados vinculados.
+              dados vinculados. Antes da exclusão, uma planilha XLSX de backup (chamados,
+              equipamentos e horas mês a mês) será baixada automaticamente para cada cliente.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

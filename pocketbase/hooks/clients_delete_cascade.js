@@ -1,9 +1,37 @@
+// Endpoint de EXCLUSÃO de cliente — DELETE /backend/v1/clients/{id}/delete-cascade.
+// Dupla barreira de permissão: o frontend esconde o botão (item 'clients_delete'
+// do módulo 'clients' no catálogo de permissões) e este hook valida server-side
+// (admin OU 'clients_delete' concedido no perfil do operador) — padrão
+// A0_contract_delete. Migração 0741 semeia a concessão.
 routerAdd(
   'DELETE',
   '/backend/v1/clients/{id}/delete-cascade',
   (e) => {
     const id = e.request.pathValue('id')
     if (!id) return e.badRequestError('ID do cliente é obrigatório')
+
+    // ---------- Dupla barreira (server-side) ----------
+    var canDelete = e.auth.getString('role') === 'admin'
+    if (!canDelete) {
+      try {
+        var profId = e.auth.getString('profile_id')
+        if (profId) {
+          var permRows = $app.findRecordsByFilter(
+            'profile_permissions',
+            'profile = "' +
+              profId +
+              '" && item_key = "clients_delete" && granted = true && module_key = "clients"',
+            '',
+            1,
+            0,
+          )
+          canDelete = permRows.length > 0
+        }
+      } catch (_) {}
+    }
+    if (!canDelete) {
+      return e.forbiddenError('Sem permissão para excluir clientes')
+    }
 
     let company
     try {

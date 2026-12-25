@@ -370,6 +370,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         path: '/clients',
       },
       {
+        key: 'clients_delete',
+        label: 'Excluir Clientes',
+        description:
+          'Permite excluir definitivamente um cliente e todos os seus registros vinculados. Antes da exclusão, o sistema baixa automaticamente uma planilha XLSX com chamados, equipamentos e horas por mês',
+        path: '/clients',
+      },
+      {
         key: 'contracts_delete',
         label: 'Excluir Contratos',
         description:
