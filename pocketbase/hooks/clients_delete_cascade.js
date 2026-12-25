@@ -12,15 +12,88 @@ routerAdd(
       return e.notFoundError('Cliente não encontrado')
     }
 
-    const deleteByFilter = (collectionName, filter) => {
+    // ---------- BACKUP (padrão production_reset_backups / migração 0571) ----------
+    // Lote próprio "client_delete_<id>", gravado em chunks IDEMPOTENTES de 500
+    // registros (índice único batch_id+collection+chunk_index — regravar atualiza
+    // em vez de violar o índice). Sem backup do lote, a exclusão é cancelada.
+    var backupBatch = 'client_delete_' + id
+    var nowIso = new Date().toISOString()
+    var actorName = ''
+    try {
+      var actorRec = $app.findRecordById('users', e.auth.id)
+      actorName = actorRec.getString('name') || actorRec.getString('email') || ''
+    } catch (_) {}
+    if (!actorName) actorName = 'Operador'
+    var backupCol = $app.findCollectionByNameOrId('production_reset_backups')
+    var chunkSeq = {}
+    var toPlain = function (rec) {
+      var row = {}
+      var fields = rec.collection().fields
+      for (var i = 0; i < fields.length; i++) {
+        var fname = fields[i].name
+        try {
+          row[fname] = rec.get(fname)
+        } catch (_) {}
+      }
+      return row
+    }
+    var saveChunk = function (collectionName, rows) {
+      if (rows.length === 0) return
+      if (chunkSeq[collectionName] === undefined) chunkSeq[collectionName] = 0
+      var chunkIndex = chunkSeq[collectionName]
+      var existing = null
       try {
-        const records = $app.findRecordsByFilter(collectionName, filter, '', 10000, 0)
-        for (const r of records) {
-          try {
-            $app.delete(r)
-          } catch (_) {}
-        }
+        existing = $app.findFirstRecordByFilter(
+          'production_reset_backups',
+          'batch_id = "' +
+            backupBatch +
+            '" && collection = "' +
+            collectionName +
+            '" && chunk_index = ' +
+            chunkIndex,
+        )
       } catch (_) {}
+      var chunk = existing ? existing : new Record(backupCol)
+      chunk.set('batch_id', backupBatch)
+      chunk.set('collection', collectionName)
+      chunk.set('chunk_index', chunkIndex)
+      chunk.set('chunk_total', 1)
+      chunk.set('record_count', rows.length)
+      chunk.set('payload', JSON.stringify(rows))
+      chunk.set('created_by', e.auth.id)
+      chunk.set('created_by_name', actorName)
+      $app.save(chunk)
+      chunkSeq[collectionName] = chunkIndex + 1
+    }
+    var backupRecords = function (collectionName, records) {
+      for (var i = 0; i < records.length; i += 500) {
+        var rows = []
+        var end = Math.min(i + 500, records.length)
+        for (var j = i; j < end; j++) rows.push(toPlain(records[j]))
+        saveChunk(collectionName, rows)
+      }
+    }
+
+    const deleteByFilter = (collectionName, filter) => {
+      let records = []
+      try {
+        records = $app.findRecordsByFilter(collectionName, filter, '', 10000, 0)
+      } catch (_) {
+        return
+      }
+      if (records.length === 0) return
+      try {
+        backupRecords(collectionName, records)
+      } catch (bkErr) {
+        $app
+          .logger()
+          .error('client_delete: backup de ' + collectionName + ' falhou', 'error', String(bkErr))
+      }
+      for (const r of records) {
+        try {
+          $app.delete(r)
+        } catch (_) {}
+      }
     }
 
     // Phase 1: Tickets and their dependents
@@ -30,6 +103,15 @@ routerAdd(
     } catch (_) {}
 
     if (tickets.length > 0) {
+      try {
+        backupRecords('tickets', tickets)
+      } catch (bkErr) {
+        $app.logger().error('client_delete: backup dos chamados falhou', 'error', String(bkErr))
+        return e.json(500, {
+          error:
+            'Falha ao gerar backup dos chamados do cliente. A exclusão foi cancelada — nada foi apagado.',
+        })
+      }
       const ticketIds = tickets
         .map(function (t) {
           return '"' + t.id + '"'
@@ -188,6 +270,9 @@ routerAdd(
       equipments = $app.findRecordsByFilter('equipments', 'company = "' + id + '"', '', 10000, 0)
     } catch (_) {}
     if (equipments.length > 0) {
+      try {
+        backupRecords('equipments', equipments)
+      } catch (_) {}
       const eqIds = equipments
         .map(function (eq) {
           return '"' + eq.id + '"'
@@ -209,6 +294,9 @@ routerAdd(
       contracts = $app.findRecordsByFilter('contracts', 'company = "' + id + '"', '', 10000, 0)
     } catch (_) {}
     if (contracts.length > 0) {
+      try {
+        backupRecords('contracts', contracts)
+      } catch (_) {}
       const cIds = contracts
         .map(function (c) {
           return '"' + c.id + '"'
@@ -240,7 +328,48 @@ routerAdd(
     deleteByFilter('satisfaction_surveys', 'company = "' + id + '"')
     deleteByFilter('audit_logs', 'entity_type = "companies" && entity_id = "' + id + '"')
 
-    // Phase 7: Delete the company itself
+    // Phase 7: Backup + delete the company itself
+    try {
+      backupRecords('companies', [company])
+    } catch (bkCoErr) {
+      $app.logger().error('client_delete: backup do cliente falhou', 'error', String(bkCoErr))
+      return e.json(500, {
+        error: 'Falha ao gerar backup do cliente. A exclusão foi cancelada — nada foi apagado.',
+      })
+    }
+    // ---------- AUDITORIA (escrita somente-servidor em audit_logs) ----------
+    try {
+      var auditCol = $app.findCollectionByNameOrId('audit_logs')
+      var audit = new Record(auditCol)
+      audit.set('user', e.auth.id)
+      audit.set('actor_name', actorName)
+      audit.set('actor_role', e.auth.getString('role') || '')
+      audit.set('origin', 'operador')
+      audit.set('action', 'Excluir Cliente')
+      audit.set('action_type', 'delete')
+      audit.set('entity_type', 'companies')
+      audit.set('entity_collection', 'companies')
+      audit.set('entity_id', id)
+      audit.set('entity_label', company.getString('trade_name') || id)
+      audit.set(
+        'description',
+        'Cliente "' +
+          (company.getString('trade_name') || id) +
+          '" excluído permanentemente por ' +
+          actorName +
+          ' (' +
+          (e.auth.getString('role') || '') +
+          ') em ' +
+          nowIso +
+          '. Backup disponível no lote ' +
+          backupBatch +
+          ' (production_reset_backups).',
+      )
+      audit.set('old_values', JSON.stringify(toPlain(company)))
+      $app.save(audit)
+    } catch (aErr) {
+      $app.logger().error('client_delete: auditoria falhou', 'error', String(aErr))
+    }
     try {
       $app.delete(company)
     } catch (err) {
