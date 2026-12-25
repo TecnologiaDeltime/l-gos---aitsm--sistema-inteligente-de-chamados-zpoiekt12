@@ -8,6 +8,7 @@ import {
   Trash2,
   AlertTriangle,
   FileSpreadsheet,
+  Download,
 } from 'lucide-react'
 import { CollaboratorBulkImportDialog } from '@/components/clients/CollaboratorBulkImportDialog'
 import { Button } from '@/components/ui/button'
@@ -41,6 +42,7 @@ export default function ClientList() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [exportingId, setExportingId] = useState<string | null>(null)
 
   const { canEdit, canDelete, canManageClients, canView } = usePermissions()
   const canEditClients = canEdit('clients_cadastro') || canEdit('clients') || canManageClients
@@ -124,6 +126,35 @@ export default function ClientList() {
       next.add(id)
     }
     setSelectedIds(next)
+  }
+
+  // Exportação standalone: o MESMO XLSX completo do fluxo de exclusão
+  // (Chamados, Equipamentos, Horas por Mês), mas SEM excluir o cliente.
+  const handleExport = async (company: CompanyRecord) => {
+    setExportingId(company.id)
+    try {
+      const fileName = await exportClientDeleteXlsx(
+        company.id,
+        company.trade_name || company.legal_name || 'cliente',
+      )
+      toast({
+        title: 'Exportação concluída',
+        description: `A planilha XLSX do cliente ${company.trade_name || 'selecionado'} foi baixada (${fileName}). Nenhum dado foi apagado.`,
+      })
+    } catch (err: any) {
+      console.error('Falha ao exportar XLSX do cliente:', err)
+      const msg =
+        err?.response?.error || err?.response?.message || getErrorMessage(err) || err?.message
+      toast({
+        title: 'Erro ao exportar Excel',
+        description: `Não foi possível gerar a planilha de ${
+          company.trade_name || 'cliente'
+        }: ${msg || 'tente novamente.'}`,
+        variant: 'destructive',
+      })
+    } finally {
+      setExportingId(null)
+    }
   }
 
   const handleDelete = async () => {
@@ -275,6 +306,23 @@ export default function ClientList() {
                       </p>
                     </div>
                   </div>
+                  {canDeleteClients && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 text-muted-foreground hover:text-primary hover:bg-secondary/60"
+                      title="Exportar Excel"
+                      aria-label={`Exportar Excel do cliente ${c.trade_name}`}
+                      disabled={exportingId === c.id}
+                      onClick={() => handleExport(c)}
+                    >
+                      {exportingId === c.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Download className="h-4 w-4" />
+                      )}
+                    </Button>
+                  )}
                   {canEditClients && (
                     <Link to={`/clients/${c.id}/edit`}>
                       <Button
