@@ -17,6 +17,7 @@ import { useCollaboratorAuth } from '@/services/collaborator-portal'
 import { readImpersonation } from '@/services/collaborator-impersonation'
 import { getDisplayLogoUrl } from '@/services/design-settings'
 import { LogosLogoPanel } from '@/components/brand/LogosLogo'
+import { AppFooter } from '@/components/AppFooter'
 import { useTheme } from '@/hooks/use-theme'
 
 export default function CollaboratorLogin() {
@@ -57,7 +58,7 @@ export default function CollaboratorLogin() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-slate-100 dark:bg-slate-950 px-4 py-8 overflow-hidden">
+    <div className="relative flex min-h-screen flex-col items-center justify-center bg-slate-100 dark:bg-slate-950 px-4 py-8 overflow-hidden">
       {/* Fundo neutro em cinza — visual diferenciado do Portal do Ponto Focal (âmbar/grafite) */}
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_var(--tw-gradient-stops))] from-slate-300/50 via-transparent to-transparent dark:from-slate-800/40 opacity-80 pointer-events-none" />
 
@@ -178,6 +179,11 @@ export default function CollaboratorLogin() {
           </CardFooter>
         </form>
       </Card>
+
+      {/* Rodapé institucional — gruda no fim da viewport em telas baixas */}
+      <div className="relative mt-auto pt-4 text-slate-400 dark:text-slate-500">
+        <AppFooter />
+      </div>
     </div>
   )
 }

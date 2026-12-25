@@ -6,6 +6,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Star } from 'lucide-react'
 import { getSurveyByToken, submitSurvey } from '@/services/satisfaction-surveys'
 import { useToast } from '@/hooks/use-toast'
+import { AppFooter } from '@/components/AppFooter'
 
 export default function SurveyPublic() {
   const { token } = useParams<{ token: string }>()
@@ -63,8 +64,8 @@ export default function SurveyPublic() {
     )
 
   return (
-    <div className="min-h-screen bg-slate-50 p-4 md:p-8">
-      <Card className="max-w-2xl mx-auto">
+    <div className="min-h-screen flex flex-col bg-slate-50 p-4 md:p-8">
+      <Card className="max-w-2xl mx-auto w-full">
         <CardHeader>
           <CardTitle>Pesquisa de Satisfação</CardTitle>
         </CardHeader>
@@ -103,6 +104,11 @@ export default function SurveyPublic() {
           </Button>
         </CardContent>
       </Card>
+
+      {/* Rodapé institucional — discreto, após o conteúdo */}
+      <div className="mt-auto pt-6 pb-2 text-slate-400">
+        <AppFooter />
+      </div>
     </div>
   )
 }

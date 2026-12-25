@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { LogosLogoPanel, SYSTEM_NAME } from '@/components/brand/LogosLogo'
 import { Button } from '@/components/ui/button'
 import { ArrowLeft } from 'lucide-react'
+import { AppFooter } from '@/components/AppFooter'
 
 const NotFound = () => {
   const location = useLocation()
@@ -12,7 +13,7 @@ const NotFound = () => {
   }, [location.pathname])
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background text-foreground px-4 py-8">
+    <div className="min-h-screen flex flex-col items-center justify-center bg-background text-foreground px-4 py-8">
       <div className="text-center max-w-md w-full space-y-6">
         <div className="flex justify-center">
           <LogosLogoPanel className="max-h-14" />
@@ -32,6 +33,11 @@ const NotFound = () => {
             </Link>
           </Button>
         </div>
+      </div>
+
+      {/* Rodapé institucional — gruda no fim da viewport em telas baixas */}
+      <div className="mt-auto pt-4">
+        <AppFooter />
       </div>
     </div>
   )

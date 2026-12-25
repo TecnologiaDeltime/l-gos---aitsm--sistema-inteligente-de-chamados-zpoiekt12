@@ -18,6 +18,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Shield, ShieldAlert, KeyRound, Sun, Moon, ArrowRight } from 'lucide-react'
 import { getDisplayLogoUrl } from '@/services/design-settings'
 import { LogosLogoPanel } from '@/components/brand/LogosLogo'
+import { AppFooter } from '@/components/AppFooter'
 
 export default function PortalLogin() {
   const [email, setEmail] = useState('')
@@ -82,7 +83,7 @@ export default function PortalLogin() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-background px-4 py-8 overflow-hidden">
+    <div className="relative flex min-h-screen flex-col items-center justify-center bg-background px-4 py-8 overflow-hidden">
       {/* Background sutil com tema oficial */}
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_var(--tw-gradient-stops))] from-amber-500/10 via-transparent to-transparent opacity-80 pointer-events-none" />
 
@@ -229,6 +230,11 @@ export default function PortalLogin() {
           </CardFooter>
         </form>
       </Card>
+
+      {/* Rodapé institucional — gruda no fim da viewport em telas baixas */}
+      <div className="relative mt-auto pt-4">
+        <AppFooter />
+      </div>
     </div>
   )
 }

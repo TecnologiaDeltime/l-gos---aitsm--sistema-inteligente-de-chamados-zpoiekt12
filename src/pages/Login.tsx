@@ -34,6 +34,7 @@ import {
   LifeBuoy,
 } from 'lucide-react'
 import { LogosLogoPanel, SYSTEM_NAME } from '@/components/brand/LogosLogo'
+import { AppFooter } from '@/components/AppFooter'
 import { useTheme } from '@/hooks/use-theme'
 
 type LoginStep = 'credentials' | 'totp' | 'totp_setup'
@@ -256,7 +257,7 @@ export default function Login() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-background px-4 py-8 overflow-hidden">
+    <div className="relative flex min-h-screen flex-col items-center justify-center bg-background px-4 py-8 overflow-hidden">
       {/* Background ambiente sutil com foco âmbar */}
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_var(--tw-gradient-stops))] from-amber-500/10 via-transparent to-transparent opacity-80 pointer-events-none" />
 
@@ -540,6 +541,11 @@ export default function Login() {
           </form>
         )}
       </Card>
+
+      {/* Rodapé institucional — gruda no fim da viewport em telas baixas */}
+      <div className="relative mt-auto pt-4">
+        <AppFooter />
+      </div>
     </div>
   )
 }

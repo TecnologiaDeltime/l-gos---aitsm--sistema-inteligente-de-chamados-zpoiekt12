@@ -54,6 +54,7 @@ import CollaboratorPeriodReportTab from '@/components/portal/CollaboratorPeriodR
 import pb from '@/lib/pocketbase/client'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { LogosLogoPanel } from '@/components/brand/LogosLogo'
+import { AppFooter } from '@/components/AppFooter'
 
 const CLOSED_STATUSES = ['Resolvido', 'Encerrado', 'Cancelado']
 
@@ -317,7 +318,7 @@ export default function CollaboratorDashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 dark:bg-slate-950">
+    <div className="min-h-screen flex flex-col bg-slate-100 dark:bg-slate-950">
       {/* Barra grafite oficial */}
       <div className="bg-[#17181C] text-white">
         <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
@@ -808,6 +809,11 @@ export default function CollaboratorDashboard() {
       {/* Chat de primeiro atendimento (IA) — oculto por completo na
           impersonação/visualização em modo leitura do colaborador. */}
       <ChatWidget hidden={readOnly} />
+
+      {/* Rodapé institucional — discreto, após o conteúdo */}
+      <div className="mt-auto pt-6 pb-4 text-slate-400 dark:text-slate-500">
+        <AppFooter />
+      </div>
     </div>
   )
 }

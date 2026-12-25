@@ -64,6 +64,7 @@ import PortalHoursTab from '@/components/portal/PortalHoursTab'
 import PendingReportEvaluationNotification from '@/components/portal/PendingReportEvaluationNotification'
 import { ChatWidget } from '@/components/chat/ChatWidget'
 import { LogosMonogram } from '@/components/brand/LogosLogo'
+import { AppFooter } from '@/components/AppFooter'
 import {
   getClientPortalDashboardMetrics,
   PortalDashboardMetrics,
@@ -1080,6 +1081,7 @@ export default function PortalPage() {
             Logs transparentes, segurança e conformidade operacional.
           </span>
         </div>
+        <AppFooter />
       </footer>
 
       {/* Modal de Detalhes Públicos e Logs Públicos do Chamado (sem anotações internas) */}

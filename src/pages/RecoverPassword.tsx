@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { securityService } from '@/services/security'
 import { getDesignSettings } from '@/services/design-settings'
 import { LogosLogoPanel, SYSTEM_NAME } from '@/components/brand/LogosLogo'
+import { AppFooter } from '@/components/AppFooter'
 
 export default function RecoverPassword() {
   const [sent, setSent] = useState(false)
@@ -132,6 +133,10 @@ export default function RecoverPassword() {
             </div>
           </form>
         )}
+      </div>
+
+      <div className="mt-auto pt-4 text-slate-400/70">
+        <AppFooter />
       </div>
     </div>
   )

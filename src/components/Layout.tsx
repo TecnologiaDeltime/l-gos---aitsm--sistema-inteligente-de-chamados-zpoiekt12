@@ -101,6 +101,7 @@ import {
   markNotificationRead,
   NotificationRecord,
 } from '@/services/notifications'
+import { AppFooter } from '@/components/AppFooter'
 import { BackButton } from '@/components/BackButton'
 import { Breadcrumbs } from '@/components/Breadcrumbs'
 import { GlobalSearch } from '@/components/GlobalSearch'
@@ -1914,6 +1915,9 @@ export default function Layout() {
         <main className="flex-1 overflow-y-auto p-4 md:p-6">
           <Outlet />
         </main>
+
+        {/* Rodapé institucional — presente em todas as telas autenticadas */}
+        <AppFooter />
       </div>
 
       <AiAssistantDrawer />
