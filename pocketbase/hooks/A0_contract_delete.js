@@ -4,10 +4,12 @@
 // (admin OU 'contracts_delete' concedido no perfil do operador).
 //
 // Segurança dos dados:
-// - VÍNCULOS: se o contrato tem chamados (tickets.contract) ou lançamentos de
-//   horas (contract_periods.contract), a exclusão é BLOQUEADA (409) com aviso
-//   claro e a sugestão de inativar o contrato em vez de excluí-lo. Nada é
-//   apagado em cascata implicitamente.
+// - VÍNCULOS: chamados (tickets.contract) BLOQUEIAM a exclusão (409) com aviso
+//   claro e a sugestão de inativar o contrato em vez de excluí-lo.
+// - CASCATA: os períodos do contrato (contract_periods.contract) são apagados
+//   junto — eles são a estrutura de horas DO PRÓPRIO contrato (FK obrigatória
+//   para cá) e não fazem sentido sem ele. Backup idempotente por chunk antes
+//   de apagar (padrão A0_ticket_delete).
 // - BACKUP antes de apagar: o contrato é gravado em production_reset_backups
 //   (padrão do A0_ticket_delete / migração 0571), batch "contract_delete_<id>".
 // - AUDITORIA: entrada em audit_logs com autor, papel, entidade e backup.
@@ -62,36 +64,26 @@ routerAdd(
     } catch (_) {}
     if (!actorName) actorName = 'Operador'
 
-    // ---------- Checagem de vínculos (BLOQUEIA, não apaga em cascata) ----------
+    // ---------- Checagem de vínculos ----------
+    // Chamados BLOQUEIAM a exclusão (histórico faturável). Períodos de horas
+    // (contract_periods) são apagados em cascata mais abaixo: são a estrutura
+    // de horas DO PRÓPRIO contrato (FK obrigatória para cá, regra de API
+    // genérica) e não fazem sentido sem ele — deixá-los vivos faz o
+    // $app.delete falhar com FK obrigatória ("part of a required reference"),
+    // erro que chegava ao usuário como a mensagem genérica.
     var ticketCount = 0
     try {
       ticketCount = $app.countRecords('tickets', 'contract = "' + id + '"')
     } catch (_) {}
-    var periodCount = 0
-    try {
-      periodCount = $app.countRecords('contract_periods', 'contract = "' + id + '"')
-    } catch (_) {}
 
-    if (ticketCount > 0 || periodCount > 0) {
-      var reasons = []
-      if (ticketCount > 0)
-        reasons.push(
-          ticketCount === 1 ? '1 chamado vinculado' : ticketCount + ' chamados vinculados',
-        )
-      if (periodCount > 0)
-        reasons.push(
-          periodCount === 1
-            ? '1 lançamento de horas vinculado'
-            : periodCount + ' lançamentos de horas vinculados',
-        )
+    if (ticketCount > 0) {
       return e.json(409, {
         blocked: true,
         tickets: ticketCount,
-        periods: periodCount,
         suggestion: 'inactivate',
         error:
           'Exclusão bloqueada: este contrato tem ' +
-          reasons.join(' e ') +
+          (ticketCount === 1 ? '1 chamado vinculado' : ticketCount + ' chamados vinculados') +
           '. Para preservar o histórico, INATIVE o contrato em vez de excluí-lo — um contrato inativo deixa de contar horas no total a consumir, mas mantém chamados e horas no sistema.',
       })
     }
@@ -111,6 +103,56 @@ routerAdd(
     }
     try {
       var backupCol = $app.findCollectionByNameOrId('production_reset_backups')
+
+      // Backup idempotente por chunk (padrão A0_ticket_delete): remove chunks
+      // de uma tentativa anterior do MESMO batch antes de gravar.
+      try {
+        var staleChunks = $app.findRecordsByFilter(
+          'production_reset_backups',
+          'batch_id = "' + backupCollection + '"',
+          '',
+          0,
+          0,
+        )
+        for (var sc = 0; sc < staleChunks.length; sc++) {
+          $app.delete(staleChunks[sc])
+        }
+      } catch (_) {}
+
+      // Períodos do contrato: backup completo ANTES da exclusão em cascata,
+      // em chunks de 500 registros (limite prático de payload do JSVM).
+      var periodPage = []
+      try {
+        periodPage = $app.findRecordsByFilter(
+          'contract_periods',
+          'contract = "' + id + '"',
+          '',
+          0,
+          0,
+        )
+      } catch (_) {}
+      if (periodPage.length > 0) {
+        var CH = 500
+        var totalChunks = Math.ceil(periodPage.length / CH)
+        for (var pc = 0; pc < totalChunks; pc++) {
+          var slice = periodPage.slice(pc * CH, pc * CH + CH)
+          var rows = []
+          for (var ri = 0; ri < slice.length; ri++) {
+            rows.push(toPlain(slice[ri]))
+          }
+          var pChunk = new Record(backupCol)
+          pChunk.set('batch_id', backupCollection)
+          pChunk.set('collection', 'contract_periods')
+          pChunk.set('chunk_index', pc)
+          pChunk.set('chunk_total', totalChunks)
+          pChunk.set('record_count', rows.length)
+          pChunk.set('payload', JSON.stringify(rows))
+          pChunk.set('created_by', userId)
+          pChunk.set('created_by_name', actorName)
+          $app.save(pChunk)
+        }
+      }
+
       var chunk = new Record(backupCol)
       chunk.set('batch_id', backupCollection)
       chunk.set('collection', 'contracts')
@@ -129,7 +171,44 @@ routerAdd(
       })
     }
 
-    $app.delete(contract)
+    // ---------- CASCATA: períodos de horas do próprio contrato ----------
+    try {
+      var periods = $app.findRecordsByFilter(
+        'contract_periods',
+        'contract = "' + id + '"',
+        '',
+        0,
+        0,
+      )
+      for (var pi = 0; pi < periods.length; pi++) {
+        $app.delete(periods[pi])
+      }
+    } catch (cpErr) {
+      $app
+        .logger()
+        .error('contract_delete: cascata contract_periods falhou', 'error', cpErr.message)
+      return e.json(500, {
+        error:
+          'Falha ao remover os períodos de horas do contrato (' +
+          cpErr.message +
+          '). Exclusão abortada.',
+      })
+    }
+
+    try {
+      $app.delete(contract)
+    } catch (delErr) {
+      // Qualquer outra FK obrigatória que a checagem não cobriu: propaga o
+      // motivo REAL em vez do genérico (padrão A0_ticket_delete).
+      $app.logger().error('contract_delete: $app.delete falhou', 'error', delErr.message)
+      return e.json(409, {
+        blocked: true,
+        error:
+          'Exclusão bloqueada pelo banco de dados: ' +
+          delErr.message +
+          ' Existem registros vinculados a este contrato que impedem a remoção. Verifique chamados, lançamentos de horas ou vínculos em outras telas, ou INATIVE o contrato.',
+      })
+    }
 
     // ---------- AUDITORIA (escrita somente-servidor em audit_logs) ----------
     try {

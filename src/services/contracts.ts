@@ -196,9 +196,14 @@ export const deleteContractWithCheck = async (id: string): Promise<DeleteContrac
     await pb.send('/backend/v1/contracts/' + id + '/delete-with-check', { method: 'DELETE' })
     return { success: true }
   } catch (err: any) {
-    const data = err?.response?.data ?? err?.data
+    // ClientResponseError (SDK 0.26): o corpo JSON da resposta vem em
+    // err.response (não em err.response.data) — era daí que saía a mensagem
+    // genérica em vez do motivo real devolvido pelo hook.
+    const data = err?.response?.data ?? err?.response ?? err?.data
+    const rawMessage =
+      data?.error || (typeof data === 'string' && data !== '{}' ? data : '') || err?.message || ''
     const message =
-      data?.error ||
+      rawMessage ||
       (err?.status === 403
         ? 'Você não tem permissão para excluir contratos.'
         : 'Não foi possível excluir o contrato. Tente novamente.')
