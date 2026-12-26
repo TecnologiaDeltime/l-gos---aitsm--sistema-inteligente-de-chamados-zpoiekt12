@@ -18,7 +18,9 @@ import {
   fetchCaptureData,
   fetchContractHoursChartData,
   getTvPeriodOption,
+  resolveTvHoursChartRange,
   type TvModePreferences,
+  type TvHoursChartRange,
   type TvPeriodId,
   type QueueTicketsSummary,
   type TicketStatusSummary,
@@ -29,7 +31,10 @@ import {
   type CaptureSummary,
   type TvCaptureReportRow,
 } from '@/services/tv-mode'
-import type { HoursComparisonReport } from '@/services/hours-comparison-report'
+import type {
+  HoursComparisonReport,
+  HoursComparisonDateRange,
+} from '@/services/hours-comparison-report'
 import type { ClientHoursData } from '@/services/client-hours'
 import { TvQueueTicketsDashboard } from '@/components/tv/TvQueueTicketsDashboard'
 import { TvStatusTicketsDashboard } from '@/components/tv/TvStatusTicketsDashboard'
@@ -40,6 +45,7 @@ import { TvChangesDashboard } from '@/components/tv/TvChangesDashboard'
 import { TvProblemsDashboard } from '@/components/tv/TvProblemsDashboard'
 import { TvCaptureDashboard } from '@/components/tv/TvCaptureDashboard'
 import { TvContractHoursChartDashboard } from '@/components/tv/TvContractHoursChartDashboard'
+import { TvHoursChartRangeSelector } from '@/components/tv/TvHoursChartRangeSelector'
 import { Lock } from 'lucide-react'
 import { LogosLogoFull } from '@/components/brand/LogosLogo'
 import { useTvPermissions } from '@/hooks/use-tv-permissions'
@@ -109,9 +115,10 @@ export function TvModePage() {
   } | null>(null)
   const [contractHoursChart, setContractHoursChart] = useState<HoursComparisonReport | null>(null)
 
-  // Recorte em meses do painel "Gráfico de Horas por Cliente" (3, 6 ou 12)
-  const [hoursChartMonths, setHoursChartMonths] = useState<number>(
-    prefs.hoursChartMonths ?? DEFAULT_TV_PREFERENCES.hoursChartMonths ?? 12,
+  // Recorte do painel "Gráfico de Horas por Cliente": meses fechados (3/6/12)
+  // ou intervalo de datas personalizado — derivado das preferências persistidas.
+  const [hoursChartRange, setHoursChartRange] = useState<TvHoursChartRange>(() =>
+    resolveTvHoursChartRange(prefs),
   )
 
   // Regra de acesso à captura (mesma permissão do botão "Capturar" da ficha)
@@ -133,13 +140,40 @@ export function TvModePage() {
     const valid = (TV_HOURS_CHART_MONTH_OPTIONS as readonly number[]).includes(months)
       ? months
       : (DEFAULT_TV_PREFERENCES.hoursChartMonths ?? 12)
-    setHoursChartMonths(valid)
+    setHoursChartRange({ mode: 'months', months: valid })
     setPrefs((prev) => {
-      const updated = { ...prev, hoursChartMonths: valid }
+      const updated = { ...prev, hoursChartMode: 'months' as const, hoursChartMonths: valid }
       saveTvPreferences(updated)
       return updated
     })
-    loadAllDataRef.current?.(undefined, valid)
+    loadAllDataRef.current?.(undefined, { mode: 'months', months: valid })
+  }, [])
+
+  // Aplica um intervalo de datas personalizado ao painel "Gráfico de Horas por
+  // Cliente": salva na preferência e recarrega os dados com o novo recorte.
+  const handleHoursChartCustomRangeChange = useCallback((range: HoursComparisonDateRange) => {
+    setHoursChartRange({
+      mode: 'custom',
+      months: 0,
+      customStart: range.start,
+      customEnd: range.end,
+    })
+    setPrefs((prev) => {
+      const updated = {
+        ...prev,
+        hoursChartMode: 'custom' as const,
+        hoursChartCustomStart: range.start,
+        hoursChartCustomEnd: range.end,
+      }
+      saveTvPreferences(updated)
+      return updated
+    })
+    loadAllDataRef.current?.(undefined, {
+      mode: 'custom',
+      months: 0,
+      customStart: range.start,
+      customEnd: range.end,
+    })
   }, [])
 
   // Esconde o seletor de período durante a rotação automática (fica visível
@@ -154,7 +188,7 @@ export function TvModePage() {
 
   // Carregar dados de todos os dashboards
   const loadAllData = useCallback(
-    async (periodId?: TvPeriodId, hoursChartMonthsOverride?: number) => {
+    async (periodId?: TvPeriodId, hoursChartRangeOverride?: TvHoursChartRange) => {
       // Trata expiração de sessão de forma graciosa sem quebrar
       if (!pb.authStore.isValid) {
         console.warn('Sessão expirada no Modo TV')
@@ -162,7 +196,7 @@ export function TvModePage() {
       }
 
       const effectivePeriod = periodId ?? period
-      const effectiveHoursChartMonths = hoursChartMonthsOverride ?? hoursChartMonths
+      const effectiveRange = hoursChartRangeOverride ?? hoursChartRange
 
       try {
         setLoading(true)
@@ -201,7 +235,15 @@ export function TvModePage() {
                 return null
               })
             : Promise.resolve(null),
-          fetchContractHoursChartData(effectiveHoursChartMonths),
+          fetchContractHoursChartData(
+            effectiveRange.mode === 'custom' ? 12 : effectiveRange.months,
+            effectiveRange.mode === 'custom'
+              ? {
+                  start: effectiveRange.customStart as string,
+                  end: effectiveRange.customEnd as string,
+                }
+              : undefined,
+          ),
         ])
 
         setQueueData(q)
@@ -220,7 +262,7 @@ export function TvModePage() {
         setLoading(false)
       }
     },
-    [period, hoursChartMonths, canViewCapture],
+    [period, hoursChartRange, canViewCapture],
   )
 
   // Ref para chamar a carga mais recente de dentro de callbacks definidos antes dela.
@@ -462,8 +504,12 @@ export function TvModePage() {
           <TvContractHoursChartDashboard
             data={contractHoursChart}
             loading={loading}
-            months={hoursChartMonths}
+            months={hoursChartRange.months}
+            mode={hoursChartRange.mode}
+            customStart={hoursChartRange.customStart}
+            customEnd={hoursChartRange.customEnd}
             onMonthsChange={handleHoursChartMonthsChange}
+            onCustomRangeChange={handleHoursChartCustomRangeChange}
           />
         )
       default:
@@ -602,26 +648,12 @@ export function TvModePage() {
                     Recorte do painel &quot;Gráfico de Horas por Cliente&quot;
                   </p>
                 </div>
-                <div className="w-44">
-                  <Select
-                    value={String(hoursChartMonths)}
-                    onValueChange={(v) => handleHoursChartMonthsChange(Number(v))}
-                  >
-                    <SelectTrigger className="bg-black/60 border-amber-500/40 text-amber-300 font-bold">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent className="bg-[#17181C] border-amber-500/30 text-white">
-                      {TV_HOURS_CHART_MONTH_OPTIONS.map((m) => (
-                        <SelectItem
-                          key={m}
-                          value={String(m)}
-                          className="text-white hover:bg-amber-500/20 focus:bg-amber-500/20 focus:text-amber-200"
-                        >
-                          {m} meses
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                <div className="flex-1">
+                  <TvHoursChartRangeSelector
+                    range={hoursChartRange}
+                    onMonthsChange={handleHoursChartMonthsChange}
+                    onCustomRangeChange={handleHoursChartCustomRangeChange}
+                  />
                 </div>
               </CardContent>
             </Card>

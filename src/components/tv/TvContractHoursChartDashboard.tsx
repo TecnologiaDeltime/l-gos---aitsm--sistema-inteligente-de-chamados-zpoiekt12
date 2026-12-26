@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react'
 import { Card } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import {
   Bar,
   BarChart,
@@ -19,20 +21,39 @@ import {
   CalendarClock,
   Hourglass,
 } from 'lucide-react'
-import type { CompanyHoursRow, HoursComparisonReport } from '@/services/hours-comparison-report'
-import { TV_HOURS_CHART_MONTH_OPTIONS } from '@/services/tv-mode'
+import {
+  isValidYmdDate,
+  type CompanyHoursRow,
+  type HoursComparisonReport,
+  type HoursComparisonDateRange,
+} from '@/services/hours-comparison-report'
+import { TV_HOURS_CHART_MONTH_OPTIONS, type TvHoursChartRange } from '@/services/tv-mode'
 
 interface TvContractHoursChartDashboardProps {
   data: HoursComparisonReport | null
   loading?: boolean
-  /** Recorte em meses do relatório (3, 6 ou 12). */
+  /** Recorte em meses do relatório (3, 6 ou 12) — usado no modo "months". */
   months: number
+  /** Modo do recorte: meses fechados ou intervalo de datas personalizado. */
+  mode: TvHoursChartRange['mode']
+  /** Datas do recorte personalizado ("YYYY-MM-DD"), presentes quando mode='custom'. */
+  customStart?: string
+  customEnd?: string
   onMonthsChange: (months: number) => void
+  /** Aplica um intervalo personalizado válido (chamado só com início <= fim). */
+  onCustomRangeChange: (range: HoursComparisonDateRange) => void
 }
 
 /** Horas (float) → hh:mm:ss para exibição em TV. */
 function fmtHours(v: number): string {
   return formatHoursToHHMMSS(Math.max(0, Math.round(Math.abs(v) * 3600)))
+}
+
+/** "2025-11-01" → "01/11/2025" para rótulos legíveis em TV. */
+function fmtDate(ymd?: string): string {
+  if (!ymd || !isValidYmdDate(ymd)) return '—'
+  const [y, m, d] = ymd.split('-')
+  return `${d}/${m}/${y}`
 }
 
 /** Nome curto do cliente para o eixo Y da TV. */
@@ -63,12 +84,55 @@ function buildChartData(rows: CompanyHoursRow[]): ChartRow[] {
     }))
 }
 
+/**
+ * Rótulo legível do recorte em uso: "3m", "6m", "12m" ou o intervalo de datas
+ * personalizado ("01/11/2025 – 15/12/2025").
+ */
+function rangeLabel(start?: string, end?: string): string {
+  return `${fmtDate(start)} – ${fmtDate(end)}`
+}
+
+/** Date → "YYYY-MM-DD" (local, sem UTC). */
+function toYmdLocal(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
 export function TvContractHoursChartDashboard({
   data,
   loading,
   months,
+  mode,
+  customStart,
+  customEnd,
   onMonthsChange,
+  onCustomRangeChange,
 }: TvContractHoursChartDashboardProps) {
+  const isCustom = mode === 'custom'
+
+  // Estado local dos campos de data: permite digitar sem "piscar" de volta
+  // enquanto o intervalo ainda está incompleto/inválido. Sincroniza quando a
+  // preferência persistida muda (painel ↔ modal de configuração).
+  const [localStart, setLocalStart] = useState(customStart ?? '')
+  const [localEnd, setLocalEnd] = useState(customEnd ?? '')
+  useEffect(() => {
+    setLocalStart(customStart ?? '')
+    setLocalEnd(customEnd ?? '')
+  }, [customStart, customEnd])
+
+  const invalidRange =
+    !!localStart && !!localEnd && isValidYmdDate(localStart) && isValidYmdDate(localEnd)
+      ? localStart > localEnd
+      : false
+
+  const applyDate = (nextStart: string, nextEnd: string) => {
+    setLocalStart(nextStart)
+    setLocalEnd(nextEnd)
+    if (isValidYmdDate(nextStart) && isValidYmdDate(nextEnd) && nextStart <= nextEnd) {
+      onCustomRangeChange({ start: nextStart, end: nextEnd })
+    }
+  }
+
   if (loading && !data) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -97,6 +161,19 @@ export function TvContractHoursChartDashboard({
   const trend: 'up' | 'down' | 'flat' =
     delta === null || delta === 0 ? 'flat' : delta > 0 ? 'up' : 'down'
 
+  // Textos que refletem o recorte em uso (meses fechados ou personalizado)
+  const subtitle = isCustom
+    ? `Franquia ativa por cliente × horas utilizadas no intervalo ${rangeLabel(customStart, customEnd)}`
+    : `Franquia ativa por cliente × horas utilizadas nos últimos ${months} meses`
+  const usedCardLabel = isCustom ? 'Total utilizado (período)' : `Total utilizado (${months}m)`
+  const prevCardLabel = isCustom ? 'vs. período anterior' : `vs. ${months}m anteriores`
+  const emptyText = isCustom
+    ? 'Nenhum contrato de horas ativo com consumo no intervalo selecionado'
+    : `Nenhum contrato de horas ativo com consumo nos últimos ${months} meses`
+  const footerNote = isCustom
+    ? `Recorte personalizado: ${rangeLabel(customStart, customEnd)}`
+    : `Recorte de ${months} meses`
+
   return (
     <div className="flex h-full flex-col gap-5">
       {/* Cabeçalho com título, legenda e totais */}
@@ -105,13 +182,12 @@ export function TvContractHoursChartDashboard({
           <h2 className="text-4xl font-black tracking-tight text-[#FCD34D] lg:text-5xl">
             Horas Contratadas vs. Utilizadas
           </h2>
-          <p className="mt-1 text-lg text-white/70">
-            Franquia ativa por cliente × horas utilizadas nos últimos {months} meses
-          </p>
+          <p className="mt-1 text-lg text-white/70">{subtitle}</p>
         </div>
 
-        {/* Seletor de recorte (3, 6 ou 12 meses) — persistido nas preferências do Modo TV */}
-        <div className="flex items-center gap-2 rounded-lg border border-[#D97706]/40 bg-black/40 px-3 py-2">
+        {/* Seletor de recorte: meses fechados ou intervalo personalizado —
+            persistido nas preferências do Modo TV */}
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#D97706]/40 bg-black/40 px-3 py-2">
           <CalendarClock className="h-5 w-5 shrink-0 text-[#D97706]" aria-hidden="true" />
           <div
             role="group"
@@ -119,7 +195,7 @@ export function TvContractHoursChartDashboard({
             className="flex items-center gap-1"
           >
             {TV_HOURS_CHART_MONTH_OPTIONS.map((m) => {
-              const active = months === m
+              const active = !isCustom && months === m
               return (
                 <button
                   key={m}
@@ -137,7 +213,65 @@ export function TvContractHoursChartDashboard({
                 </button>
               )
             })}
+            <button
+              type="button"
+              aria-pressed={isCustom}
+              aria-label="Período personalizado de datas"
+              onClick={() => {
+                if (isCustom) return
+                if (
+                  isValidYmdDate(customStart ?? '') &&
+                  isValidYmdDate(customEnd ?? '') &&
+                  (customStart as string) <= (customEnd as string)
+                ) {
+                  // Já existe intervalo salvo: apenas reativa o modo personalizado.
+                  onCustomRangeChange({ start: customStart as string, end: customEnd as string })
+                  return
+                }
+                // Sem intervalo salvo: semeia os últimos 30 dias (incluindo hoje).
+                const end = new Date()
+                const start = new Date(end)
+                start.setDate(start.getDate() - 29)
+                onCustomRangeChange({ start: toYmdLocal(start), end: toYmdLocal(end) })
+              }}
+              className={`min-w-[7.5rem] rounded-md px-3 py-1.5 text-lg font-black transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FCD34D] ${
+                isCustom
+                  ? 'bg-[#FCD34D] text-[#17181C]'
+                  : 'text-[#FCD34D]/80 hover:bg-[#FCD34D]/10 hover:text-[#FCD34D]'
+              }`}
+            >
+              Personalizado
+            </button>
           </div>
+
+          {/* Campos de data do período personalizado (visíveis no modo custom) */}
+          {isCustom && (
+            <div className="flex items-center gap-2">
+              <Input
+                type="date"
+                value={localStart}
+                max={localEnd || undefined}
+                onChange={(e) => applyDate(e.target.value, localEnd)}
+                aria-label="Data inicial do período personalizado"
+                className={`h-9 w-[9.5rem] bg-black/60 border-[#D97706]/50 text-[#FCD34D] font-bold text-base [color-scheme:dark] ${
+                  invalidRange ? 'border-red-500' : ''
+                }`}
+              />
+              <span className="text-lg font-black text-white/50" aria-hidden="true">
+                –
+              </span>
+              <Input
+                type="date"
+                value={localEnd}
+                min={localStart || undefined}
+                onChange={(e) => applyDate(localStart, e.target.value)}
+                aria-label="Data final do período personalizado"
+                className={`h-9 w-[9.5rem] bg-black/60 border-[#D97706]/50 text-[#FCD34D] font-bold text-base [color-scheme:dark] ${
+                  invalidRange ? 'border-red-500' : ''
+                }`}
+              />
+            </div>
+          )}
         </div>
 
         <div className="flex w-full flex-wrap items-center gap-6">
@@ -168,14 +302,14 @@ export function TvContractHoursChartDashboard({
         </div>
         <div className="rounded-xl border border-white/10 bg-[#17181C] px-5 py-3">
           <p className="text-sm font-bold uppercase tracking-wider text-white/60">
-            Total utilizado ({months}m)
+            {usedCardLabel}
           </p>
           <p className="font-mono text-3xl font-black text-[#FCD34D]">{fmtHours(totalUsed)}</p>
         </div>
         {/* Variação vs. período anterior equivalente (muda junto com o recorte) */}
         <div className="rounded-xl border border-white/10 bg-[#17181C] px-5 py-3">
           <p className="text-sm font-bold uppercase tracking-wider text-white/60">
-            vs. {months}m anteriores
+            {prevCardLabel}
           </p>
           {prevUsed === null || delta === null ? (
             <p
@@ -242,9 +376,7 @@ export function TvContractHoursChartDashboard({
           <div className="flex h-full flex-col items-center justify-center text-white/70">
             <Hourglass className="mb-4 h-16 w-16 text-[#D97706]" />
             <p className="text-3xl font-black">Sem dados de horas contratadas ou utilizadas</p>
-            <p className="mt-2 text-lg text-white/50">
-              Nenhum contrato de horas ativo com consumo nos últimos {months} meses
-            </p>
+            <p className="mt-2 text-lg text-white/50">{emptyText}</p>
           </div>
         ) : (
           <div className="h-full w-full">
@@ -322,8 +454,8 @@ export function TvContractHoursChartDashboard({
       <div className="flex shrink-0 items-center gap-2 text-sm text-white/50">
         <BarChart3 className="h-4 w-4 text-[#D97706]" />
         <span>
-          Recorte de {months} meses · exibindo os {TOP_N} clientes com maior consumo · valores em
-          hh:mm:ss · franquia = soma dos períodos ativos de contratos ativos
+          {footerNote} · exibindo os {TOP_N} clientes com maior consumo · valores em hh:mm:ss ·
+          franquia = soma dos períodos ativos de contratos ativos
         </span>
       </div>
     </div>

@@ -4,7 +4,8 @@ import { getContracts, isContractActive } from '@/services/contracts'
 import { getContractPeriods } from '@/services/contract-periods'
 
 // Relatório "Comparativo de Horas": todos os clientes × horas contratadas ×
-// horas utilizadas nos últimos 12 meses.
+// horas utilizadas nos últimos 12 meses (ou em um intervalo de datas
+// personalizado, ex. recorte do painel do Modo TV).
 //
 // Fonte dos dados:
 // - Horas CONTRATADAS: contract_periods ATIVOS (campo contracted_hours, number
@@ -36,7 +37,7 @@ export interface CompanyHoursRow {
   contractNumber: string
   /** Soma dos períodos ATIVOS (horas contratadas vigentes), em horas. */
   contractedHours: number
-  /** Soma dos 12 meses de horas utilizadas, em horas. */
+  /** Soma das horas utilizadas no recorte (meses ou intervalo), em horas. */
   usedHours: number
   /** contractedHours − usedHours; negativo = estourou. */
   balance: number
@@ -48,15 +49,90 @@ export interface CompanyHoursRow {
 
 export interface HoursComparisonReport {
   rows: CompanyHoursRow[]
-  /** "YYYY-MM" dos 12 meses cobertos, do mais antigo ao mais recente. */
+  /** "YYYY-MM" dos meses cobertos pelo recorte, do mais antigo ao mais recente. */
   months: string[]
   /**
    * Total de horas utilizadas no PERÍODO ANTERIOR equivalente ao recorte
-   * (mesma duração, imediatamente anterior aos meses cobertos), em horas.
+   * (mesma duração, imediatamente anterior aos meses/datas cobertos), em horas.
    * null = sem base de comparação (bloco de consulta falhou ou recorte sem
-   * mês anterior — ex. início da base de dados).
+   * período anterior — ex. início da base de dados).
    */
   previousPeriodUsedHours: number | null
+}
+
+/**
+ * Intervalo de datas arbitrário ("YYYY-MM-DD"), inclusivo nas duas pontas.
+ * Usado pelo recorte personalizado do painel de horas do Modo TV.
+ */
+export interface HoursComparisonDateRange {
+  start: string
+  end: string
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+
+/** Valida uma data "YYYY-MM-DD" (formato e calendário real). */
+export function isValidYmdDate(value?: string | null): boolean {
+  if (!value || !DATE_RE.test(value)) return false
+  const d = new Date(`${value}T00:00:00Z`)
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value
+}
+
+/** Intervalo personalizado válido: datas íntegras e início <= fim. */
+export function isValidCustomRange(
+  range?: HoursComparisonDateRange | null,
+): range is HoursComparisonDateRange {
+  return (
+    !!range && isValidYmdDate(range.start) && isValidYmdDate(range.end) && range.start <= range.end
+  )
+}
+
+/** Limite de segurança para o tamanho do recorte em meses (20 anos). */
+const MAX_MONTHS_SPAN = 240
+
+/**
+ * Lista de "YYYY-MM" coberta por um intervalo de datas "YYYY-MM-DD"
+ * (do mês inicial ao mês final, inclusive). Retorna [] se as datas forem
+ * inválidas ou o intervalo for absurdamente longo.
+ */
+export function monthKeysCoveringRange(start: string, end: string): string[] {
+  const [sy, sm] = start.split('-').map(Number)
+  const [ey, em] = end.split('-').map(Number)
+  if (![sy, sm, ey, em].every(Number.isFinite)) return []
+  if (sm < 1 || sm > 12 || em < 1 || em > 12) return []
+  const keys: string[] = []
+  let y = sy
+  let m = sm
+  while ((y < ey || (y === ey && m <= em)) && keys.length < MAX_MONTHS_SPAN) {
+    keys.push(`${y}-${pad2(m)}`)
+    m += 1
+    if (m > 12) {
+      m = 1
+      y += 1
+    }
+  }
+  return keys
+}
+
+/** Filtro de created para um intervalo de datas "YYYY-MM-DD" (PocketBase). */
+export function buildDateRangeFilter(start: string, end: string): string {
+  return `created >= "${start} 00:00:00.000Z" && created <= "${end} 23:59:59.999Z"`
+}
+
+/**
+ * Período anterior equivalente de um intervalo de datas: mesma duração
+ * (em dias), imediatamente anterior. Ex.: 01/11–15/12 (45 dias) →
+ * os 45 dias anteriores.
+ */
+export function previousDateRange(start: string, end: string): HoursComparisonDateRange {
+  const DAY_MS = 86_400_000
+  const s = new Date(`${start}T00:00:00Z`).getTime()
+  const e = new Date(`${end}T00:00:00Z`).getTime()
+  const durationDays = Math.max(1, Math.round((e - s) / DAY_MS) + 1)
+  const prevEndTime = s - DAY_MS
+  const prevStartTime = prevEndTime - (durationDays - 1) * DAY_MS
+  const iso = (t: number) => new Date(t).toISOString().slice(0, 10)
+  return { start: iso(prevStartTime), end: iso(prevEndTime) }
 }
 
 /** Lista de "YYYY-MM" dos últimos `count` meses até o mês de referência (inclusive).
@@ -167,18 +243,32 @@ function toHours(v: unknown): number {
   return 0
 }
 
+/**
+ * Gera o relatório comparativo.
+ * - Padrão (refMonth + monthsCount): recorte em meses fechados (3/6/12...),
+ *   comportamento idêntico ao original (usado pelo Relatório Comparativo de
+ *   Horas e pelo Modo TV).
+ * - customRange (opcional): intervalo de datas arbitrário "YYYY-MM-DD"
+ *   (inclusivo). A soma de horas utilizadas respeita as datas exatas (não
+ *   meses fechados) e a comparação com o período anterior usa o intervalo
+ *   imediatamente anterior de MESMA duração.
+ */
 export async function getHoursComparisonReport(
   refMonth?: string,
   monthsCount = 12,
+  customRange?: HoursComparisonDateRange,
 ): Promise<HoursComparisonReport> {
-  const months = lastMonthKeys(refMonth, monthsCount)
-  const monthFilter = buildMonthFilter(months[0], months[months.length - 1])
+  const custom = isValidCustomRange(customRange) ? customRange : null
+  const months = custom
+    ? monthKeysCoveringRange(custom.start, custom.end)
+    : lastMonthKeys(refMonth, monthsCount)
 
   // Período ANTERIOR equivalente (mesma duração, imediatamente anterior ao
   // recorte) para a comparação "vs. período anterior" do Modo TV.
-  const prevMonths = previousPeriodKeys(months)
+  const prevMonths = custom ? [] : previousPeriodKeys(months)
+  const prevRange = custom ? previousDateRange(custom.start, custom.end) : null
   const prevMonthSet = new Set(prevMonths)
-  const prevPeriodAvailable = prevMonths.length > 0
+  const prevPeriodAvailable = custom ? true : prevMonths.length > 0
 
   // ---------- Clientes (todos) ----------
   let companies: Awaited<ReturnType<typeof getCompanies>> = []
@@ -247,7 +337,14 @@ export async function getHoursComparisonReport(
   let prevPeriodUsedSec = 0
   let prevPeriodFetched = false
   try {
-    const fetchFrom = prevPeriodAvailable ? prevMonths[0] : months[0]
+    const fetchFilter =
+      custom && prevRange
+        ? `created >= "${prevRange.start} 00:00:00.000Z" && ` +
+          `created <= "${custom.end} 23:59:59.999Z"`
+        : buildMonthFilter(
+            prevPeriodAvailable ? prevMonths[0] : months[0],
+            months[months.length - 1],
+          )
     const tickets = await pb.collection('tickets').getFullList<{
       id: string
       company: string
@@ -255,7 +352,7 @@ export async function getHoursComparisonReport(
       operator_worked_seconds?: number
       accompaniment_seconds?: number
     }>({
-      filter: buildMonthFilter(fetchFrom, months[months.length - 1]),
+      filter: fetchFilter,
       sort: '-created',
       batch: 500,
     })
@@ -266,11 +363,21 @@ export async function getHoursComparisonReport(
       const seconds = num(t.operator_worked_seconds) + num(t.accompaniment_seconds)
       if (seconds <= 0) continue
       const mk = monthKeyOfPbDate(t.created)
-      if (prevPeriodAvailable && prevMonthSet.has(mk)) {
+      const day = (t.created || '').slice(0, 10)
+      const inPrevPeriod =
+        custom && prevRange
+          ? day >= prevRange.start && day <= prevRange.end
+          : prevPeriodAvailable && prevMonthSet.has(mk)
+      if (inPrevPeriod) {
         prevPeriodUsedSec += seconds
         continue
       }
-      if (!months.includes(mk)) continue
+      if (custom && prevRange) {
+        // Recorte por datas exatas (pode cortar meses ao meio).
+        if (day < custom.start || day > custom.end) continue
+      } else if (!months.includes(mk)) {
+        continue
+      }
       usedSecByCompany.set(t.company, (usedSecByCompany.get(t.company) || 0) + seconds)
       if (!usedSecByCompanyMonth.has(t.company)) usedSecByCompanyMonth.set(t.company, new Map())
       const inner = usedSecByCompanyMonth.get(t.company)!

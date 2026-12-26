@@ -6,6 +6,7 @@ import { getChanges, type ChangeRecord } from '@/services/changes'
 import { getProblems, type ProblemRecord } from '@/services/problems'
 import {
   getHoursComparisonReport,
+  isValidCustomRange,
   type HoursComparisonReport,
 } from '@/services/hours-comparison-report'
 import { getCompanies } from '@/services/companies'
@@ -56,16 +57,29 @@ export interface ProblemsSummary {
 }
 
 /**
+ * Recorte do painel "Gráfico de Horas por Cliente":
+ * - months: recorte fechado de meses (3/6/12).
+ * - custom: intervalo de datas escolhido pelo usuário (inclusivo nas pontas).
+ */
+export interface TvHoursChartRange {
+  mode: 'months' | 'custom'
+  months: number
+  customStart?: string
+  customEnd?: string
+}
+
+/**
  * 8. Gráfico de horas: contratadas vs. utilizadas por cliente.
- * Reaproveita o motor do Relatório Comparativo de Horas com o recorte de meses
- * escolhido (12 por padrão); falha ⇒ null (o painel exibe estado vazio
- * amigável, sem derrubar o Modo TV).
+ * Reaproveita o motor do Relatório Comparativo de Horas com o recorte escolhido
+ * (meses fechados ou intervalo personalizado); falha ⇒ null (o painel exibe
+ * estado vazio amigável, sem derrubar o Modo TV).
  */
 export async function fetchContractHoursChartData(
   monthsCount = 12,
+  customRange?: { start: string; end: string },
 ): Promise<HoursComparisonReport | null> {
   try {
-    return await getHoursComparisonReport(undefined, monthsCount)
+    return await getHoursComparisonReport(undefined, monthsCount, customRange)
   } catch (err) {
     console.error('Erro contractHoursChart:', err)
     return null
@@ -79,6 +93,15 @@ export interface TvModePreferences {
   period: TvPeriodId
   /** Recorte em meses do painel "Gráfico de Horas por Cliente" (padrão 12). */
   hoursChartMonths?: number
+  /**
+   * Modo do recorte do gráfico de horas: 'months' (3/6/12, padrão) ou
+   * 'custom' (intervalo de datas personalizado, ex. hoursChartCustomStart/End).
+   */
+  hoursChartMode?: 'months' | 'custom'
+  /** Data inicial do recorte personalizado ("YYYY-MM-DD"). */
+  hoursChartCustomStart?: string
+  /** Data final do recorte personalizado ("YYYY-MM-DD"). */
+  hoursChartCustomEnd?: string
 }
 
 /**
@@ -306,6 +329,7 @@ export const DEFAULT_TV_PREFERENCES: TvModePreferences = {
   themeMode: 'dark',
   period: DEFAULT_TV_PERIOD,
   hoursChartMonths: 12,
+  hoursChartMode: 'months',
 }
 
 /** Recortes disponíveis no painel "Gráfico de Horas por Cliente" (em meses). */
@@ -336,10 +360,39 @@ export function loadTvPreferences(): TvModePreferences {
       )
         ? parsed.hoursChartMonths
         : DEFAULT_TV_PREFERENCES.hoursChartMonths,
+      hoursChartMode:
+        parsed.hoursChartMode === 'custom' ? 'custom' : DEFAULT_TV_PREFERENCES.hoursChartMode,
+      hoursChartCustomStart:
+        typeof parsed.hoursChartCustomStart === 'string' ? parsed.hoursChartCustomStart : undefined,
+      hoursChartCustomEnd:
+        typeof parsed.hoursChartCustomEnd === 'string' ? parsed.hoursChartCustomEnd : undefined,
     }
   } catch {
     return DEFAULT_TV_PREFERENCES
   }
+}
+
+/**
+ * Recorte efetivo do gráfico de horas: valida as preferências e devolve o modo
+ * em uso + o intervalo personalizado (quando válido). Preferência em modo
+ * 'custom' com datas inválidas ou início > fim ⇒ fallback para 12m.
+ */
+export function resolveTvHoursChartRange(prefs: TvModePreferences): TvHoursChartRange {
+  const months = (TV_HOURS_CHART_MONTH_OPTIONS as readonly number[]).includes(
+    prefs.hoursChartMonths,
+  )
+    ? prefs.hoursChartMonths
+    : (DEFAULT_TV_PREFERENCES.hoursChartMonths ?? 12)
+
+  const base: TvHoursChartRange = { mode: 'months', months }
+
+  if (prefs.hoursChartMode !== 'custom') return base
+
+  const start = prefs.hoursChartCustomStart
+  const end = prefs.hoursChartCustomEnd
+  if (!isValidCustomRange({ start: start || '', end: end || '' })) return base
+
+  return { mode: 'custom', months, customStart: start, customEnd: end }
 }
 
 export function saveTvPreferences(prefs: TvModePreferences): void {
