@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import { APP_VERSION } from '@/lib/app-version'
 
 export const APP_FOOTER_TEXT = 'Desenvolvido por Luiz Barros de Souza Jr.'
 
@@ -18,7 +19,7 @@ export function AppFooter({ className }: { className?: string }) {
         className,
       )}
     >
-      {APP_FOOTER_TEXT}
+      {APP_FOOTER_TEXT} · v{APP_VERSION}
     </footer>
   )
 }
