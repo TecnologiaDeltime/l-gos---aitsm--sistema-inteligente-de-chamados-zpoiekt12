@@ -68,6 +68,8 @@ import {
   ShieldCheck,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
+import { AppFooter, APP_FOOTER_TEXT } from '@/components/AppFooter'
+import { APP_VERSION } from '@/lib/app-version'
 
 export function TvModePage() {
   const navigate = useNavigate()
@@ -647,6 +649,7 @@ export function TvModePage() {
             </Card>
           </div>
         </div>
+        <AppFooter />
       </div>
     )
   }
@@ -844,6 +847,10 @@ export function TvModePage() {
           </span>
           <span>·</span>
           <span className="text-slate-500">[Espaço] Pausar · [ESC] Sair do Modo TV</span>
+          <span>·</span>
+          <span className="whitespace-nowrap text-slate-500">
+            {APP_FOOTER_TEXT} · v{APP_VERSION}
+          </span>
         </div>
       </footer>
     </div>
