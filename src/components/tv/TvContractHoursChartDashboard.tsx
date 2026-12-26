@@ -11,7 +11,14 @@ import {
   YAxis,
 } from 'recharts'
 import { formatHoursToHHMMSS } from '@/lib/duration'
-import { BarChart3, CalendarClock, Hourglass } from 'lucide-react'
+import {
+  ArrowDownRight,
+  ArrowRight,
+  ArrowUpRight,
+  BarChart3,
+  CalendarClock,
+  Hourglass,
+} from 'lucide-react'
 import type { CompanyHoursRow, HoursComparisonReport } from '@/services/hours-comparison-report'
 import { TV_HOURS_CHART_MONTH_OPTIONS } from '@/services/tv-mode'
 
@@ -79,6 +86,17 @@ export function TvContractHoursChartDashboard({
   const totalUsed = rows.reduce((acc, r) => acc + r.usedHours, 0)
   const totalBalance = totalContracted - totalUsed
 
+  // Comparação com o PERÍODO ANTERIOR equivalente (mesma duração do recorte,
+  // imediatamente anterior). Null = sem base de comparação.
+  const prevUsed = data?.previousPeriodUsedHours ?? null
+  const delta = prevUsed === null ? null : totalUsed - prevUsed
+  // % de variação sobre o período anterior (0 no anterior ⇒ sem % definida).
+  const deltaPct =
+    prevUsed !== null && prevUsed > 0 ? ((totalUsed - prevUsed) / prevUsed) * 100 : null
+  // ↑ = mais horas consumidas (atenção, vermelho) · ↓ = menos horas (verde)
+  const trend: 'up' | 'down' | 'flat' =
+    delta === null || delta === 0 ? 'flat' : delta > 0 ? 'up' : 'down'
+
   return (
     <div className="flex h-full flex-col gap-5">
       {/* Cabeçalho com título, legenda e totais */}
@@ -139,7 +157,7 @@ export function TvContractHoursChartDashboard({
       </div>
 
       {/* Faixa de totais consolidados */}
-      <div className="grid shrink-0 grid-cols-3 gap-5">
+      <div className="grid shrink-0 grid-cols-2 gap-5 xl:grid-cols-4">
         <div className="rounded-xl border border-white/10 bg-[#17181C] px-5 py-3">
           <p className="text-sm font-bold uppercase tracking-wider text-white/60">
             Total contratado
@@ -153,6 +171,57 @@ export function TvContractHoursChartDashboard({
             Total utilizado ({months}m)
           </p>
           <p className="font-mono text-3xl font-black text-[#FCD34D]">{fmtHours(totalUsed)}</p>
+        </div>
+        {/* Variação vs. período anterior equivalente (muda junto com o recorte) */}
+        <div className="rounded-xl border border-white/10 bg-[#17181C] px-5 py-3">
+          <p className="text-sm font-bold uppercase tracking-wider text-white/60">
+            vs. {months}m anteriores
+          </p>
+          {prevUsed === null || delta === null ? (
+            <p
+              className="font-mono text-3xl font-black text-white/40"
+              aria-label="Sem base de comparação"
+            >
+              —
+            </p>
+          ) : (
+            <div className="flex items-baseline gap-2">
+              <p
+                className={`flex items-center gap-1 font-mono text-3xl font-black ${
+                  trend === 'up'
+                    ? 'text-red-500'
+                    : trend === 'down'
+                      ? 'text-emerald-400'
+                      : 'text-slate-300'
+                }`}
+              >
+                {trend === 'up' && <ArrowUpRight className="h-7 w-7 shrink-0" aria-hidden="true" />}
+                {trend === 'down' && (
+                  <ArrowDownRight className="h-7 w-7 shrink-0" aria-hidden="true" />
+                )}
+                {trend === 'flat' && <ArrowRight className="h-7 w-7 shrink-0" aria-hidden="true" />}
+                {trend === 'down' ? '−' : trend === 'up' ? '+' : ''}
+                {fmtHours(delta)}
+              </p>
+              {deltaPct !== null && (
+                <p
+                  className={`font-mono text-xl font-black ${
+                    trend === 'up'
+                      ? 'text-red-400'
+                      : trend === 'down'
+                        ? 'text-emerald-400'
+                        : 'text-slate-300'
+                  }`}
+                >
+                  {deltaPct > 0 ? '+' : ''}
+                  {deltaPct.toFixed(1).replace('.', ',').replace(',0', '')}%
+                </p>
+              )}
+            </div>
+          )}
+          <p className="mt-0.5 text-xs font-bold text-white/45">
+            {prevUsed === null ? 'sem base de comparação' : `anterior: ${fmtHours(prevUsed)}`}
+          </p>
         </div>
         <div className="rounded-xl border border-white/10 bg-[#17181C] px-5 py-3">
           <p className="text-sm font-bold uppercase tracking-wider text-white/60">Saldo</p>

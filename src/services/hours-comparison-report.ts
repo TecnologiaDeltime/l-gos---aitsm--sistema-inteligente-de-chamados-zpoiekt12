@@ -50,9 +50,17 @@ export interface HoursComparisonReport {
   rows: CompanyHoursRow[]
   /** "YYYY-MM" dos 12 meses cobertos, do mais antigo ao mais recente. */
   months: string[]
+  /**
+   * Total de horas utilizadas no PERÍODO ANTERIOR equivalente ao recorte
+   * (mesma duração, imediatamente anterior aos meses cobertos), em horas.
+   * null = sem base de comparação (bloco de consulta falhou ou recorte sem
+   * mês anterior — ex. início da base de dados).
+   */
+  previousPeriodUsedHours: number | null
 }
 
-/** Lista de "YYYY-MM" dos últimos `count` meses até o mês de referência (inclusive). */
+/** Lista de "YYYY-MM" dos últimos `count` meses até o mês de referência (inclusive).
+ */
 export function lastMonthKeys(refMonth: string | undefined, count: number): string[] {
   const now = new Date()
   let year = now.getFullYear()
@@ -71,7 +79,26 @@ export function lastMonthKeys(refMonth: string | undefined, count: number): stri
   return keys
 }
 
-/** Lista de "YYYY-MM" dos 12 meses até o mês de referência (inclusive). */
+/**
+ * Lista de "YYYY-MM" do período ANTERIOR equivalente: mesma quantidade de
+ * meses de `keys`, imediatamente antes do primeiro mês dela. Retorna [] quando
+ * não há como calcular (keys vazia).
+ */
+export function previousPeriodKeys(keys: string[]): string[] {
+  if (keys.length === 0) return []
+  const [firstY, firstM] = keys[0].split('-').map(Number)
+  if (!Number.isFinite(firstY) || !Number.isFinite(firstM)) return []
+  const count = keys.length
+  const out: string[] = []
+  for (let i = count; i >= 1; i--) {
+    out.push(monthKeyOf(new Date(firstY, firstM - 1 - i, 1)))
+  }
+  return out
+}
+
+/**
+ * Lista de "YYYY-MM" dos 12 meses até o mês de referência (inclusive).
+ */
 export function last12MonthKeys(refMonth?: string, count = 12): string[] {
   const now = new Date()
   let year = now.getFullYear()
@@ -147,6 +174,12 @@ export async function getHoursComparisonReport(
   const months = lastMonthKeys(refMonth, monthsCount)
   const monthFilter = buildMonthFilter(months[0], months[months.length - 1])
 
+  // Período ANTERIOR equivalente (mesma duração, imediatamente anterior ao
+  // recorte) para a comparação "vs. período anterior" do Modo TV.
+  const prevMonths = previousPeriodKeys(months)
+  const prevMonthSet = new Set(prevMonths)
+  const prevPeriodAvailable = prevMonths.length > 0
+
   // ---------- Clientes (todos) ----------
   let companies: Awaited<ReturnType<typeof getCompanies>> = []
   try {
@@ -207,9 +240,14 @@ export async function getHoursComparisonReport(
   })
 
   // ---------- Horas utilizadas (tickets, excluindo deleted=true) ----------
+  // Um único fetch cobre o recorte ATUAL + o período anterior equivalente:
+  // soma no recorte (por empresa e mês) e total do período anterior.
   const usedSecByCompany = new Map<string, number>()
   const usedSecByCompanyMonth = new Map<string, Map<string, number>>()
+  let prevPeriodUsedSec = 0
+  let prevPeriodFetched = false
   try {
+    const fetchFrom = prevPeriodAvailable ? prevMonths[0] : months[0]
     const tickets = await pb.collection('tickets').getFullList<{
       id: string
       company: string
@@ -217,16 +255,21 @@ export async function getHoursComparisonReport(
       operator_worked_seconds?: number
       accompaniment_seconds?: number
     }>({
-      filter: monthFilter,
+      filter: buildMonthFilter(fetchFrom, months[months.length - 1]),
       sort: '-created',
       batch: 500,
     })
+    prevPeriodFetched = true
 
     for (const t of tickets) {
       if (!t.company) continue
       const seconds = num(t.operator_worked_seconds) + num(t.accompaniment_seconds)
       if (seconds <= 0) continue
       const mk = monthKeyOfPbDate(t.created)
+      if (prevPeriodAvailable && prevMonthSet.has(mk)) {
+        prevPeriodUsedSec += seconds
+        continue
+      }
       if (!months.includes(mk)) continue
       usedSecByCompany.set(t.company, (usedSecByCompany.get(t.company) || 0) + seconds)
       if (!usedSecByCompanyMonth.has(t.company)) usedSecByCompanyMonth.set(t.company, new Map())
@@ -236,6 +279,9 @@ export async function getHoursComparisonReport(
   } catch (err) {
     console.error('[hours-comparison] Erro ao somar horas utilizadas', err)
   }
+  // Base de comparação válida: só quando o bloco do período anterior foi
+  // buscado com sucesso (falha ⇒ null, o painel mostra "sem base").
+  const previousPeriodUsedHours = prevPeriodFetched ? prevPeriodUsedSec / 3600 : null
 
   // ---------- Montagem das linhas ----------
   const rows: CompanyHoursRow[] = companies.map((company) => {
@@ -261,5 +307,5 @@ export async function getHoursComparisonReport(
     }
   })
 
-  return { rows, months }
+  return { rows, months, previousPeriodUsedHours }
 }
