@@ -6,4 +6,4 @@
  * Consumida pelo rodapé institucional (AppFooter) e disponível para
  * qualquer tela que precise exibir "v<versão>".
  */
-export const APP_VERSION = '0.0.788'
+export const APP_VERSION = '0.0.792'
