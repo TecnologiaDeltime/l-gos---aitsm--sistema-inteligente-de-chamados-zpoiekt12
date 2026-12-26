@@ -58,6 +58,19 @@ export interface HoursComparisonReport {
    * período anterior — ex. início da base de dados).
    */
   previousPeriodUsedHours: number | null
+  /**
+   * Total de horas utilizadas no SEGUNDO período anterior equivalente (mesma
+   * duração do recorte, dois passos atrás), em horas.
+   * null = sem base de comparação (bloco de consulta falhou ou recorte sem
+   * segundo período anterior). Campo novo — consumidores antigos não o leem.
+   */
+  previousPeriodUsedHours2: number | null
+  /** Intervalo exato ("YYYY-MM-DD", inclusivo) coberto pelo recorte atual. */
+  currentPeriodRange: HoursComparisonDateRange | null
+  /** Intervalo exato do primeiro período anterior (null = não aplicável). */
+  previousPeriodRange: HoursComparisonDateRange | null
+  /** Intervalo exato do segundo período anterior (null = não aplicável). */
+  previousPeriodRange2: HoursComparisonDateRange | null
 }
 
 /**
@@ -153,6 +166,22 @@ export function lastMonthKeys(refMonth: string | undefined, count: number): stri
     keys.push(monthKeyOf(new Date(year, month - i, 1)))
   }
   return keys
+}
+
+/**
+ * Intervalo de datas ("YYYY-MM-DD", inclusivo) coberto por uma lista de
+ * "YYYY-MM": do primeiro dia do primeiro mês ao último dia do último.
+ * null quando a lista é vazia/inválida.
+ */
+export function monthKeysToRange(keys: string[]): HoursComparisonDateRange | null {
+  if (keys.length === 0) return null
+  const first = keys[0]
+  const last = keys[keys.length - 1]
+  const [fy, fm] = first.split('-').map(Number)
+  const [ty, tm] = last.split('-').map(Number)
+  if (![fy, fm, ty, tm].every(Number.isFinite)) return null
+  const lastDay = new Date(ty, tm, 0).getDate()
+  return { start: `${first}-01`, end: `${last}-${pad2(lastDay)}` }
 }
 
 /**
@@ -252,6 +281,12 @@ function toHours(v: unknown): number {
  *   (inclusivo). A soma de horas utilizadas respeita as datas exatas (não
  *   meses fechados) e a comparação com o período anterior usa o intervalo
  *   imediatamente anterior de MESMA duração.
+ *
+ * A partir da comparação de TRÊS períodos do Modo TV, o relatório também
+ * devolve o SEGUNDO período anterior equivalente (mesma duração, dois passos
+ * atrás do recorte) e os intervalos exatos de cada janela. Consumidores
+ * antigos (Relatório Comparativo de Horas) continuam lendo apenas os campos
+ * de sempre.
  */
 export async function getHoursComparisonReport(
   refMonth?: string,
@@ -267,8 +302,17 @@ export async function getHoursComparisonReport(
   // recorte) para a comparação "vs. período anterior" do Modo TV.
   const prevMonths = custom ? [] : previousPeriodKeys(months)
   const prevRange = custom ? previousDateRange(custom.start, custom.end) : null
+  // Segundo período anterior: mesma duração, dois passos atrás do recorte
+  // (ex.: recorte 3m → os 3m anteriores e os 3m anteriores a esses).
+  const prev2Months = custom ? [] : previousPeriodKeys(prevMonths)
+  const prev2Range = prevRange ? previousDateRange(prevRange.start, prevRange.end) : null
   const prevMonthSet = new Set(prevMonths)
+  const prev2MonthSet = new Set(prev2Months)
   const prevPeriodAvailable = custom ? true : prevMonths.length > 0
+  const prev2Available = custom ? !!prev2Range : prev2Months.length > 0
+  const currentPeriodRange = custom ? { ...custom } : monthKeysToRange(months)
+  const previousPeriodRange = custom ? prevRange : monthKeysToRange(prevMonths)
+  const previousPeriodRange2 = custom ? prev2Range : monthKeysToRange(prev2Months)
 
   // ---------- Clientes (todos) ----------
   let companies: Awaited<ReturnType<typeof getCompanies>> = []
@@ -335,14 +379,16 @@ export async function getHoursComparisonReport(
   const usedSecByCompany = new Map<string, number>()
   const usedSecByCompanyMonth = new Map<string, Map<string, number>>()
   let prevPeriodUsedSec = 0
+  let prev2PeriodUsedSec = 0
   let prevPeriodFetched = false
   try {
+    // Um único fetch cobre recorte atual + os DOIS períodos anteriores.
     const fetchFilter =
-      custom && prevRange
-        ? `created >= "${prevRange.start} 00:00:00.000Z" && ` +
+      custom && prev2Range
+        ? `created >= "${prev2Range.start} 00:00:00.000Z" && ` +
           `created <= "${custom.end} 23:59:59.999Z"`
         : buildMonthFilter(
-            prevPeriodAvailable ? prevMonths[0] : months[0],
+            prev2Available ? prev2Months[0] : prevPeriodAvailable ? prevMonths[0] : months[0],
             months[months.length - 1],
           )
     const tickets = await pb.collection('tickets').getFullList<{
@@ -364,6 +410,14 @@ export async function getHoursComparisonReport(
       if (seconds <= 0) continue
       const mk = monthKeyOfPbDate(t.created)
       const day = (t.created || '').slice(0, 10)
+      const inPrevPeriod2 =
+        custom && prev2Range
+          ? day >= prev2Range.start && day <= prev2Range.end
+          : prev2Available && prev2MonthSet.has(mk)
+      if (inPrevPeriod2) {
+        prev2PeriodUsedSec += seconds
+        continue
+      }
       const inPrevPeriod =
         custom && prevRange
           ? day >= prevRange.start && day <= prevRange.end
@@ -389,6 +443,8 @@ export async function getHoursComparisonReport(
   // Base de comparação válida: só quando o bloco do período anterior foi
   // buscado com sucesso (falha ⇒ null, o painel mostra "sem base").
   const previousPeriodUsedHours = prevPeriodFetched ? prevPeriodUsedSec / 3600 : null
+  const previousPeriodUsedHours2 =
+    prevPeriodFetched && prev2Available ? prev2PeriodUsedSec / 3600 : null
 
   // ---------- Montagem das linhas ----------
   const rows: CompanyHoursRow[] = companies.map((company) => {
@@ -414,5 +470,13 @@ export async function getHoursComparisonReport(
     }
   })
 
-  return { rows, months, previousPeriodUsedHours }
+  return {
+    rows,
+    months,
+    previousPeriodUsedHours,
+    previousPeriodUsedHours2,
+    currentPeriodRange,
+    previousPeriodRange,
+    previousPeriodRange2,
+  }
 }

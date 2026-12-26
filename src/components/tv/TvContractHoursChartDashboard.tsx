@@ -12,7 +12,6 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { formatHoursToHHMMSS } from '@/lib/duration'
 import {
   ArrowDownRight,
   ArrowRight,
@@ -28,6 +27,8 @@ import {
   type HoursComparisonDateRange,
 } from '@/services/hours-comparison-report'
 import { TV_HOURS_CHART_MONTH_OPTIONS, type TvHoursChartRange } from '@/services/tv-mode'
+import { TvHoursPeriodComparisonCards } from './TvHoursPeriodComparisonCards'
+import { fmtHours, fmtDate, shortName, trendTone, fmtPct } from './tv-hours-format'
 
 interface TvContractHoursChartDashboardProps {
   data: HoursComparisonReport | null
@@ -44,23 +45,6 @@ interface TvContractHoursChartDashboardProps {
   onCustomRangeChange: (range: HoursComparisonDateRange) => void
 }
 
-/** Horas (float) → hh:mm:ss para exibição em TV. */
-function fmtHours(v: number): string {
-  return formatHoursToHHMMSS(Math.max(0, Math.round(Math.abs(v) * 3600)))
-}
-
-/** "2025-11-01" → "01/11/2025" para rótulos legíveis em TV. */
-function fmtDate(ymd?: string): string {
-  if (!ymd || !isValidYmdDate(ymd)) return '—'
-  const [y, m, d] = ymd.split('-')
-  return `${d}/${m}/${y}`
-}
-
-/** Nome curto do cliente para o eixo Y da TV. */
-function shortName(name: string): string {
-  return name.length > 26 ? `${name.slice(0, 25)}…` : name
-}
-
 /** Quantidade máxima de clientes exibidos no gráfico (mantém legível em TV). */
 const TOP_N = 8
 
@@ -68,10 +52,20 @@ interface ChartRow {
   name: string
   contratada: number
   utilizada: number
+  prev: number
+  prev2: number
   over: boolean
 }
 
-function buildChartData(rows: CompanyHoursRow[]): ChartRow[] {
+/**
+ * Dados do gráfico: por cliente, contratada + utilizada no recorte atual E
+ * utilizada nos dois períodos anteriores (mesma duração), para as três barras.
+ */
+function buildChartData(
+  rows: CompanyHoursRow[],
+  prevByCompany: Map<string, number | null>,
+  prev2ByCompany: Map<string, number | null>,
+): ChartRow[] {
   return rows
     .filter((r) => r.contractedHours > 0 || r.usedHours > 0)
     .sort((a, b) => b.usedHours - a.usedHours)
@@ -80,6 +74,8 @@ function buildChartData(rows: CompanyHoursRow[]): ChartRow[] {
       name: shortName(r.companyName),
       contratada: r.contractedHours,
       utilizada: r.usedHours,
+      prev: prevByCompany.get(r.companyId) ?? 0,
+      prev2: prev2ByCompany.get(r.companyId) ?? 0,
       over: r.overContract,
     }))
 }
@@ -88,7 +84,7 @@ function buildChartData(rows: CompanyHoursRow[]): ChartRow[] {
  * Rótulo legível do recorte em uso: "3m", "6m", "12m" ou o intervalo de datas
  * personalizado ("01/11/2025 – 15/12/2025").
  */
-function rangeLabel(start?: string, end?: string): string {
+function rangeLabel(start?: string | null, end?: string | null): string {
   return `${fmtDate(start)} – ${fmtDate(end)}`
 }
 
@@ -142,37 +138,80 @@ export function TvContractHoursChartDashboard({
   }
 
   const rows = data?.rows ?? []
-  const chartData = buildChartData(rows)
-  const hasData = chartData.length > 0
+  const hasData = rows.some((r) => r.contractedHours > 0 || r.usedHours > 0)
 
   // Totais consideram TODOS os clientes (não só o top do gráfico)
   const totalContracted = rows.reduce((acc, r) => acc + r.contractedHours, 0)
   const totalUsed = rows.reduce((acc, r) => acc + r.usedHours, 0)
   const totalBalance = totalContracted - totalUsed
 
-  // Comparação com o PERÍODO ANTERIOR equivalente (mesma duração do recorte,
-  // imediatamente anterior). Null = sem base de comparação.
+  // Comparação de TRÊS períodos: o recorte atual e os DOIS anteriores imediatos
+  // (cada um com a mesma duração do recorte). Null = sem base de comparação.
   const prevUsed = data?.previousPeriodUsedHours ?? null
+  const prev2Used = data?.previousPeriodUsedHours2 ?? null
+  // Janelas exatas de cada período, vindas do motor.
+  const currentRange = data?.currentPeriodRange ?? null
+  const prevRange1 = data?.previousPeriodRange ?? null
+  const prevRange2 = data?.previousPeriodRange2 ?? null
+
+  // Variações passo a passo (atual↔1º anterior, 1º anterior↔2º anterior).
   const delta = prevUsed === null ? null : totalUsed - prevUsed
-  // % de variação sobre o período anterior (0 no anterior ⇒ sem % definida).
+  const delta2 = prevUsed === null || prev2Used === null ? null : prevUsed - prev2Used
   const deltaPct =
     prevUsed !== null && prevUsed > 0 ? ((totalUsed - prevUsed) / prevUsed) * 100 : null
-  // ↑ = mais horas consumidas (atenção, vermelho) · ↓ = menos horas (verde)
+  const deltaPct2 =
+    prev2Used !== null && prev2Used > 0 ? ((prevUsed - prev2Used) / prev2Used) * 100 : null
   const trend: 'up' | 'down' | 'flat' =
     delta === null || delta === 0 ? 'flat' : delta > 0 ? 'up' : 'down'
+  const trend2: 'up' | 'down' | 'flat' =
+    delta2 === null || delta2 === 0 ? 'flat' : delta2 > 0 ? 'up' : 'down'
+
+  const step1 = {
+    label: isCustom ? 'Atual ↔ 1º anterior' : `Atual ↔ ${months}m anteriores`,
+    delta,
+    pct: deltaPct,
+    base: prevUsed,
+  }
+  const step2 = {
+    label: isCustom ? '1º anterior ↔ 2º anterior' : `${months}m anteriores ↔ 2 anteriores`,
+    delta: delta2,
+    pct: deltaPct2,
+    base: prev2Used,
+  }
 
   // Textos que refletem o recorte em uso (meses fechados ou personalizado)
   const subtitle = isCustom
-    ? `Franquia ativa por cliente × horas utilizadas no intervalo ${rangeLabel(customStart, customEnd)}`
-    : `Franquia ativa por cliente × horas utilizadas nos últimos ${months} meses`
+    ? `Franquia ativa por cliente × horas utilizadas no intervalo ${rangeLabel(customStart, customEnd)} — comparados 3 períodos`
+    : `Franquia ativa por cliente × horas utilizadas nos últimos ${months} meses — comparados 3 períodos`
   const usedCardLabel = isCustom ? 'Total utilizado (período)' : `Total utilizado (${months}m)`
-  const prevCardLabel = isCustom ? 'vs. período anterior' : `vs. ${months}m anteriores`
+  const currentWindow = isCustom
+    ? { label: usedCardLabel, range: currentRange, used: totalUsed }
+    : {
+        label: usedCardLabel,
+        range: currentRange,
+        used: totalUsed,
+      }
+  const prevWindow = {
+    label: isCustom ? '1º período anterior' : `Utilizado nos ${months}m anteriores`,
+    range: prevRange1,
+    used: prevUsed,
+  }
+  const prev2Window = {
+    label: isCustom ? '2º período anterior' : `Utilizado nos ${months}m anteriores (2º)`,
+    range: prevRange2,
+    used: prev2Used,
+  }
   const emptyText = isCustom
     ? 'Nenhum contrato de horas ativo com consumo no intervalo selecionado'
     : `Nenhum contrato de horas ativo com consumo nos últimos ${months} meses`
   const footerNote = isCustom
     ? `Recorte personalizado: ${rangeLabel(customStart, customEnd)}`
     : `Recorte de ${months} meses`
+
+  // Para o gráfico: horas por cliente dos períodos anteriores. O motor não
+  // devolve breakdown por cliente dos períodos anteriores — os cards acima
+  // comparam totais; o gráfico de barras permanece por cliente do recorte ATUAL.
+  const chartData = buildChartData(rows, new Map(), new Map())
 
   return (
     <div className="flex h-full flex-col gap-5">
@@ -290,87 +329,16 @@ export function TvContractHoursChartDashboard({
         </div>
       </div>
 
-      {/* Faixa de totais consolidados */}
-      <div className="grid shrink-0 grid-cols-2 gap-5 xl:grid-cols-4">
-        <div className="rounded-xl border border-white/10 bg-[#17181C] px-5 py-3">
-          <p className="text-sm font-bold uppercase tracking-wider text-white/60">
-            Total contratado
-          </p>
-          <p className="font-mono text-3xl font-black text-slate-300">
-            {fmtHours(totalContracted)}
-          </p>
-        </div>
-        <div className="rounded-xl border border-white/10 bg-[#17181C] px-5 py-3">
-          <p className="text-sm font-bold uppercase tracking-wider text-white/60">
-            {usedCardLabel}
-          </p>
-          <p className="font-mono text-3xl font-black text-[#FCD34D]">{fmtHours(totalUsed)}</p>
-        </div>
-        {/* Variação vs. período anterior equivalente (muda junto com o recorte) */}
-        <div className="rounded-xl border border-white/10 bg-[#17181C] px-5 py-3">
-          <p className="text-sm font-bold uppercase tracking-wider text-white/60">
-            {prevCardLabel}
-          </p>
-          {prevUsed === null || delta === null ? (
-            <p
-              className="font-mono text-3xl font-black text-white/40"
-              aria-label="Sem base de comparação"
-            >
-              —
-            </p>
-          ) : (
-            <div className="flex items-baseline gap-2">
-              <p
-                className={`flex items-center gap-1 font-mono text-3xl font-black ${
-                  trend === 'up'
-                    ? 'text-red-500'
-                    : trend === 'down'
-                      ? 'text-emerald-400'
-                      : 'text-slate-300'
-                }`}
-              >
-                {trend === 'up' && <ArrowUpRight className="h-7 w-7 shrink-0" aria-hidden="true" />}
-                {trend === 'down' && (
-                  <ArrowDownRight className="h-7 w-7 shrink-0" aria-hidden="true" />
-                )}
-                {trend === 'flat' && <ArrowRight className="h-7 w-7 shrink-0" aria-hidden="true" />}
-                {trend === 'down' ? '−' : trend === 'up' ? '+' : ''}
-                {fmtHours(delta)}
-              </p>
-              {deltaPct !== null && (
-                <p
-                  className={`font-mono text-xl font-black ${
-                    trend === 'up'
-                      ? 'text-red-400'
-                      : trend === 'down'
-                        ? 'text-emerald-400'
-                        : 'text-slate-300'
-                  }`}
-                >
-                  {deltaPct > 0 ? '+' : ''}
-                  {deltaPct.toFixed(1).replace('.', ',').replace(',0', '')}%
-                </p>
-              )}
-            </div>
-          )}
-          <p className="mt-0.5 text-xs font-bold text-white/45">
-            {prevUsed === null ? 'sem base de comparação' : `anterior: ${fmtHours(prevUsed)}`}
-          </p>
-        </div>
-        <div className="rounded-xl border border-white/10 bg-[#17181C] px-5 py-3">
-          <p className="text-sm font-bold uppercase tracking-wider text-white/60">Saldo</p>
-          <p
-            className={`font-mono text-3xl font-black ${
-              totalBalance < 0 ? 'text-red-500' : 'text-emerald-400'
-            }`}
-          >
-            {totalBalance < 0 ? '−' : ''}
-            {fmtHours(totalBalance)}
-          </p>
-        </div>
-      </div>
+      {/* Faixa de comparação de TRÊS períodos: total atual + os dois anteriores
+          imediatos + as duas variações passo a passo */}
+      <TvHoursPeriodComparisonCards
+        current={currentWindow}
+        previous={prevWindow}
+        previous2={prev2Window}
+        steps={[step1, step2]}
+      />
 
-      {/* Gráfico de barras horizontais por cliente */}
+      {/* Gráfico de barras horizontais por cliente (recorte atual) */}
       <Card className="min-h-0 flex-1 border border-white/10 bg-[#17181C] p-4 text-white">
         {!hasData ? (
           <div className="flex h-full flex-col items-center justify-center text-white/70">
