@@ -56,13 +56,16 @@ export interface ProblemsSummary {
 }
 
 /**
- * 8. Gráfico de horas: contratadas vs. utilizadas por cliente (12 meses).
- * Reaproveita o motor do Relatório Comparativo de Horas; falha ⇒ null
- * (o painel exibe estado vazio amigável, sem derrubar o Modo TV).
+ * 8. Gráfico de horas: contratadas vs. utilizadas por cliente.
+ * Reaproveita o motor do Relatório Comparativo de Horas com o recorte de meses
+ * escolhido (12 por padrão); falha ⇒ null (o painel exibe estado vazio
+ * amigável, sem derrubar o Modo TV).
  */
-export async function fetchContractHoursChartData(): Promise<HoursComparisonReport | null> {
+export async function fetchContractHoursChartData(
+  monthsCount = 12,
+): Promise<HoursComparisonReport | null> {
   try {
-    return await getHoursComparisonReport()
+    return await getHoursComparisonReport(undefined, monthsCount)
   } catch (err) {
     console.error('Erro contractHoursChart:', err)
     return null
@@ -74,6 +77,8 @@ export interface TvModePreferences {
   rotationIntervalSeconds: number
   themeMode?: 'dark' | 'light'
   period: TvPeriodId
+  /** Recorte em meses do painel "Gráfico de Horas por Cliente" (padrão 12). */
+  hoursChartMonths?: number
 }
 
 /**
@@ -281,7 +286,7 @@ export const TV_DASHBOARDS_CATALOG = [
     id: 'contract_hours_chart',
     title: 'Gráfico de Horas por Cliente',
     description:
-      'Barras comparativas de horas contratadas vs. utilizadas nos últimos 12 meses, com saldo geral',
+      'Barras comparativas de horas contratadas vs. utilizadas (recorte 3, 6 ou 12 meses), com saldo geral',
   },
 ] as const
 
@@ -300,7 +305,11 @@ export const DEFAULT_TV_PREFERENCES: TvModePreferences = {
   rotationIntervalSeconds: 30,
   themeMode: 'dark',
   period: DEFAULT_TV_PERIOD,
+  hoursChartMonths: 12,
 }
+
+/** Recortes disponíveis no painel "Gráfico de Horas por Cliente" (em meses). */
+export const TV_HOURS_CHART_MONTH_OPTIONS = [3, 6, 12] as const
 
 const STORAGE_KEY = 'logos_aitsm_tv_mode_prefs'
 
@@ -322,6 +331,11 @@ export function loadTvPreferences(): TvModePreferences {
       period: TV_PERIOD_OPTIONS.some((o) => o.id === parsed.period)
         ? (parsed.period as TvPeriodId)
         : DEFAULT_TV_PERIOD,
+      hoursChartMonths: (TV_HOURS_CHART_MONTH_OPTIONS as readonly number[]).includes(
+        parsed.hoursChartMonths,
+      )
+        ? parsed.hoursChartMonths
+        : DEFAULT_TV_PREFERENCES.hoursChartMonths,
     }
   } catch {
     return DEFAULT_TV_PREFERENCES

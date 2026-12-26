@@ -11,12 +11,16 @@ import {
   YAxis,
 } from 'recharts'
 import { formatHoursToHHMMSS } from '@/lib/duration'
-import { BarChart3, Hourglass } from 'lucide-react'
+import { BarChart3, CalendarClock, Hourglass } from 'lucide-react'
 import type { CompanyHoursRow, HoursComparisonReport } from '@/services/hours-comparison-report'
+import { TV_HOURS_CHART_MONTH_OPTIONS } from '@/services/tv-mode'
 
 interface TvContractHoursChartDashboardProps {
   data: HoursComparisonReport | null
   loading?: boolean
+  /** Recorte em meses do relatório (3, 6 ou 12). */
+  months: number
+  onMonthsChange: (months: number) => void
 }
 
 /** Horas (float) → hh:mm:ss para exibição em TV. */
@@ -55,6 +59,8 @@ function buildChartData(rows: CompanyHoursRow[]): ChartRow[] {
 export function TvContractHoursChartDashboard({
   data,
   loading,
+  months,
+  onMonthsChange,
 }: TvContractHoursChartDashboardProps) {
   if (loading && !data) {
     return (
@@ -82,11 +88,41 @@ export function TvContractHoursChartDashboard({
             Horas Contratadas vs. Utilizadas
           </h2>
           <p className="mt-1 text-lg text-white/70">
-            Franquia ativa por cliente × horas utilizadas nos últimos 12 meses
+            Franquia ativa por cliente × horas utilizadas nos últimos {months} meses
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-6">
+        {/* Seletor de recorte (3, 6 ou 12 meses) — persistido nas preferências do Modo TV */}
+        <div className="flex items-center gap-2 rounded-lg border border-[#D97706]/40 bg-black/40 px-3 py-2">
+          <CalendarClock className="h-5 w-5 shrink-0 text-[#D97706]" aria-hidden="true" />
+          <div
+            role="group"
+            aria-label="Período do gráfico de horas"
+            className="flex items-center gap-1"
+          >
+            {TV_HOURS_CHART_MONTH_OPTIONS.map((m) => {
+              const active = months === m
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={active}
+                  aria-label={`Período de ${m} meses`}
+                  onClick={() => onMonthsChange(m)}
+                  className={`min-w-[3.5rem] rounded-md px-3 py-1.5 text-lg font-black transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FCD34D] ${
+                    active
+                      ? 'bg-[#FCD34D] text-[#17181C]'
+                      : 'text-[#FCD34D]/80 hover:bg-[#FCD34D]/10 hover:text-[#FCD34D]'
+                  }`}
+                >
+                  {m}m
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <div className="flex w-full flex-wrap items-center gap-6">
           <div className="flex items-center gap-2 text-lg font-bold text-white">
             <span className="h-4 w-4 rounded-full bg-slate-500" />
             <span>Contratada</span>
@@ -114,7 +150,7 @@ export function TvContractHoursChartDashboard({
         </div>
         <div className="rounded-xl border border-white/10 bg-[#17181C] px-5 py-3">
           <p className="text-sm font-bold uppercase tracking-wider text-white/60">
-            Total utilizado
+            Total utilizado ({months}m)
           </p>
           <p className="font-mono text-3xl font-black text-[#FCD34D]">{fmtHours(totalUsed)}</p>
         </div>
@@ -138,7 +174,7 @@ export function TvContractHoursChartDashboard({
             <Hourglass className="mb-4 h-16 w-16 text-[#D97706]" />
             <p className="text-3xl font-black">Sem dados de horas contratadas ou utilizadas</p>
             <p className="mt-2 text-lg text-white/50">
-              Nenhum contrato de horas ativo com consumo no período
+              Nenhum contrato de horas ativo com consumo nos últimos {months} meses
             </p>
           </div>
         ) : (
@@ -217,8 +253,8 @@ export function TvContractHoursChartDashboard({
       <div className="flex shrink-0 items-center gap-2 text-sm text-white/50">
         <BarChart3 className="h-4 w-4 text-[#D97706]" />
         <span>
-          Exibindo os {TOP_N} clientes com maior consumo · valores em hh:mm:ss · franquia = soma dos
-          períodos ativos de contratos ativos
+          Recorte de {months} meses · exibindo os {TOP_N} clientes com maior consumo · valores em
+          hh:mm:ss · franquia = soma dos períodos ativos de contratos ativos
         </span>
       </div>
     </div>

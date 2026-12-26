@@ -52,8 +52,27 @@ export interface HoursComparisonReport {
   months: string[]
 }
 
+/** Lista de "YYYY-MM" dos últimos `count` meses até o mês de referência (inclusive). */
+export function lastMonthKeys(refMonth: string | undefined, count: number): string[] {
+  const now = new Date()
+  let year = now.getFullYear()
+  let month = now.getMonth()
+  if (refMonth) {
+    const [y, m] = refMonth.split('-').map(Number)
+    if (!Number.isNaN(y) && !Number.isNaN(m) && m >= 1 && m <= 12) {
+      year = y
+      month = m - 1
+    }
+  }
+  const keys: string[] = []
+  for (let i = count - 1; i >= 0; i--) {
+    keys.push(monthKeyOf(new Date(year, month - i, 1)))
+  }
+  return keys
+}
+
 /** Lista de "YYYY-MM" dos 12 meses até o mês de referência (inclusive). */
-export function last12MonthKeys(refMonth?: string): string[] {
+export function last12MonthKeys(refMonth?: string, count = 12): string[] {
   const now = new Date()
   let year = now.getFullYear()
   let month = now.getMonth()
@@ -121,8 +140,11 @@ function toHours(v: unknown): number {
   return 0
 }
 
-export async function getHoursComparisonReport(refMonth?: string): Promise<HoursComparisonReport> {
-  const months = last12MonthKeys(refMonth)
+export async function getHoursComparisonReport(
+  refMonth?: string,
+  monthsCount = 12,
+): Promise<HoursComparisonReport> {
+  const months = lastMonthKeys(refMonth, monthsCount)
   const monthFilter = buildMonthFilter(months[0], months[months.length - 1])
 
   // ---------- Clientes (todos) ----------

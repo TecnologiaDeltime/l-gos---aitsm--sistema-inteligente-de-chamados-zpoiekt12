@@ -3,7 +3,9 @@ import { useNavigate } from 'react-router-dom'
 import {
   TV_DASHBOARDS_CATALOG,
   TV_PERIOD_OPTIONS,
+  TV_HOURS_CHART_MONTH_OPTIONS,
   DEFAULT_TV_PERIOD,
+  DEFAULT_TV_PREFERENCES,
   loadTvPreferences,
   saveTvPreferences,
   fetchQueueTicketsSummary,
@@ -54,7 +56,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { CalendarRange, CalendarClock } from 'lucide-react'
+import { CalendarRange, CalendarClock, BarChart3 } from 'lucide-react'
 import {
   Tv,
   Play,
@@ -107,6 +109,11 @@ export function TvModePage() {
   } | null>(null)
   const [contractHoursChart, setContractHoursChart] = useState<HoursComparisonReport | null>(null)
 
+  // Recorte em meses do painel "Gráfico de Horas por Cliente" (3, 6 ou 12)
+  const [hoursChartMonths, setHoursChartMonths] = useState<number>(
+    prefs.hoursChartMonths ?? DEFAULT_TV_PREFERENCES.hoursChartMonths ?? 12,
+  )
+
   // Regra de acesso à captura (mesma permissão do botão "Capturar" da ficha)
   const { canViewCapture } = useTvPermissions()
 
@@ -120,6 +127,21 @@ export function TvModePage() {
     prefs.enabledDashboards.includes(d.id),
   )
 
+  // Troca do recorte em meses do painel "Gráfico de Horas por Cliente":
+  // salva na preferência e recarrega os dados com o novo recorte.
+  const handleHoursChartMonthsChange = useCallback((months: number) => {
+    const valid = (TV_HOURS_CHART_MONTH_OPTIONS as readonly number[]).includes(months)
+      ? months
+      : (DEFAULT_TV_PREFERENCES.hoursChartMonths ?? 12)
+    setHoursChartMonths(valid)
+    setPrefs((prev) => {
+      const updated = { ...prev, hoursChartMonths: valid }
+      saveTvPreferences(updated)
+      return updated
+    })
+    loadAllDataRef.current?.(undefined, valid)
+  }, [])
+
   // Esconde o seletor de período durante a rotação automática (fica visível
   // na prévia e ao pausar, para não atrapalhar a leitura da TV)
   const hidePeriodSelector = isPlaying && activeDashboards.length > 1
@@ -132,7 +154,7 @@ export function TvModePage() {
 
   // Carregar dados de todos os dashboards
   const loadAllData = useCallback(
-    async (periodId?: TvPeriodId) => {
+    async (periodId?: TvPeriodId, hoursChartMonthsOverride?: number) => {
       // Trata expiração de sessão de forma graciosa sem quebrar
       if (!pb.authStore.isValid) {
         console.warn('Sessão expirada no Modo TV')
@@ -140,6 +162,7 @@ export function TvModePage() {
       }
 
       const effectivePeriod = periodId ?? period
+      const effectiveHoursChartMonths = hoursChartMonthsOverride ?? hoursChartMonths
 
       try {
         setLoading(true)
@@ -178,7 +201,7 @@ export function TvModePage() {
                 return null
               })
             : Promise.resolve(null),
-          fetchContractHoursChartData(),
+          fetchContractHoursChartData(effectiveHoursChartMonths),
         ])
 
         setQueueData(q)
@@ -197,8 +220,12 @@ export function TvModePage() {
         setLoading(false)
       }
     },
-    [period, canViewCapture],
+    [period, hoursChartMonths, canViewCapture],
   )
+
+  // Ref para chamar a carga mais recente de dentro de callbacks definidos antes dela.
+  const loadAllDataRef = useRef<typeof loadAllData | null>(null)
+  loadAllDataRef.current = loadAllData
 
   // Polling automático a cada 45 segundos (e recarga imediata ao trocar o período)
   useEffect(() => {
@@ -431,7 +458,14 @@ export function TvModePage() {
           />
         )
       case 'contract_hours_chart':
-        return <TvContractHoursChartDashboard data={contractHoursChart} loading={loading} />
+        return (
+          <TvContractHoursChartDashboard
+            data={contractHoursChart}
+            loading={loading}
+            months={hoursChartMonths}
+            onMonthsChange={handleHoursChartMonthsChange}
+          />
+        )
       default:
         return null
     }
@@ -548,6 +582,42 @@ export function TvModePage() {
                           className="text-white hover:bg-amber-500/20 focus:bg-amber-500/20 focus:text-amber-200"
                         >
                           {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Recorte do Gráfico de Horas por Cliente (3, 6 ou 12 meses) */}
+            <Card className="bg-[#17181C] border-amber-500/30 text-white shadow-xl">
+              <CardContent className="p-5 flex items-center justify-between gap-4">
+                <div>
+                  <Label className="text-sm font-bold text-amber-300 flex items-center gap-2">
+                    <BarChart3 className="h-4 w-4 text-amber-400" />
+                    Período do Gráfico de Horas
+                  </Label>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Recorte do painel &quot;Gráfico de Horas por Cliente&quot;
+                  </p>
+                </div>
+                <div className="w-44">
+                  <Select
+                    value={String(hoursChartMonths)}
+                    onValueChange={(v) => handleHoursChartMonthsChange(Number(v))}
+                  >
+                    <SelectTrigger className="bg-black/60 border-amber-500/40 text-amber-300 font-bold">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="bg-[#17181C] border-amber-500/30 text-white">
+                      {TV_HOURS_CHART_MONTH_OPTIONS.map((m) => (
+                        <SelectItem
+                          key={m}
+                          value={String(m)}
+                          className="text-white hover:bg-amber-500/20 focus:bg-amber-500/20 focus:text-amber-200"
+                        >
+                          {m} meses
                         </SelectItem>
                       ))}
                     </SelectContent>
