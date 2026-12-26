@@ -14,6 +14,7 @@ import {
   fetchChangesSummary,
   fetchProblemsSummary,
   fetchCaptureData,
+  fetchContractHoursChartData,
   getTvPeriodOption,
   type TvModePreferences,
   type TvPeriodId,
@@ -26,6 +27,7 @@ import {
   type CaptureSummary,
   type TvCaptureReportRow,
 } from '@/services/tv-mode'
+import type { HoursComparisonReport } from '@/services/hours-comparison-report'
 import type { ClientHoursData } from '@/services/client-hours'
 import { TvQueueTicketsDashboard } from '@/components/tv/TvQueueTicketsDashboard'
 import { TvStatusTicketsDashboard } from '@/components/tv/TvStatusTicketsDashboard'
@@ -35,6 +37,7 @@ import { TvExecutiveGoalsDashboard } from '@/components/tv/TvExecutiveGoalsDashb
 import { TvChangesDashboard } from '@/components/tv/TvChangesDashboard'
 import { TvProblemsDashboard } from '@/components/tv/TvProblemsDashboard'
 import { TvCaptureDashboard } from '@/components/tv/TvCaptureDashboard'
+import { TvContractHoursChartDashboard } from '@/components/tv/TvContractHoursChartDashboard'
 import { Lock } from 'lucide-react'
 import { LogosLogoFull } from '@/components/brand/LogosLogo'
 import { useTvPermissions } from '@/hooks/use-tv-permissions'
@@ -102,6 +105,7 @@ export function TvModePage() {
     summary: CaptureSummary
     rows: TvCaptureReportRow[]
   } | null>(null)
+  const [contractHoursChart, setContractHoursChart] = useState<HoursComparisonReport | null>(null)
 
   // Regra de acesso à captura (mesma permissão do botão "Capturar" da ficha)
   const { canViewCapture } = useTvPermissions()
@@ -139,7 +143,7 @@ export function TvModePage() {
 
       try {
         setLoading(true)
-        const [q, st, onl, ch, g, chg, prob, cap] = await Promise.all([
+        const [q, st, onl, ch, g, chg, prob, cap, hoursChart] = await Promise.all([
           fetchQueueTicketsSummary(effectivePeriod).catch((err) => {
             console.error('Erro queueData:', err)
             return []
@@ -174,6 +178,7 @@ export function TvModePage() {
                 return null
               })
             : Promise.resolve(null),
+          fetchContractHoursChartData(),
         ])
 
         setQueueData(q)
@@ -184,6 +189,7 @@ export function TvModePage() {
         setChangesData(chg)
         setProblemsData(prob)
         setCaptureData(cap)
+        setContractHoursChart(hoursChart)
         setLastRefreshedAt(new Date())
       } catch (err) {
         console.error('Erro ao carregar dados do Modo TV:', err)
@@ -424,6 +430,8 @@ export function TvModePage() {
             periodLabel={currentPeriodLabel}
           />
         )
+      case 'contract_hours_chart':
+        return <TvContractHoursChartDashboard data={contractHoursChart} loading={loading} />
       default:
         return null
     }

@@ -4,6 +4,10 @@ import { getOperators } from '@/services/operators'
 import { getClientHoursData, type ClientHoursData } from '@/services/client-hours'
 import { getChanges, type ChangeRecord } from '@/services/changes'
 import { getProblems, type ProblemRecord } from '@/services/problems'
+import {
+  getHoursComparisonReport,
+  type HoursComparisonReport,
+} from '@/services/hours-comparison-report'
 import { getCompanies } from '@/services/companies'
 import { getContractPeriods } from '@/services/contract-periods'
 import { getContracts, isContractActive } from '@/services/contracts'
@@ -49,6 +53,20 @@ export interface ProblemsSummary {
   completed: number
   total: number
   byStatus: Record<string, number>
+}
+
+/**
+ * 8. Gráfico de horas: contratadas vs. utilizadas por cliente (12 meses).
+ * Reaproveita o motor do Relatório Comparativo de Horas; falha ⇒ null
+ * (o painel exibe estado vazio amigável, sem derrubar o Modo TV).
+ */
+export async function fetchContractHoursChartData(): Promise<HoursComparisonReport | null> {
+  try {
+    return await getHoursComparisonReport()
+  } catch (err) {
+    console.error('Erro contractHoursChart:', err)
+    return null
+  }
 }
 
 export interface TvModePreferences {
@@ -259,6 +277,12 @@ export const TV_DASHBOARDS_CATALOG = [
     description:
       'Capturados, sem captura e % dentro/fora do prazo do SLA Resposta, com relatório de capturas',
   },
+  {
+    id: 'contract_hours_chart',
+    title: 'Gráfico de Horas por Cliente',
+    description:
+      'Barras comparativas de horas contratadas vs. utilizadas nos últimos 12 meses, com saldo geral',
+  },
 ] as const
 
 export const DEFAULT_TV_PREFERENCES: TvModePreferences = {
@@ -271,6 +295,7 @@ export const DEFAULT_TV_PREFERENCES: TvModePreferences = {
     'changes_summary',
     'problems_summary',
     'ticket_capture',
+    'contract_hours_chart',
   ],
   rotationIntervalSeconds: 30,
   themeMode: 'dark',
