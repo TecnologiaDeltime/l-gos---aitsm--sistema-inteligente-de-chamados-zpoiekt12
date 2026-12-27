@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, ExternalLink, Link2, Plug, Save, ShieldAlert } from 'lucide-react'
+import { AlertTriangle, Copy, ExternalLink, Link2, Plug, Save, ShieldAlert } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
+import { getBiExportUrl } from '@/lib/bi-export-url'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -260,6 +261,62 @@ export default function IntegracoesPage() {
             <span className="font-mono break-all">{nexusUrl || NEXUS_URL_FALLBACK}</span> (campo{' '}
             <span className="font-mono">integrations_nexus_url</span> das configurações do sistema)
           </p>
+        </CardContent>
+      </Card>
+
+      {/* Card de exportação de BI */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Exportação de dados para BI</CardTitle>
+          <CardDescription>
+            Endpoint JSON para rotinas de BI (Power BI, Metabase, Looker, etc.) buscarem os dados do
+            Lógos AITSM semanalmente. Autenticação por token de API.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="space-y-2">
+            <Label className="text-sm font-medium flex items-center gap-2">
+              <Link2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              URL do endpoint de exportação
+            </Label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                readOnly
+                value={getBiExportUrl()}
+                aria-label="URL do endpoint de exportação de BI"
+                className="font-mono flex-1 text-xs"
+              />
+              <Button
+                variant="outline"
+                className="gap-2"
+                onClick={() => {
+                  navigator.clipboard.writeText(getBiExportUrl())
+                  toast({ title: 'URL copiada', description: getBiExportUrl() })
+                }}
+              >
+                <Copy className="h-4 w-4" aria-hidden="true" />
+                Copiar URL
+              </Button>
+            </div>
+          </div>
+          <div className="text-xs text-muted-foreground space-y-1">
+            <p>
+              <strong className="text-foreground">Como usar:</strong> envie o cabeçalho{' '}
+              <code className="font-mono text-foreground">Authorization: Bearer &lt;token&gt;</code>{' '}
+              na requisição GET. Também aceita{' '}
+              <code className="font-mono text-foreground">?token=&lt;token&gt;</code> na URL.
+            </p>
+            <p>
+              <strong className="text-foreground">Período:</strong> parâmetros opcionais{' '}
+              <code className="font-mono text-foreground">?from=AAAA-MM-DD&amp;to=AAAA-MM-DD</code>{' '}
+              filtram os chamados pela data de criação. Sem os parâmetros, devolve tudo.
+            </p>
+            <p>
+              <strong className="text-foreground">Token:</strong> gerado automaticamente e semeado
+              no campo <span className="font-mono">bi_export_token</span> das configurações do
+              sistema — solicite ao administrador do backend (nunca é exibido nesta tela).
+            </p>
+          </div>
         </CardContent>
       </Card>
     </div>

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26T05:22:51.761Z",
+  "generatedAt": "2026-12-27T01:25:17.025Z",
   "collections": [
     {
       "name": "users",
@@ -12343,6 +12343,12 @@
         },
         {
           "name": "integrations_nexus_url",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "bi_export_token",
           "type": "text",
           "required": false,
           "system": false
