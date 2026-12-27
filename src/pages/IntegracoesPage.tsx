@@ -309,7 +309,15 @@ export default function IntegracoesPage() {
             <p>
               <strong className="text-foreground">Período:</strong> parâmetros opcionais{' '}
               <code className="font-mono text-foreground">?from=AAAA-MM-DD&amp;to=AAAA-MM-DD</code>{' '}
-              filtram os chamados pela data de criação. Sem os parâmetros, devolve tudo.
+              filtram apenas os chamados pela data de criação. As demais seções (clientes,
+              contratos, períodos de horas e equipamentos) vêm sempre completas — a rotina de BI
+              deve tratar a resposta como um snapshot. O comportamento é ecoado em{' '}
+              <code className="font-mono text-foreground">resumo.periodo_filtro.aplica_a</code>.
+            </p>
+            <p>
+              <strong className="text-foreground">Seções do JSON:</strong> chamados, clientes,
+              contratos, periodos_horas e equipamentos (ativos do CMDB, com nome do cliente e da
+              filial resolvidos), com contagens em <code className="font-mono">resumo</code>.
             </p>
             <p>
               <strong className="text-foreground">Token:</strong> gerado automaticamente e semeado

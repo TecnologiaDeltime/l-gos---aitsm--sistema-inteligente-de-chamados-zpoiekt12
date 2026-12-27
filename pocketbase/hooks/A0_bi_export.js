@@ -1,6 +1,11 @@
 // ============================================================================
 // A0_bi_export.js — Exportação de dados para BI (LÓGOS AITSM)
 //
+// Seções do JSON: chamados, clientes, contratos, periodos_horas, equipamentos.
+// Filtro ?from=&to=: aplica-se SOMENTE a chamados (data de criação).
+// Equipamentos (e as demais seções) vêm sempre completos — BI faz snapshot.
+// O comportamento é ecoado em resumo.periodo_filtro.aplica_a ('chamados').
+//
 // Rota:
 //   GET /backend/v1/export/bi?from=AAAA-MM-DD&to=AAAA-MM-DD
 //
@@ -234,6 +239,62 @@ routerAdd('GET', '/backend/v1/export/bi', (e) => {
     })
   })
 
+  // ---------- seção: equipamentos (CMDB) ----------
+  var unitNames = {}
+  var departmentNames = {}
+  var loadNames = function (collection) {
+    var map = {}
+    readAll(collection, 'id != ""', 'created', function (rec) {
+      var nm = str(rec, 'name')
+      if (nm) map[rec.id] = nm
+    })
+    return map
+  }
+  unitNames = loadNames('company_units')
+  departmentNames = loadNames('company_departments')
+
+  var equipments = []
+  readAll('equipments', 'id != ""', 'created', function (rec) {
+    var companyId = str(rec, 'company') || ''
+    var unitId = str(rec, 'unit') || ''
+    var departmentId = str(rec, 'department') || ''
+    equipments.push({
+      id: rec.id,
+      client_id: companyId || null,
+      client_name: companyNames[companyId] || null,
+      filial_id: unitId || null,
+      filial_nome: unitNames[unitId] || null,
+      departamento_id: departmentId || null,
+      departamento_nome: departmentNames[departmentId] || null,
+      nome: str(rec, 'name') || rec.id,
+      tipo: str(rec, 'device_type'),
+      tipo_categoria: str(rec, 'type'),
+      hostname: str(rec, 'hostname'),
+      fabricante: str(rec, 'manufacturer'),
+      modelo: str(rec, 'model'),
+      numero_serie: str(rec, 'serial_number'),
+      numero_patrimonio: str(rec, 'patrimony_number'),
+      ip: str(rec, 'ip_address'),
+      sistema_operacional: str(rec, 'operating_system'),
+      processador: str(rec, 'processor'),
+      nucleos_processador: str(rec, 'processor_cores'),
+      ram_total: str(rec, 'ram_total'),
+      armazenamento: str(rec, 'storage'),
+      tipo_armazenamento: str(rec, 'storage_type'),
+      responsavel: str(rec, 'responsible_user'),
+      responsavel_tecnico: str(rec, 'owner'),
+      localizacao: str(rec, 'location'),
+      status: str(rec, 'status'),
+      disponibilidade: str(rec, 'availability_status'),
+      garantia_ate: fmtDateOnly(rec, 'warranty_until'),
+      fornecedor: str(rec, 'supplier'),
+      data_aquisicao: fmtDateOnly(rec, 'acquisition_date'),
+      observacoes: str(rec, 'notes'),
+      criado_em: fmtIso(rec, 'created'),
+      atualizado_em: fmtIso(rec, 'updated'),
+    })
+  })
+
   // ---------- seção: períodos de horas (contratada x utilizada por mês) ----------
   var periods = []
   readAll('contract_periods', 'id != ""', '-period_start', function (rec) {
@@ -314,12 +375,20 @@ routerAdd('GET', '/backend/v1/export/bi', (e) => {
       total_clientes: companies.length,
       total_contratos: contracts.length,
       total_periodos_horas: periods.length,
-      periodo_filtro: { from: fromRaw || null, to: toRaw || null },
+      total_equipamentos: equipments.length,
+      periodo_filtro: {
+        from: fromRaw || null,
+        to: toRaw || null,
+        // O período filtra apenas CHAMADOS (data de criação). Equipamentos,
+        // clientes, contratos e períodos de horas vêm sempre completos.
+        aplica_a: 'chamados',
+      },
       extraido_em: new Date().toISOString(),
     },
     chamados: tickets,
     clientes: companies,
     contratos: contracts,
     periodos_horas: periods,
+    equipamentos: equipments,
   })
 })
