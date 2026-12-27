@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-27T03:03:00.871Z",
+  "generatedAt": "2026-12-27T03:14:33.481Z",
   "collections": [
     {
       "name": "users",
@@ -1185,13 +1185,21 @@
           "required": false,
           "system": false,
           "selectValues": ["Em uso", "Obsoleto", "Descartado", "Disponível", "Em Estoque"]
+        },
+        {
+          "name": "contract",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "contracts"
         }
       ],
       "indexes": [
         "CREATE INDEX idx_equipments_company ON equipments (company)",
         "CREATE INDEX idx_equipments_status ON equipments (status)",
         "CREATE INDEX `idx_equipments_hostname` ON `equipments` (hostname)",
-        "CREATE INDEX `idx_equipments_device_type` ON `equipments` (device_type)"
+        "CREATE INDEX `idx_equipments_device_type` ON `equipments` (device_type)",
+        "CREATE INDEX `idx_equipments_contract` ON `equipments` (contract)"
       ]
     },
     {
