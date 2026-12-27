@@ -14,6 +14,7 @@ import pb from '@/lib/pocketbase/client'
 import * as XLSX from 'xlsx'
 import { formatHoursToHHMMSS } from '@/lib/duration'
 import { getEquipments, type EquipmentRecord } from '@/services/equipments'
+import { formatContractLabel } from '@/lib/contract-label'
 import { type TicketRecord } from '@/services/tickets'
 import { getContractPeriods, type ContractPeriodRecord } from '@/services/contract-periods'
 import type { ApprovalRecord } from '@/services/approvals'
@@ -188,6 +189,10 @@ const EQUIPMENT_COLUMNS: { header: string; get: (eq: EquipmentRecord) => string 
   { header: 'RAM total', get: (eq) => eq.ram_total || '' },
   { header: 'Armazenamento', get: (eq) => eq.storage || '' },
   { header: 'Tipo de armazenamento', get: (eq) => eq.storage_type || '' },
+  {
+    header: 'Contrato',
+    get: (eq) => formatContractLabel(eq.expand?.contract, eq.expand?.company?.trade_name),
+  },
   { header: 'Filial', get: (eq) => eq.expand?.unit?.name || eq.unit || '' },
   { header: 'Departamento', get: (eq) => eq.expand?.department?.name || eq.department || '' },
   { header: 'Responsável', get: (eq) => eq.responsible_user || '' },

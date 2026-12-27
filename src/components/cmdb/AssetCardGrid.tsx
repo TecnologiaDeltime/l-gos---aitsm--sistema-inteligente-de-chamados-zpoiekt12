@@ -20,6 +20,7 @@ import { CiStatusBadge } from '@/components/CiStatusBadge'
 import { AvailabilityStatusBadge } from '@/components/AvailabilityStatusBadge'
 import { getDeviceTypeIcon, getDeviceTypeLabel } from '@/components/cmdb/device-type-meta'
 import type { EquipmentRecord } from '@/services/equipments'
+import { formatContractLabel } from '@/lib/contract-label'
 
 interface AssetCardGridProps {
   assets: EquipmentRecord[]
@@ -150,6 +151,15 @@ export function AssetCardGrid({ assets, ticketCounts, canDelete, onDelete }: Ass
                   icon={<Building2 className="h-3 w-3 text-muted-foreground shrink-0" />}
                   label="Empresa"
                   value={e.expand?.company?.trade_name || ''}
+                />
+                <SpecRow
+                  icon={<Building2 className="h-3 w-3 text-amber-500 shrink-0" />}
+                  label="Contrato"
+                  value={
+                    e.contract
+                      ? formatContractLabel(e.expand?.contract, e.expand?.company?.trade_name)
+                      : ''
+                  }
                 />
                 <SpecRow
                   icon={<MapPin className="h-3 w-3 text-muted-foreground shrink-0" />}

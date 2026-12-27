@@ -28,6 +28,8 @@ import {
 import { AvailabilityStatusBadge } from '@/components/AvailabilityStatusBadge'
 import { getCompanies, getCompanyUnits, getCompanyDepartments } from '@/services/companies'
 import { getClientContacts, type ClientContactRecord } from '@/services/client-contacts'
+import { getContracts, type ContractRecord } from '@/services/contracts'
+import { formatContractLabel } from '@/lib/contract-label'
 import { ResponsibleUserCombobox } from '@/components/cmdb/ResponsibleUserCombobox'
 import { extractFieldErrors, type FieldErrors } from '@/lib/pocketbase/errors'
 import { deleteEquipment } from '@/services/equipments'
@@ -63,6 +65,7 @@ export function CiDetailInfo({
   const [units, setUnits] = useState<any[]>([])
   const [departments, setDepartments] = useState<any[]>([])
   const [contacts, setContacts] = useState<ClientContactRecord[]>([])
+  const [contracts, setContracts] = useState<ContractRecord[]>([])
   const [loadingContacts, setLoadingContacts] = useState(false)
   const [showDiscard, setShowDiscard] = useState(false)
   const [justification, setJustification] = useState('')
@@ -92,10 +95,16 @@ export function CiDetailInfo({
         .then(setContacts)
         .catch(() => setContacts([]))
         .finally(() => setLoadingContacts(false))
+      // Contratos do cliente (todos os status: a ficha pode estar editando um
+      // equipamento já vinculado a contrato inativo).
+      getContracts(`company = "${form.company}"`)
+        .then(setContracts)
+        .catch(() => setContracts([]))
     } else {
       setUnits([])
       setDepartments([])
       setContacts([])
+      setContracts([])
     }
   }, [form.company])
 
@@ -295,6 +304,17 @@ export function CiDetailInfo({
                 }
               />
               <Field label="Empresa" value={equipment.expand?.company?.trade_name} />
+              <Field
+                label="Contrato"
+                value={
+                  equipment.contract
+                    ? formatContractLabel(
+                        equipment.expand?.contract,
+                        equipment.expand?.company?.trade_name,
+                      ) || undefined
+                    : undefined
+                }
+              />
               <Field label="Unidade" value={equipment.expand?.unit?.name} />
               <Field label="Localização" value={equipment.location} />
             </div>
@@ -541,6 +561,25 @@ export function CiDetailInfo({
                 {companies.map((c) => (
                   <SelectItem key={c.id} value={c.id}>
                     {c.trade_name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label className="text-xs">Contrato</Label>
+            <Select
+              value={form.contract || ''}
+              onValueChange={(v) => set('contract', v)}
+              disabled={contracts.length === 0}
+            >
+              <SelectTrigger className={inputCls}>
+                <SelectValue placeholder="Selecione (opcional)" />
+              </SelectTrigger>
+              <SelectContent>
+                {contracts.map((ct) => (
+                  <SelectItem key={ct.id} value={ct.id}>
+                    {formatContractLabel(ct)}
                   </SelectItem>
                 ))}
               </SelectContent>

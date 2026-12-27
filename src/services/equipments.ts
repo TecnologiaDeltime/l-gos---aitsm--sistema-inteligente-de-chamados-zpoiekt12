@@ -19,6 +19,7 @@ export interface EquipmentRecord {
   ip_address?: string
   operating_system?: string
   company: string
+  contract?: string
   unit?: string
   department?: string
   responsible_user?: string
@@ -45,6 +46,7 @@ export interface EquipmentFilters {
   device_type?: string
   deviceType?: string
   owner?: string
+  contract?: string
   search?: string
 }
 
@@ -102,6 +104,8 @@ export const getEquipments = (filters?: EquipmentFilters) => {
     parts.push(`manufacturer = "${filters.manufacturer}"`)
   if (filters?.hostname && filters.hostname !== 'all')
     parts.push(`hostname = "${filters.hostname}"`)
+  if (filters?.contract && filters.contract !== 'all')
+    parts.push(`contract = "${filters.contract}"`)
   const devType = filters?.deviceType || filters?.device_type
   if (devType && devType !== 'all') parts.push(`device_type = "${devType}"`)
   if (filters?.owner && filters.owner !== 'all') parts.push(`owner = "${filters.owner}"`)
@@ -112,13 +116,17 @@ export const getEquipments = (filters?: EquipmentFilters) => {
     )
   }
   const filter = parts.join(' && ')
-  return pb
-    .collection('equipments')
-    .getFullList<EquipmentRecord>({ filter, sort: '-updated', expand: 'company,unit,department' })
+  return pb.collection('equipments').getFullList<EquipmentRecord>({
+    filter,
+    sort: '-updated',
+    expand: 'company,unit,department,contract',
+  })
 }
 
 export const getEquipment = (id: string) =>
-  pb.collection('equipments').getOne<EquipmentRecord>(id, { expand: 'company,unit,department' })
+  pb
+    .collection('equipments')
+    .getOne<EquipmentRecord>(id, { expand: 'company,unit,department,contract' })
 
 export const createEquipment = (data: Partial<EquipmentRecord>) =>
   pb.collection('equipments').create<EquipmentRecord>(data)

@@ -27,6 +27,8 @@ import {
   DEVICE_TYPES,
 } from '@/services/equipments'
 import { getCompanies } from '@/services/companies'
+import { getContracts, type ContractRecord } from '@/services/contracts'
+import { formatContractLabel } from '@/lib/contract-label'
 import { getTickets } from '@/services/tickets'
 import { CiStatusBadge } from '@/components/CiStatusBadge'
 import { AvailabilityStatusBadge } from '@/components/AvailabilityStatusBadge'
@@ -53,9 +55,11 @@ export default function CiList() {
   const navigate = useNavigate()
   const [equipments, setEquipments] = useState<EquipmentRecord[]>([])
   const [companies, setCompanies] = useState<any[]>([])
+  const [contracts, setContracts] = useState<ContractRecord[]>([])
   const [ticketCounts, setTicketCounts] = useState<Record<string, number>>({})
   const [search, setSearch] = useState('')
   const [companyFilter, setCompanyFilter] = useState('all')
+  const [contractFilter, setContractFilter] = useState('all')
   const [typeFilter, setTypeFilter] = useState('all')
   const [availabilityFilter, setAvailabilityFilter] = useState('all')
   const [manufacturerFilter, setManufacturerFilter] = useState('all')
@@ -90,6 +94,9 @@ export default function CiList() {
     getCompanies()
       .then(setCompanies)
       .catch(() => {})
+    getContracts()
+      .then(setContracts)
+      .catch(() => {})
     getTickets()
       .then((tkts) => {
         const counts: Record<string, number> = {}
@@ -118,10 +125,23 @@ export default function CiList() {
     [equipments],
   )
 
+  const contractMap = useMemo(() => new Map(contracts.map((c) => [c.id, c])), [contracts])
+
+  const contractsForFilter = useMemo(() => {
+    // No filtro "Todas Empresas" mostra todos os contratos; com uma empresa
+    // selecionada, apenas os contratos dela.
+    return contractFilter !== 'all' && !contracts.some((c) => c.id === contractFilter)
+      ? []
+      : companyFilter === 'all'
+        ? contracts
+        : contracts.filter((c) => c.company === companyFilter)
+  }, [contracts, companyFilter, contractFilter])
+
   const filtered = useMemo(() => {
     return equipments
       .filter((e) => {
         if (companyFilter !== 'all' && e.company !== companyFilter) return false
+        if (contractFilter !== 'all' && (e.contract || '') !== contractFilter) return false
         if (typeFilter !== 'all' && e.type !== typeFilter) return false
         if (
           availabilityFilter !== 'all' &&
@@ -154,6 +174,7 @@ export default function CiList() {
   }, [
     equipments,
     companyFilter,
+    contractFilter,
     typeFilter,
     availabilityFilter,
     manufacturerFilter,
@@ -268,6 +289,7 @@ export default function CiList() {
     { key: 'owner', label: 'Dono' },
     { key: 'manufacturer', label: 'Fabricante' },
     { key: 'model', label: 'Modelo' },
+    { key: 'contract', label: 'Contrato' },
     { key: 'serial_number', label: 'Nº Série' },
     { key: 'patrimony_number', label: 'Patrimônio' },
   ]
@@ -317,6 +339,19 @@ export default function CiList() {
               {companies.map((c) => (
                 <SelectItem key={c.id} value={c.id}>
                   {c.trade_name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={contractFilter} onValueChange={setContractFilter}>
+            <SelectTrigger className="w-44" aria-label="Filtrar por contrato">
+              <SelectValue placeholder="Contrato" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos Contratos</SelectItem>
+              {contractsForFilter.map((c) => (
+                <SelectItem key={c.id} value={c.id}>
+                  {formatContractLabel(c)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -502,6 +537,9 @@ export default function CiList() {
                       </td>
                       <td className="p-3">{e.manufacturer || '-'}</td>
                       <td className="p-3">{e.model || '-'}</td>
+                      <td className="p-3">
+                        {e.contract ? formatContractLabel(contractMap.get(e.contract)) || '-' : '-'}
+                      </td>
                       <td className="p-3">{e.serial_number || '-'}</td>
                       <td className="p-3">{e.patrimony_number || '-'}</td>
                       <td className="p-3">

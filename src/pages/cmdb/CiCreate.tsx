@@ -19,8 +19,10 @@ import {
   STORAGE_TYPES,
 } from '@/services/equipments'
 import { getCompanies, getCompanyUnits, getCompanyDepartments } from '@/services/companies'
+import { getContracts, type ContractRecord } from '@/services/contracts'
 import { getClientContacts, type ClientContactRecord } from '@/services/client-contacts'
 import { ResponsibleUserCombobox } from '@/components/cmdb/ResponsibleUserCombobox'
+import { formatContractLabel } from '@/lib/contract-label'
 import { useToast } from '@/hooks/use-toast'
 import { extractFieldErrors, type FieldErrors } from '@/lib/pocketbase/errors'
 import { buildSectorTree, flattenSectorTree, getSectorIndent } from '@/lib/sector-hierarchy'
@@ -33,6 +35,7 @@ export default function CiCreate() {
   const [units, setUnits] = useState<any[]>([])
   const [departments, setDepartments] = useState<any[]>([])
   const [contacts, setContacts] = useState<ClientContactRecord[]>([])
+  const [contracts, setContracts] = useState<ContractRecord[]>([])
   const [selectedOwnerId, setSelectedOwnerId] = useState('')
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [saving, setSaving] = useState(false)
@@ -65,6 +68,7 @@ export default function CiCreate() {
     notes: '',
     company: '',
     unit: '',
+    contract: '',
   })
 
   useEffect(() => {
@@ -82,11 +86,15 @@ export default function CiCreate() {
         getCompanyUnits(form.company),
         getCompanyDepartments(form.company),
         getClientContacts(form.company),
+        // Contratos do cliente selecionado (somente Ativos — um ativo não
+        // deveria ser vinculado a contrato inativo/expirado/cancelado).
+        getContracts(`company = "${form.company}" && status = "Ativo"`),
       ])
-        .then(([u, d, c]) => {
+        .then(([u, d, c, ct]) => {
           setUnits(u)
           setDepartments(d)
           setContacts(c)
+          setContracts(ct)
         })
         .catch(() => {
           toast({
@@ -103,9 +111,19 @@ export default function CiCreate() {
       setContacts([])
       setUnits([])
       setDepartments([])
+      setContracts([])
     }
     setSelectedOwnerId('')
-    setForm((p) => ({ ...p, owner: '', responsible_user: '', department: '', unit: '' }))
+    // Trocar de empresa limpa também o contrato escolhido (o vínculo é
+    // sempre do mesmo cliente do equipamento).
+    setForm((p) => ({
+      ...p,
+      owner: '',
+      responsible_user: '',
+      department: '',
+      unit: '',
+      contract: '',
+    }))
   }, [form.company])
 
   const set = (k: string, v: string) => setForm((p) => ({ ...p, [k]: v }))
@@ -425,6 +443,30 @@ export default function CiCreate() {
                   <p className="text-[11px] text-muted-foreground">
                     Selecione um colaborador cadastrado na empresa ou digite o nome.
                   </p>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Contrato</Label>
+                  <Select
+                    value={form.contract}
+                    onValueChange={(v) => set('contract', v)}
+                    disabled={contracts.length === 0}
+                  >
+                    <SelectTrigger className={inputCls}>
+                      <SelectValue placeholder="Selecione (opcional)" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {contracts.map((ct) => (
+                        <SelectItem key={ct.id} value={ct.id}>
+                          {formatContractLabel(ct)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {contracts.length === 0 && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Nenhum contrato ativo para esta empresa.
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs">Departamento</Label>

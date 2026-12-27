@@ -211,10 +211,12 @@ routerAdd('GET', '/backend/v1/export/bi', (e) => {
   // ---------- seção: contratos ----------
   var contracts = []
   var contractNumbers = {}
+  var contractClientNames = {}
   readAll('contracts', 'id != ""', 'created', function (rec) {
     var companyId = str(rec, 'company') || ''
     var contractNumber = str(rec, 'number') || rec.id
     contractNumbers[rec.id] = contractNumber
+    contractClientNames[rec.id] = companyNames[companyId] || ''
     contracts.push({
       id: rec.id,
       client_id: companyId || null,
@@ -258,10 +260,27 @@ routerAdd('GET', '/backend/v1/export/bi', (e) => {
     var companyId = str(rec, 'company') || ''
     var unitId = str(rec, 'unit') || ''
     var departmentId = str(rec, 'department') || ''
+    // Vínculo com contrato (relation opcional, maxSelect 1 — migração 0743).
+    // Em maxSelect 1 o JSVM devolve string (não array) — aceitar os dois formatos.
+    var contractId = ''
+    var recContract = rec.get('contract')
+    if (typeof recContract === 'string' && recContract) contractId = recContract
+    else if (recContract && recContract.length) contractId = String(recContract[0])
+    var contractNumber = contractNumbers[contractId] || null
+    // A coleção contracts NÃO tem campo de nome: rótulo legível derivado de
+    // número + nome do cliente (ex.: "0001 · Terramaris").
+    var contractLabel = contractNumber
+      ? contractClientNames[contractId]
+        ? contractNumber + ' · ' + contractClientNames[contractId]
+        : contractNumber
+      : null
     equipments.push({
       id: rec.id,
       client_id: companyId || null,
       client_name: companyNames[companyId] || null,
+      contract_id: contractId || null,
+      contract_number: contractNumber,
+      contract_name: contractLabel,
       filial_id: unitId || null,
       filial_nome: unitNames[unitId] || null,
       departamento_id: departmentId || null,
