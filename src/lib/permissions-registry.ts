@@ -1103,6 +1103,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
           'Editar o endereço do Sistema Nexus usado na tela /integracoes (iframe e nova aba)',
         defaultGranted: false,
       },
+      {
+        key: 'integrations_visitas_config',
+        label: 'Configurar URL da Gestão Visitas Técnicas N2',
+        description:
+          'Editar o endereço do sistema Gestão Visitas Técnicas N2 usado na tela /integracoes (iframe e nova aba)',
+        defaultGranted: false,
+      },
     ],
   },
   {

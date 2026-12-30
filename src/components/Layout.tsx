@@ -111,6 +111,7 @@ import { RefreshIndicator } from '@/components/RefreshIndicator'
 import pb from '@/lib/pocketbase/client'
 import { autoRegisterMenuItems } from '@/lib/permissions-registry'
 import { fetchNexusUrl, normalizeNexusUrl } from '@/lib/nexus-url'
+import { fetchVisitasUrl, normalizeVisitasUrl } from '@/lib/visitas-url'
 import { LogosMonogram } from '@/components/brand/LogosLogo'
 import { ChatTopBarIcon } from '@/components/chat/ChatTopBarIcon'
 
@@ -166,12 +167,19 @@ export default function Layout() {
   const [integracoesMenuOpen, setIntegracoesMenuOpen] = useState(false)
   // URL do Sistema Nexus (system_settings.integrations_nexus_url) para o item Nexus do menu
   const [nexusUrl, setNexusUrl] = useState<string>(() => normalizeNexusUrl(''))
+  // URL da Gestão Visitas Técnicas N2 (system_settings.integrations_visitas_url)
+  const [visitasUrl, setVisitasUrl] = useState<string>(() => normalizeVisitasUrl(''))
 
   useEffect(() => {
     let cancelled = false
     fetchNexusUrl()
       .then(({ url }) => {
         if (!cancelled) setNexusUrl(normalizeNexusUrl(url))
+      })
+      .catch(() => {})
+    fetchVisitasUrl()
+      .then(({ url }) => {
+        if (!cancelled) setVisitasUrl(normalizeVisitasUrl(url))
       })
       .catch(() => {})
     return () => {
@@ -698,14 +706,22 @@ export default function Layout() {
   const helpGroupVisible =
     !permissions.isModuleHidden('help') && helpSubmenuItems.some((i) => i.show)
 
-  // Integrações: acesso ao Sistema Nexus e outras ferramentas da organização.
-  // O item Nexus abre DIRETO a URL do Nexus em nova aba (system_settings
-  // integrations_nexus_url, com fallback); a tela de configuração fica em /integracoes.
+  // Integrações: acesso ao Sistema Nexus e à Gestão Visitas Técnicas N2.
+  // Os itens abrem DIRETO a URL em nova aba (system_settings
+  // integrations_nexus_url / integrations_visitas_url, com fallback);
+  // a tela de configuração fica em /integracoes.
   const integracoesSubmenuItems = [
     {
       label: 'Nexus',
       path: nexusUrl,
       icon: Plug,
+      external: true,
+      show: permissions.canAccessItem('integracoes', 'integrations_view'),
+    },
+    {
+      label: 'Gestão Visitas Técnicas N2',
+      path: visitasUrl,
+      icon: CalendarClock,
       external: true,
       show: permissions.canAccessItem('integracoes', 'integrations_view'),
     },

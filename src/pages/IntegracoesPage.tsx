@@ -1,127 +1,81 @@
-import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Copy, ExternalLink, Link2, Plug, Save, ShieldAlert } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Copy, ExternalLink, Link2, Plug } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { getBiExportUrl } from '@/lib/bi-export-url'
+import { NEXUS_URL_FALLBACK, fetchNexusUrl, normalizeNexusUrl } from '@/lib/nexus-url'
+import { VISITAS_URL_FALLBACK, fetchVisitasUrl, normalizeVisitasUrl } from '@/lib/visitas-url'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Skeleton } from '@/components/ui/skeleton'
 import { useToast } from '@/hooks/use-toast'
 import { usePermissions } from '@/hooks/use-permissions'
-import { cn } from '@/lib/utils'
-import { NEXUS_URL_FALLBACK, fetchNexusUrl, normalizeNexusUrl } from '@/lib/nexus-url'
+import { IntegrationEmbedCard } from '@/components/integrations/IntegrationEmbedCard'
 
-/** Página de configuração da integração Nexus (/integracoes). */
+/** Página de configuração das integrações (/integracoes): Nexus e Gestão Visitas Técnicas N2. */
 const PAGE_TITLE = 'Configuração de integração'
 
 export default function IntegracoesPage() {
   const { canView, canEdit } = usePermissions()
   const { toast } = useToast()
-  const [nexusUrl, setNexusUrl] = useState<string>(NEXUS_URL_FALLBACK)
-  const [loadingUrl, setLoadingUrl] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [iframeLoaded, setIframeLoaded] = useState(false)
-  const [embedBlocked, setEmbedBlocked] = useState(false)
-  // Valor do campo de edição (separa da URL em uso para não recarregar o iframe a cada tecla)
-  const [editValue, setEditValue] = useState<string>(NEXUS_URL_FALLBACK)
-  const [recordId, setRecordId] = useState<string | null>(null)
-  // X-Frame-Options/CSP frame-ancestors: o onload do iframe NÃO dispara quando o
-  // destino bloqueia o embed (a página é recusada antes de carregar). Um timer de
-  // cortesia decide: onload ausente dentro da janela => provável bloqueio.
-  const embedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Permissão de edição da URL do Nexus (item integrations_nexus_config do
-  // módulo 'integracoes', semeado pela migração 0740). Administrador tem sempre.
+  // Nexus
+  const [nexusUrl, setNexusUrl] = useState<string>(NEXUS_URL_FALLBACK)
+  const [nexusRecordId, setNexusRecordId] = useState<string | null>(null)
+  const [nexusLoading, setNexusLoading] = useState(true)
+
+  // Gestão Visitas Técnicas N2
+  const [visitasUrl, setVisitasUrl] = useState<string>(VISITAS_URL_FALLBACK)
+  const [visitasRecordId, setVisitasRecordId] = useState<string | null>(null)
+  const [visitasLoading, setVisitasLoading] = useState(true)
+
+  // Permissões de edição da URL (itens do módulo 'integracoes', semeados nas
+  // migrações 0740 e 0745). Administrador tem sempre.
   const canEditNexusUrl = canEdit('integracoes.integrations_nexus_config')
+  const canEditVisitasUrl = canEdit('integracoes.integrations_visitas_config')
 
   useEffect(() => {
     let cancelled = false
     fetchNexusUrl()
-      .then(({ url, recordId: id }) => {
+      .then(({ url, recordId }) => {
         if (cancelled) return
-        const normalized = normalizeNexusUrl(url)
-        setNexusUrl(normalized)
-        setEditValue(normalized)
-        setRecordId(id)
+        setNexusUrl(normalizeNexusUrl(url))
+        setNexusRecordId(recordId)
       })
       .catch(() => {})
       .finally(() => {
-        if (!cancelled) setLoadingUrl(false)
+        if (!cancelled) setNexusLoading(false)
+      })
+    fetchVisitasUrl()
+      .then(({ url, recordId }) => {
+        if (cancelled) return
+        setVisitasUrl(normalizeVisitasUrl(url))
+        setVisitasRecordId(recordId)
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setVisitasLoading(false)
       })
     return () => {
       cancelled = true
     }
   }, [])
 
-  // Detecção de bloqueio de embed: se o iframe não disparar onload em ~6s,
-  // assumimos que o destino recusou o embed (X-Frame-Options / CSP).
-  useEffect(() => {
-    setIframeLoaded(false)
-    setEmbedBlocked(false)
-    if (!nexusUrl) return
-    embedTimerRef.current = setTimeout(() => {
-      setEmbedBlocked(true)
-    }, 6000)
-    return () => {
-      if (embedTimerRef.current) clearTimeout(embedTimerRef.current)
-    }
-  }, [nexusUrl])
-
-  const handleIframeLoad = () => {
-    if (embedTimerRef.current) clearTimeout(embedTimerRef.current)
-    setIframeLoaded(true)
-    setEmbedBlocked(false)
-  }
-
-  /** Salva a URL em system_settings e aplica imediatamente (iframe + nova aba). */
-  const handleSaveUrl = async () => {
-    if (!canEditNexusUrl || saving) return
-
-    const raw = editValue.trim()
-    if (raw && !/^https?:\/\//i.test(raw)) {
-      toast({
-        title: 'URL inválida',
-        description: 'O endereço deve começar com http:// ou https://.',
-        variant: 'destructive',
-      })
-      return
-    }
-    // Campo vazio = volta ao fallback padrão
-    const finalValue = raw || NEXUS_URL_FALLBACK
-
-    setSaving(true)
-    try {
-      const payload = { key: 'global', integrations_nexus_url: finalValue }
-      if (recordId) {
-        await pb.collection('system_settings').update(recordId, payload)
-      } else {
-        const created = await pb.collection('system_settings').create(payload)
-        setRecordId(created.id)
-      }
-
-      const normalized = normalizeNexusUrl(finalValue)
-      setNexusUrl(normalized)
-      setEditValue(normalized)
-      toast({
-        title: 'URL do Nexus atualizada',
-        description: `Endereço salvo: ${normalized}`,
-      })
-    } catch (err: any) {
-      toast({
-        title: 'Erro ao salvar URL',
-        description: err?.message || 'Falha ao gravar o endereço nas configurações do sistema.',
-        variant: 'destructive',
-      })
-    } finally {
-      setSaving(false)
+  /** Salva um campo de URL no registro global de system_settings (create/update). */
+  const saveSettingsField = async (
+    recordId: string | null,
+    setRecordId: (id: string) => void,
+    field: string,
+    value: string,
+  ): Promise<void> => {
+    const payload: Record<string, string> = { key: 'global', [field]: value }
+    if (recordId) {
+      await pb.collection('system_settings').update(recordId, payload)
+    } else {
+      const created = await pb.collection('system_settings').create(payload)
+      setRecordId(created.id)
     }
   }
-
-  // Abertura em nova aba via <a target="_blank"> (âncora real): navegação de
-  // link não é tratada como popup pelo navegador, ao contrário de window.open
-  // chamado dentro do handler de clique, que bloqueadores podem cancelar.
-  const nexusHref = normalizeNexusUrl(nexusUrl || NEXUS_URL_FALLBACK)
 
   // Sem permissão integrations_view: aviso (a rota já é gated em App.tsx)
   if (!canView('integracoes.integrations_view') && !canView('integrations_view')) {
@@ -150,119 +104,79 @@ export default function IntegracoesPage() {
           <div className="min-w-0">
             <h1 className="text-xl md:text-2xl font-semibold truncate">{PAGE_TITLE}</h1>
             <p className="text-sm text-muted-foreground">
-              Configuração do endereço de acesso ao Sistema Nexus
+              Endereços das integrações do Lógos AITSM com ferramentas externas
             </p>
           </div>
         </div>
-        <Button
-          asChild
-          size="lg"
-          aria-label="Abrir Sistema Nexus em nova aba"
-          className={cn(
-            'gap-2 min-h-[44px]',
-            embedBlocked &&
-              'ring-2 ring-amber-500 ring-offset-2 ring-offset-background animate-pulse',
-          )}
-        >
-          <a href={nexusHref} target="_blank" rel="noopener noreferrer">
-            <ExternalLink className="h-4 w-4" aria-hidden="true" />
-            Abrir Sistema Nexus em nova aba
-          </a>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            asChild
+            size="lg"
+            aria-label="Abrir Sistema Nexus em nova aba"
+            className="gap-2 min-h-[44px]"
+          >
+            <a href={nexusUrl || NEXUS_URL_FALLBACK} target="_blank" rel="noopener noreferrer">
+              <ExternalLink className="h-4 w-4" aria-hidden="true" />
+              Abrir Sistema Nexus
+            </a>
+          </Button>
+          <Button
+            asChild
+            size="lg"
+            aria-label="Abrir Gestão Visitas Técnicas N2 em nova aba"
+            className="gap-2 min-h-[44px]"
+          >
+            <a href={visitasUrl || VISITAS_URL_FALLBACK} target="_blank" rel="noopener noreferrer">
+              <ExternalLink className="h-4 w-4" aria-hidden="true" />
+              Abrir Gestão Visitas Técnicas N2
+            </a>
+          </Button>
+        </div>
       </div>
 
       {/* Card do Nexus */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Sistema Nexus</CardTitle>
-          <CardDescription>
-            Plataforma interna da organização integrada ao Lógos AITSM.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {/* Configuração da URL — editável só por quem tem a permissão própria */}
-          <div className="space-y-2">
-            <Label htmlFor="nexus_url" className="text-sm font-medium flex items-center gap-2">
-              <Link2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              Endereço do Sistema Nexus
-            </Label>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Input
-                id="nexus_url"
-                type="url"
-                inputMode="url"
-                autoComplete="off"
-                placeholder={NEXUS_URL_FALLBACK}
-                value={editValue}
-                onChange={(e) => setEditValue(e.target.value)}
-                readOnly={!canEditNexusUrl}
-                aria-readonly={!canEditNexusUrl}
-                disabled={loadingUrl}
-                className="font-mono flex-1"
-              />
-              {canEditNexusUrl && (
-                <Button onClick={handleSaveUrl} disabled={saving || loadingUrl} className="gap-2">
-                  <Save className="h-4 w-4" aria-hidden="true" />
-                  {saving ? 'Salvando…' : 'Salvar'}
-                </Button>
-              )}
-            </div>
-            {canEditNexusUrl ? (
-              <p className="text-xs text-muted-foreground">
-                Ao salvar, o endereço passa a valer imediatamente no painel abaixo e no botão de
-                nova aba. Vazio volta a usar o padrão {NEXUS_URL_FALLBACK}.
-              </p>
-            ) : (
-              <p className="text-xs text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
-                <ShieldAlert className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
-                Somente leitura: seu perfil não tem a permissão "Configurar URL do Sistema Nexus"
-                (concedida em Perfis de Acesso).
-              </p>
-            )}
-          </div>
+      <IntegrationEmbedCard
+        title="Sistema Nexus"
+        description="Plataforma interna da organização integrada ao Lógos AITSM."
+        url={nexusUrl}
+        urlFallback={NEXUS_URL_FALLBACK}
+        loading={nexusLoading}
+        canEdit={canEditNexusUrl}
+        settingsField="integrations_nexus_url"
+        onSave={(value) => {
+          const normalized = normalizeNexusUrl(value)
+          return saveSettingsField(
+            nexusRecordId,
+            setNexusRecordId,
+            'integrations_nexus_url',
+            value,
+          ).then(() => {
+            setNexusUrl(normalized)
+          })
+        }}
+      />
 
-          {loadingUrl ? (
-            <Skeleton className="h-[480px] w-full rounded-md" aria-label="Carregando Nexus" />
-          ) : (
-            <div className="relative">
-              <iframe
-                src={nexusUrl}
-                title="Sistema Nexus"
-                className={cn(
-                  'w-full h-[70vh] min-h-[480px] rounded-md border border-border bg-white',
-                  (embedBlocked || iframeLoaded) && 'hidden',
-                )}
-                onLoad={handleIframeLoad}
-                referrerPolicy="no-referrer-when-downgrade"
-              />
-              {embedBlocked && !iframeLoaded && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 rounded-md border border-dashed border-amber-500/40 bg-muted/40 p-6 text-center">
-                  <AlertTriangle className="h-8 w-8 text-amber-500" aria-hidden="true" />
-                  <p className="text-sm font-medium text-foreground max-w-md">
-                    O Sistema Nexus não permite ser exibido aqui (bloqueio de incorporação do
-                    navegador por segurança). Use o botão{' '}
-                    <strong className="text-amber-600 dark:text-amber-500">
-                      Abrir Sistema Nexus em nova aba
-                    </strong>{' '}
-                    acima para acessá-lo.
-                  </p>
-                  <Button asChild variant="outline" className="gap-2">
-                    <a href={nexusHref} target="_blank" rel="noopener noreferrer">
-                      <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                      Abrir em nova aba
-                    </a>
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
-          <p className="text-xs text-muted-foreground">
-            Endereço em uso:{' '}
-            <span className="font-mono break-all">{nexusUrl || NEXUS_URL_FALLBACK}</span> (campo{' '}
-            <span className="font-mono">integrations_nexus_url</span> das configurações do sistema)
-          </p>
-        </CardContent>
-      </Card>
+      {/* Card da Gestão Visitas Técnicas N2 */}
+      <IntegrationEmbedCard
+        title="Gestão Visitas Técnicas N2"
+        description="Sistema de gestão de visitas técnicas de Nível 2 integrado ao Lógos AITSM."
+        url={visitasUrl}
+        urlFallback={VISITAS_URL_FALLBACK}
+        loading={visitasLoading}
+        canEdit={canEditVisitasUrl}
+        settingsField="integrations_visitas_url"
+        onSave={(value) => {
+          const normalized = normalizeVisitasUrl(value)
+          return saveSettingsField(
+            visitasRecordId,
+            setVisitasRecordId,
+            'integrations_visitas_url',
+            value,
+          ).then(() => {
+            setVisitasUrl(normalized)
+          })
+        }}
+      />
 
       {/* Card de exportação de BI */}
       <Card>
