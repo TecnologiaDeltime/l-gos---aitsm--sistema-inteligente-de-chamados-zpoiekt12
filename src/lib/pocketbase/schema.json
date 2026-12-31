@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-30T19:59:13.280Z",
+  "generatedAt": "2026-12-31T21:52:26.313Z",
   "collections": [
     {
       "name": "users",
@@ -12151,11 +12151,11 @@
       "name": "system_settings",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "@request.auth.role = \"admin\"",
+        "view": "@request.auth.role = \"admin\"",
+        "create": "@request.auth.role = \"admin\"",
+        "update": "@request.auth.role = \"admin\"",
+        "delete": "@request.auth.role = \"admin\""
       },
       "fields": [
         {
