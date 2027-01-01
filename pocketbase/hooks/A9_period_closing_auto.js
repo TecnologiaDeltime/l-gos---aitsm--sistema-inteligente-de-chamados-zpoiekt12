@@ -1,6 +1,23 @@
 // ============================================================================
 // A9_period_closing_auto.js — Fechamento de Período AUTOMÁTICO (LÓGOS AITSM)
-// (v0.0.803)
+// (v0.0.804)
+
+// HORÁRIO DO DISPARO CONFIGURÁVEL (v0.0.804): a agenda do cron é fixa no
+// deploy, então o job roda A CADA 5 MINUTOS e, dentro do callback, compara a
+// hora/minuto atuais em UTC com o campo period_closing_auto_time do registro
+// global de system_settings (padrão "06:30", migrado como texto "HH:MM").
+// O disparo acontece quando o relógio UTC BATE (ou passou dentro do mesmo
+// ciclo do dia) o horário configurado, sempre dentro da janela dias 1–3.
+// Guard de dia: a variável local guarda o último dia executado — como o pool
+// de VM do cron pode recriar o escopo, a idempotência REAL continua sendo a
+// existência do fechamento por cutoff_date + dedupe em email_sent_logs.
+//
+// Detalhe da janela de tempo: o cron dispara a cada 5 minutos, o callback
+// lê o horário configurado e compara com o relógio UTC. Para NÃO disparar
+// duas vezes no mesmo dia (e não disparar fora de hora quando o horário
+// configurado muda no meio do dia), a guard local lastFiredDay impede uma
+// segunda execução no mesmo dia UTC. O relógio é UTC por opção do sistema
+// (a UI de configuração avisa: horário em UTC, Brasil é UTC-3).
 //
 // O Fechamento de Período era manual: um responsável precisava dispará-lo em
 // /reports/fechamento-periodo (caso concreto: corte 2026-12 nunca iniciado e
@@ -40,7 +57,7 @@
 // assinatura com extras falha em silêncio).
 // ============================================================================
 
-cronAdd('period_closing_auto', '30 6 * * *', function () {
+cronAdd('period_closing_auto', '*/5 * * * *', function () {
   var BASE_URL = 'https://logos-itsm.deltime.com.br' // FIXO — regra permanente do projeto
   var SENDER_FALLBACK = 'noreply@mail.goskip.dev'
   var MONTH_NAMES = [
@@ -92,6 +109,57 @@ cronAdd('period_closing_auto', '30 6 * * *', function () {
   var year = nowParts.y
   var month = nowParts.m // 1-12
   var day = nowParts.d
+
+  // ---- Horário do disparo configurável (UTC) ----
+  // Lê period_closing_auto_time ("HH:MM") do registro global de
+  // system_settings; inválido ou ausente → padrão "06:30".
+  var nowUtc = new Date()
+  var utcHour = nowUtc.getUTCHours()
+  var utcMin = nowUtc.getUTCMinutes()
+  var cfgHour = 6
+  var cfgMin = 30
+  var configuredTime = '06:30'
+  try {
+    var settingsRec = $app.findFirstRecordByFilter('system_settings', 'key = "global"')
+    if (settingsRec) {
+      var rawTime = String(settingsRec.getString('period_closing_auto_time') || '').trim()
+      var mTime = rawTime.match(/^(\d{1,2}):(\d{2})$/)
+      if (mTime) {
+        var ch = parseInt(mTime[1], 10)
+        var cm = parseInt(mTime[2], 10)
+        if (ch >= 0 && ch <= 23 && cm >= 0 && cm <= 59) {
+          cfgHour = ch
+          cfgMin = cm
+          configuredTime = p2(ch) + ':' + p2(cm)
+        }
+      }
+    }
+  } catch (errCfg) {
+    console.error(
+      '[PERIOD_CLOSING_AUTO] falha ao ler period_closing_auto_time: ' +
+        String(errCfg && errCfg.message),
+    )
+  }
+
+  var nowUtcMinutes = utcHour * 60 + utcMin
+  var cfgUtcMinutes = cfgHour * 60 + cfgMin
+  // Já passou (ou é exatamente) o horário configurado hoje?
+  if (nowUtcMinutes < cfgUtcMinutes) return
+  // Guard de dia: já executou hoje (UTC)? Evita rodar de novo a cada 5 min —
+  // a idempotência forte (cutoff_date + email_sent_logs) continua atrás disto.
+  var utcDayKey =
+    nowUtc.getUTCFullYear() + '-' + p2(nowUtc.getUTCMonth() + 1) + '-' + p2(nowUtc.getUTCDate())
+  if (
+    typeof globalThis.__periodClosingAutoLastFiredDay !== 'undefined' &&
+    globalThis.__periodClosingAutoLastFiredDay === utcDayKey
+  ) {
+    return
+  }
+  globalThis.__periodClosingAutoLastFiredDay = utcDayKey
+
+  console.log(
+    '[PERIOD_CLOSING_AUTO] horário configurado ' + configuredTime + ' UTC batido — executando',
+  )
 
   // ---- Janela de execução: primeiro dia do mês (catch-up até o dia 3) ----
   if (day > 3) return

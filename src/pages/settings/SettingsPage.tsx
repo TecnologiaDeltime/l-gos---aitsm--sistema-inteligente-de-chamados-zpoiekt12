@@ -63,6 +63,7 @@ import {
 } from 'lucide-react'
 import AuditLogTab from '@/components/settings/AuditLogTab'
 import { WhatsappNotificationsTab } from '@/components/settings/WhatsappNotificationsTab'
+import { PeriodClosingAutoTimeTab } from '@/components/settings/PeriodClosingAutoTimeTab'
 import {
   getVoiceAlertsEnabled,
   setVoiceAlertsEnabled,
@@ -143,7 +144,9 @@ export default function SettingsPage() {
                                       ? 'audit_log'
                                       : searchParams.get('tab') === 'whatsapp_notifications'
                                         ? 'whatsapp_notifications'
-                                        : 'general'
+                                        : searchParams.get('tab') === 'period_closing'
+                                          ? 'period_closing'
+                                          : 'general'
   const [mainTab, setMainTab] = useState<
     | 'general'
     | 'portal'
@@ -165,6 +168,7 @@ export default function SettingsPage() {
     | 'custom_fields'
     | 'audit_log'
     | 'whatsapp_notifications'
+    | 'period_closing'
   >(initialTab as any)
 
   const handleTabChange = (
@@ -188,7 +192,8 @@ export default function SettingsPage() {
       | 'project-deadlines'
       | 'operator_company'
       | 'custom_fields'
-      | 'audit_log',
+      | 'audit_log'
+      | 'period_closing',
   ) => {
     setMainTab(tab)
     setSearchParams(
@@ -936,6 +941,23 @@ export default function SettingsPage() {
             </Button>
           )}
 
+          {permissions.canAccessItem('settings', 'settings_period_closing_time') && (
+            <Button
+              type="button"
+              size="sm"
+              variant={mainTab === 'period_closing' ? 'default' : 'ghost'}
+              onClick={() => handleTabChange('period_closing')}
+              className={`h-8 text-xs font-semibold rounded-lg transition-all ${
+                mainTab === 'period_closing'
+                  ? 'bg-amber-500/20 text-amber-500 border border-amber-500/30'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <CalendarClock className="h-3.5 w-3.5 mr-1.5 text-amber-500" />
+              Fechamento de Período
+            </Button>
+          )}
+
           {permissions.canManageProfiles && (
             <Button
               type="button"
@@ -988,6 +1010,12 @@ export default function SettingsPage() {
             canConfigure={permissions.canConfigure('settings_portal_triage')}
             canEdit={permissions.canEdit('settings_portal_triage')}
           />
+        )}
+
+      {/* SEÇÃO FECHAMENTO DE PERÍODO (horário do disparo automático) */}
+      {mainTab === 'period_closing' &&
+        permissions.canAccessItem('settings', 'settings_period_closing_time') && (
+          <PeriodClosingAutoTimeTab canEdit={permissions.canEdit('settings_period_closing_time')} />
         )}
 
       {/* SEÇÃO AGENTE DE CONSUMO */}

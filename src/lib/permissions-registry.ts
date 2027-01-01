@@ -1246,6 +1246,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         path: '/settings?tab=auto_assign',
       },
       {
+        key: 'settings_period_closing_time',
+        label: 'Horário do Fechamento de Período Automático',
+        description:
+          'Configurar o horário (em UTC, HH:MM) em que o sistema inicia automaticamente o Fechamento de Período do mês anterior, entre os dias 1 e 3 de cada mês (padrão 06:30 UTC = 03:30 em Brasília)',
+        path: '/settings?tab=period_closing',
+      },
+      {
         key: 'settings_prtg_monitoring',
         label: 'Monitoramento & PRTG',
         description:

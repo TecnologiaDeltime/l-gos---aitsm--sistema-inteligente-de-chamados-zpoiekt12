@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01T19:28:23.215Z",
+  "generatedAt": "2027-01-01T19:41:15.077Z",
   "collections": [
     {
       "name": "users",
@@ -12363,6 +12363,12 @@
         },
         {
           "name": "integrations_visitas_url",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "period_closing_auto_time",
           "type": "text",
           "required": false,
           "system": false
