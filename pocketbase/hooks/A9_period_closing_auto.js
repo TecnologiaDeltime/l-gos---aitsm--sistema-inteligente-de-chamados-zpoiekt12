@@ -1,6 +1,6 @@
 // ============================================================================
 // A9_period_closing_auto.js — Fechamento de Período AUTOMÁTICO (LÓGOS AITSM)
-// (v0.0.805)
+// (v0.0.806)
 
 // HORÁRIO E JANELA DE DIAS CONFIGURÁVEIS (v0.0.805): a agenda do cron é fixa
 // no deploy, então o job roda A CADA 5 MINUTOS e, dentro do callback, compara
@@ -50,6 +50,21 @@
 // mês corrente foi iniciado — como o fechamento do mês anterior costuma ser
 // criado na virada, o lembrete passa a cobrir apenas o cenário de fallback
 // (backend fora do ar nos 4 dias da janela da automação).
+//
+// ALERTA DE FECHAMENTO NÃO EXECUTADO (v0.0.806): se a janela de dias
+// configurada TERMINOU (dia atual > period_closing_auto_day_end) e NÃO existe
+// registro em period_closings com cutoff_date = último dia do mês anterior,
+// envia UM e-mail URGENTE por destinatário avisando que o fechamento do
+// período não foi executado e que precisa ser disparado manualmente em
+// /reports/fechamento-periodo. Destinatários: mesma mecânica do lembrete —
+// admin/gestor por role + perfis Qualidade, Gestor, Administrador e
+// Supervisão Técnica. Anti-duplicidade: ledger em email_sent_logs (alert_key
+// "period_closing_not_executed", reference_id = cutoff_date "AAAA-MM-DD",
+// recipient = e-mail) — no máximo um e-mail por mês por destinatário. Se o
+// fechamento já existe (manual ou automático, qualquer status), NADA é
+// enviado. Se a verificação de existência falha, o alerta é omitido (nunca
+// alarme falso). Destinatários vazios (nenhum usuário com os perfis) não são
+// erro: apenas log de omissão.
 //
 // IMPORTANTE (runtime Goja/PocketBase): o callback do cron roda em POOL DE VM
 // PRÓPRIA — nada de helpers globais de outros hooks; TODA a lógica vive
@@ -181,8 +196,288 @@ cronAdd('period_closing_auto', '*/5 * * * *', function () {
       ')',
   )
 
-  // ---- Janela de execução: dias configurados do mês (padrão 1–3) ----
-  if (day < cfgDayStart || day > cfgDayEnd) return
+  // ==================================================================
+  // ALERTA DE FECHAMENTO NÃO EXECUTADO (v0.0.806)
+  // Se a janela de dias JÁ TERMINOU (dia > day_end) e o fechamento do
+  // mês anterior não existe, este bloco envia o alerta urgente (uma vez
+  // por mês por destinatário). Deve rodar ANTES do return da janela —
+  // caso contrário seria inalcançável (dia > day_end nunca chega aqui).
+  // ==================================================================
+  if (day > cfgDayEnd) {
+    try {
+      var aPrevY = year
+      var aPrevM = month - 1
+      if (aPrevM < 1) {
+        aPrevM = 12
+        aPrevY -= 1
+      }
+      var aCutoff =
+        aPrevY + '-' + p2(aPrevM) + '-' + p2(new Date(Date.UTC(aPrevY, aPrevM, 0)).getUTCDate())
+      var aPeriodLabel = MONTH_NAMES[aPrevM - 1] + ' de ' + aPrevY
+
+      // Fechamento do corte já existe (manual, automático ou reaberto)?
+      var aExisting = null
+      try {
+        aExisting = $app.findFirstRecordByFilter(
+          'period_closings',
+          'cutoff_date = "' + aCutoff + '"',
+        )
+      } catch (errAExist) {
+        // Falhou a verificação: NÃO enviar (evita alarme falso). A próxima
+        // execução do cron tenta de novo.
+        console.error(
+          '[PERIOD_CLOSING_AUTO] alerta não-executado: falha ao verificar corte ' +
+            aCutoff +
+            ': ' +
+            String(errAExist && errAExist.message),
+        )
+        return
+      }
+      if (aExisting) {
+        console.log(
+          '[PERIOD_CLOSING_AUTO] alerta não-executado: fechamento do corte ' +
+            aCutoff +
+            ' existe (status ' +
+            aExisting.getString('status') +
+            ') — alerta omitido',
+        )
+        return
+      }
+
+      // ---- Destinatários: admin/gestor por role + perfis Qualidade,
+      // Gestor, Administrador e Supervisão Técnica (mesma mecânica do
+      // lembrete A9_period_closing_reminder) ----
+      var alertRecipients = []
+      var alertSeen = {}
+      function alertAddRecipient(u) {
+        if (!u) return
+        try {
+          if (!u.getBool('active')) return
+        } catch (_) {
+          return
+        }
+        var em = String(u.getString('email') || '')
+          .trim()
+          .toLowerCase()
+        if (!em || em.indexOf('@') < 1) return
+        if (alertSeen[em]) return
+        alertSeen[em] = true
+        alertRecipients.push({ email: em, name: String(u.getString('name') || 'Usuário') })
+      }
+      try {
+        var aCoreUsers = $app.findRecordsByFilter(
+          'users',
+          'active = true && (role = "admin" || role = "gestor")',
+          '',
+          0,
+          0,
+        )
+        for (var acu = 0; acu < aCoreUsers.length; acu++) alertAddRecipient(aCoreUsers[acu])
+      } catch (errACore) {
+        console.error(
+          '[PERIOD_CLOSING_AUTO] alerta não-executado: falha ao resolver admin/gestor: ' +
+            String(errACore && errACore.message),
+        )
+      }
+      try {
+        var aProfRows = $app.findRecordsByFilter(
+          'profiles',
+          'name = "Qualidade" || name = "Gestor" || name = "Administrador" || name = "Supervisão Técnica"',
+          '',
+          0,
+          0,
+        )
+        var aProfFilter = ''
+        for (var apr = 0; apr < aProfRows.length; apr++) {
+          var aPid = String(aProfRows[apr].id).replace(/"/g, '\\"')
+          aProfFilter = aProfFilter + (aProfFilter ? ' || ' : '') + 'profile_id = "' + aPid + '"'
+        }
+        if (aProfFilter) {
+          var aProfUsers = $app.findRecordsByFilter(
+            'users',
+            'active = true && (' + aProfFilter + ')',
+            '',
+            0,
+            0,
+          )
+          for (var apu = 0; apu < aProfUsers.length; apu++) alertAddRecipient(aProfUsers[apu])
+        }
+      } catch (errAProf) {
+        console.error(
+          '[PERIOD_CLOSING_AUTO] alerta não-executado: falha ao resolver perfis: ' +
+            String(errAProf && errAProf.message),
+        )
+      }
+
+      if (alertRecipients.length === 0) {
+        console.warn(
+          '[PERIOD_CLOSING_AUTO] alerta não-executado: nenhum destinatário elegível — nada enviado',
+        )
+        return
+      }
+
+      console.warn(
+        '[PERIOD_CLOSING_AUTO] ALERTA: fechamento do corte ' +
+          aCutoff +
+          ' (' +
+          aPeriodLabel +
+          ') NÃO existe e a janela (' +
+          configuredDays +
+          ') terminou — enviando alerta urgente',
+      )
+
+      // ---- Remetente (padrão: $app.settings().meta) ----
+      var aSenderAddress = SENDER_FALLBACK
+      var aSenderName = 'Lógos AITSM'
+      try {
+        var aStCfg = $app.settings
+        if (typeof aStCfg === 'function') aStCfg = aStCfg()
+        if (aStCfg && aStCfg.meta && aStCfg.meta.senderAddress)
+          aSenderAddress = aStCfg.meta.senderAddress
+        if (aStCfg && aStCfg.meta && aStCfg.meta.senderName) aSenderName = aStCfg.meta.senderName
+      } catch (_) {}
+
+      var aMgmtUrl = BASE_URL + '/reports/fechamento-periodo'
+      var aSubject =
+        'Lógos AITSM — URGENTE: Fechamento de Período de ' + aPeriodLabel + ' NÃO foi executado'
+      var aHtml =
+        '<!DOCTYPE html><html><head><meta charset="UTF-8"></head>' +
+        '<body style="margin:0;padding:24px;font-family:Arial,sans-serif;background-color:#f1f5f9;color:#0f172a;">' +
+        '<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:10px;overflow:hidden;">' +
+        '<tr><td style="padding:28px 36px;background-color:#17181C;border-bottom:4px solid #dc2626;"><span style="font-size:22px;font-weight:900;color:#FCD34D;letter-spacing:0.5px;text-transform:uppercase;">Lógos AITSM</span>' +
+        '<p style="margin:6px 0 0 0;font-size:13px;color:#e2e8f0;">Fechamento de Período — alerta de não execução</p></td></tr>' +
+        '<tr><td style="padding:36px;line-height:1.7;font-size:15px;color:#1e293b;">' +
+        '<p style="margin:0 0 14px 0;">Olá,</p>' +
+        '<p style="margin:0 0 14px 0;"><strong style="color:#dc2626;">AÇÃO NECESSÁRIA:</strong> o <strong>Fechamento de Período</strong> referente a <strong>' +
+        esc(aPeriodLabel) +
+        '</strong> (corte ' +
+        esc(aCutoff) +
+        ') <strong>não foi executado</strong>.</p>' +
+        '<div style="margin:0 0 14px 0;padding:14px 18px;background-color:#fef2f2;border-left:3px solid #dc2626;border-radius:6px;">' +
+        '<p style="margin:0 0 6px 0;font-size:14px;">A janela automática de disparo (' +
+        esc(configuredDays) +
+        ' do mês) já terminou e nenhum fechamento foi iniciado — nem automaticamente pelo sistema, nem manualmente pelos responsáveis.</p>' +
+        '<p style="margin:0;font-size:13px;color:#7f1d1d;">Enquanto o fechamento não for iniciado, os lançamentos retroativos de horas continuam desbloqueados e o corte do período fica sem garantia de integridade.</p></div>' +
+        '<p style="margin:0 0 14px 0;">Dispare o fechamento <strong>manualmente</strong> em <strong>Relatórios &gt; Fechamento de Período</strong>:</p>' +
+        '</td></tr>' +
+        '<tr><td style="padding:0 36px 32px 36px;"><a href="' +
+        aMgmtUrl +
+        '" target="_blank" style="font-size:15px;font-family:Arial,sans-serif;color:#ffffff;text-decoration:none;padding:12px 26px;border-radius:6px;display:inline-block;font-weight:600;background-color:#dc2626;">Disparar Fechamento de Período</a></td></tr>' +
+        '<tr><td style="padding:22px 36px;background-color:#f1f5f9;font-size:12px;color:#64748b;text-align:center;">Lógos AITSM • Central de Serviços Inteligente</td></tr>' +
+        '</table></body></html>'
+      var aText =
+        'URGENTE — Fechamento de Período NÃO executado\n\n' +
+        'O Fechamento de Período referente a ' +
+        aPeriodLabel +
+        ' (corte ' +
+        aCutoff +
+        ') não foi executado.\n' +
+        'A janela automática de disparo (' +
+        configuredDays +
+        ' do mês) já terminou sem que o fechamento fosse iniciado.\n' +
+        'Dispare o fechamento manualmente em Relatórios > Fechamento de Período:\n' +
+        aMgmtUrl +
+        '\n\n' +
+        '— Lógos AITSM (e-mail automático, não responda)'
+
+      // ---- Dedupe por destinatário em email_sent_logs (1x por mês) ----
+      var aLedgerCol = $app.findCollectionByNameOrId('email_sent_logs')
+      var aRefId = aCutoff // "AAAA-MM-DD" do corte — uma chave por mês
+      var aSentCount = 0
+      function alertAlreadySent(recipient) {
+        try {
+          var aDup = $app.findFirstRecordByFilter(
+            'email_sent_logs',
+            'alert_key = "period_closing_not_executed" && reference_id = "' +
+              aRefId +
+              '" && recipient = "' +
+              String(recipient).replace(/"/g, '\\"') +
+              '"',
+          )
+          return !!aDup
+        } catch (_) {
+          return false
+        }
+      }
+      function alertLogSent(recipient) {
+        try {
+          var aLog = new Record(aLedgerCol)
+          aLog.set('alert_key', 'period_closing_not_executed')
+          aLog.set('reference_id', aRefId)
+          aLog.set('recipient', String(recipient).trim().toLowerCase())
+          aLog.set('sent_at', new Date().toISOString().replace('T', ' '))
+          aLog.set('subject', aSubject)
+          aLog.set(
+            'meta',
+            JSON.stringify({ transport: 'skip_cloud', period: aCutoff.substring(0, 7) }),
+          )
+          $app.save(aLog)
+        } catch (errALog) {
+          console.warn(
+            '[PERIOD_CLOSING_AUTO] alerta não-executado: falha ao salvar email_sent_logs: ' +
+              String(errALog && errALog.message),
+          )
+        }
+      }
+
+      for (var ami = 0; ami < alertRecipients.length; ami++) {
+        var aDest = alertRecipients[ami]
+        if (alertAlreadySent(aDest.email)) {
+          console.log(
+            '[PERIOD_CLOSING_AUTO] alerta não-executado: já enviado antes — pulado: ' + aDest.email,
+          )
+          continue
+        }
+        // Ledger ANTES do envio (mesma mecânica do lembrete/disparo): se o
+        // envio falhar, o erro é logado e o mês não vira spam em reexecuções.
+        alertLogSent(aDest.email)
+        try {
+          var aMsg = new MailerMessage({
+            from: { address: aSenderAddress, name: aSenderName },
+            to: [{ address: aDest.email }],
+            subject: aSubject,
+            html: aHtml,
+            text: aText,
+          })
+          $app.newMailClient().send(aMsg)
+          aSentCount++
+          console.log(
+            '[PERIOD_CLOSING_AUTO] alerta de não execução enviado | corte=' +
+              aCutoff +
+              ' | destinatário=' +
+              aDest.email,
+          )
+        } catch (errASend) {
+          console.error(
+            '[PERIOD_CLOSING_AUTO] alerta não-executado: FALHA no envio | destinatário=' +
+              aDest.email +
+              ' | motivo: ' +
+              String(errASend && errASend.message),
+          )
+        }
+      }
+
+      console.log(
+        '[PERIOD_CLOSING_AUTO] alerta não-executado: fim | corte=' +
+          aCutoff +
+          ' | elegíveis=' +
+          alertRecipients.length +
+          ' | enviados=' +
+          aSentCount,
+      )
+    } catch (errAlert) {
+      console.error(
+        '[PERIOD_CLOSING_AUTO] alerta não-executado: erro inesperado: ' +
+          String(errAlert && errAlert.message),
+      )
+    }
+    // Fora da janela: nada mais a fazer no disparo automático.
+    return
+  }
+
+  // ---- Dentro da janela (day entre day_start e day_end): disparo ----
+  // O limite superior já foi tratado (e retornou) no bloco do alerta.
+  if (day < cfgDayStart) return
 
   // ---- Período alvo: o mês ANTERIOR ----
   var prevY = year
