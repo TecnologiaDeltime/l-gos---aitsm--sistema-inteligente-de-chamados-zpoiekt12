@@ -245,7 +245,10 @@ export default function PeriodClosingPage() {
             <CardTitle>Disparar fechamento</CardTitle>
             <CardDescription>
               Bloqueia lançamentos retroativos anteriores à data de corte (horas de acompanhamento,
-              logs de chamado e logs de projeto) e gera o relatório por operador.
+              logs de chamado e logs de projeto) e gera o relatório por operador. Desde a v0.0.803 o
+              fechamento também inicia automaticamente na virada do mês (corte = último dia do mês
+              anterior) — use este botão apenas para disparos manuais excepcionais. Os aceites dos
+              operadores continuam manuais.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-end">

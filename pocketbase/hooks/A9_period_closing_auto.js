@@ -1,0 +1,381 @@
+// ============================================================================
+// A9_period_closing_auto.js — Fechamento de Período AUTOMÁTICO (LÓGOS AITSM)
+// (v0.0.803)
+//
+// O Fechamento de Período era manual: um responsável precisava dispará-lo em
+// /reports/fechamento-periodo (caso concreto: corte 2026-12 nunca iniciado e
+// os e-mails do lembrete não cobriram a omissão). Este cron torna o INÍCIO do
+// fechamento automático:
+//
+//   • No PRIMEIRO dia de cada mês (com catch-up até o dia 3, caso o backend
+//     esteja fora do ar na virada), inicia o fechamento do mês ANTERIOR
+//     (cutoff = último dia do mês anterior), criando o registro em
+//     period_closings como se fosse iniciado pelo próprio sistema
+//     (started_by_name "Sistema — automático").
+//   • Dispara os MESMOS e-mails do início manual (hook A9_period_closing.js):
+//     aviso de fechamento disparado aos responsáveis, mesmos remetente
+//     ($app.settings.meta), rodapé institucional e link FIXO
+//     https://logos-itsm.deltime.com.br (nunca derivar de Origin/Referer).
+//   • As APROVAÇÕES (aceites) dos operadores continuam 100% MANUAIS — a
+//     automação é apenas do disparo do fechamento.
+//
+// Idempotência (critério 3 do pedido): se já existir registro em
+// period_closings para a data de corte do mês anterior — iniciado manualmente
+// ou por execução anterior do cron — o job NÃO cria duplicado, NÃO reenvia
+// e-mails e sai silenciosamente com log de omissão. A dedupe por destinatário
+// em email_sent_logs (alert_key "period_closing_started", reference_id =
+// id do closing) é a segunda camada: nunca sai e-mail repetido.
+//
+// Convivência com o lembrete (A9_period_closing_reminder.js): o job do
+// penúltimo dia continua valendo e já se auto-suprime quando o fechamento do
+// mês corrente foi iniciado — como o fechamento do mês anterior costuma ser
+// criado na virada, o lembrete passa a cobrir apenas o cenário de fallback
+// (backend fora do ar nos 4 dias da janela da automação).
+//
+// IMPORTANTE (runtime Goja/PocketBase): o callback do cron roda em POOL DE VM
+// PRÓPRIA — nada de helpers globais de outros hooks; TODA a lógica vive
+// INLINE aqui. cronAdd exige ('nome', 'agenda', fn) — a forma
+// (coleção).add(fn) derruba o deploy. JSON.parse(String(raw)) para campos
+// JSON. app.findFirstRecordByFilter(coleção, filtro) com só 2 args (a
+// assinatura com extras falha em silêncio).
+// ============================================================================
+
+cronAdd('period_closing_auto', '30 6 * * *', function () {
+  var BASE_URL = 'https://logos-itsm.deltime.com.br' // FIXO — regra permanente do projeto
+  var SENDER_FALLBACK = 'noreply@mail.goskip.dev'
+  var MONTH_NAMES = [
+    'janeiro',
+    'fevereiro',
+    'março',
+    'abril',
+    'maio',
+    'junho',
+    'julho',
+    'agosto',
+    'setembro',
+    'outubro',
+    'novembro',
+    'dezembro',
+  ]
+
+  function p2(n) {
+    return (n < 10 ? '0' : '') + n
+  }
+  function esc(v) {
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+  }
+
+  // ---- Hoje em America/Sao_Paulo (padrão do A9_period_closing) ----
+  var nowParts
+  try {
+    var s = new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' })
+    var mp = s.match(/(\d+)\/(\d+)\/(\d+)/)
+    if (!mp) throw new Error('formato inesperado')
+    var mm = mp[1]
+    var dd = mp[2]
+    var yy = mp[3]
+    if (mm.length < 2) mm = '0' + mm
+    if (dd.length < 2) dd = '0' + dd
+    nowParts = { y: parseInt(yy, 10), m: parseInt(mm, 10), d: parseInt(dd, 10) }
+  } catch (errTz) {
+    var iso = new Date().toISOString()
+    nowParts = {
+      y: parseInt(iso.substring(0, 4), 10),
+      m: parseInt(iso.substring(5, 7), 10),
+      d: parseInt(iso.substring(8, 10), 10),
+    }
+  }
+  var year = nowParts.y
+  var month = nowParts.m // 1-12
+  var day = nowParts.d
+
+  // ---- Janela de execução: primeiro dia do mês (catch-up até o dia 3) ----
+  if (day > 3) return
+
+  // ---- Período alvo: o mês ANTERIOR ----
+  var prevY = year
+  var prevM = month - 1
+  if (prevM < 1) {
+    prevM = 12
+    prevY -= 1
+  }
+  var cutoff = prevY + '-' + p2(prevM) + '-' + p2(new Date(Date.UTC(prevY, prevM, 0)).getUTCDate())
+  var periodYm = cutoff.substring(0, 7) // AAAA-MM do mês fechado
+  var periodLabel = MONTH_NAMES[prevM - 1] + ' de ' + prevY
+
+  console.log(
+    '[PERIOD_CLOSING_AUTO] execução ' +
+      year +
+      '-' +
+      p2(month) +
+      '-' +
+      p2(day) +
+      ' | alvo: corte ' +
+      cutoff,
+  )
+
+  // ---- Idempotência: já existe fechamento para este corte? ----
+  try {
+    var existing = $app.findFirstRecordByFilter('period_closings', 'cutoff_date = "' + cutoff + '"')
+    if (existing) {
+      console.log(
+        '[PERIOD_CLOSING_AUTO] fechamento do corte ' +
+          cutoff +
+          ' já existe (status ' +
+          existing.getString('status') +
+          ', iniciado por ' +
+          (existing.getString('started_by_name') || '—') +
+          ') — nada a fazer',
+      )
+      return
+    }
+  } catch (errExist) {
+    console.error(
+      '[PERIOD_CLOSING_AUTO] falha ao verificar existência do corte ' +
+        cutoff +
+        ': ' +
+        String(errExist && errExist.message),
+    )
+    // Falhou a verificação: NÃO criar registro às cegas (evita duplicar num
+    // bug de leitura). Sai; a próxima execução da janela tenta de novo.
+    return
+  }
+
+  // ---- Operadores ativos (required_operators = quem precisa dar aceite) ----
+  // Mesmo filtro do disparo manual em A9_period_closing.js.
+  var operatorIds = []
+  try {
+    var ops = $app.findRecordsByFilter(
+      'users',
+      'active = true && role != "cliente_gestor" && role != "cliente_solicitante" && role != "auditor"',
+      '',
+      0,
+      0,
+    )
+    for (var oi = 0; oi < ops.length; oi++) operatorIds.push(ops[oi].id)
+  } catch (errOps) {
+    $app.logger().error('period-closing/auto operators', 'error', String(errOps && errOps.message))
+  }
+
+  // ---- Cria o registro do fechamento (mesma forma do disparo manual) ----
+  var rec = null
+  try {
+    var col = $app.findCollectionByNameOrId('period_closings')
+    rec = new Record(col)
+    rec.set('cutoff_date', cutoff)
+    rec.set('status', 'Aberto')
+    rec.set('required_operators', JSON.stringify(operatorIds))
+    rec.set('period_ym', periodYm)
+    rec.set('started_by_name', 'Sistema — automático')
+    rec.set('started_at', new Date().toISOString())
+    $app.save(rec)
+  } catch (errSave) {
+    $app.logger().error('period-closing/auto save', 'error', String(errSave && errSave.message))
+    return
+  }
+
+  console.log(
+    '[PERIOD_CLOSING_AUTO] fechamento criado | corte=' +
+      cutoff +
+      ' | id=' +
+      rec.id +
+      ' | operadores obrigados=' +
+      operatorIds.length,
+  )
+
+  // ---- E-mail: fechamento DISPARADO — mesmos destinatários do manual
+  // (admin/gestor por role + perfis Qualidade e Gestão & Supervisão), sem
+  // exclusão de autor (não há autor humano) ----
+  var recipients = []
+  var seenEmails = {}
+  function addRecipient(u) {
+    if (!u) return
+    try {
+      if (!u.getBool('active')) return
+    } catch (_) {
+      return
+    }
+    var em = String(u.getString('email') || '')
+      .trim()
+      .toLowerCase()
+    if (!em || em.indexOf('@') < 1) return
+    if (seenEmails[em]) return
+    seenEmails[em] = true
+    recipients.push({ email: em, name: String(u.getString('name') || 'Usuário') })
+  }
+
+  try {
+    var coreUsers = $app.findRecordsByFilter(
+      'users',
+      'active = true && (role = "admin" || role = "gestor")',
+      '',
+      0,
+      0,
+    )
+    for (var cu = 0; cu < coreUsers.length; cu++) addRecipient(coreUsers[cu])
+  } catch (errCore) {
+    console.error(
+      '[PERIOD_CLOSING_AUTO] falha ao resolver admin/gestor: ' + String(errCore && errCore.message),
+    )
+  }
+
+  try {
+    var profRows = $app.findRecordsByFilter(
+      'profiles',
+      'name = "Qualidade" || name = "Gestão & Supervisão"',
+      '',
+      0,
+      0,
+    )
+    var profFilter = ''
+    for (var pr = 0; pr < profRows.length; pr++) {
+      var pid = String(profRows[pr].id).replace(/"/g, '\\"')
+      profFilter = profFilter + (profFilter ? ' || ' : '') + 'profile_id = "' + pid + '"'
+    }
+    if (profFilter) {
+      var profUsers = $app.findRecordsByFilter(
+        'users',
+        'active = true && (' + profFilter + ')',
+        '',
+        0,
+        0,
+      )
+      for (var pu = 0; pu < profUsers.length; pu++) addRecipient(profUsers[pu])
+    }
+  } catch (errProf) {
+    console.error(
+      '[PERIOD_CLOSING_AUTO] falha ao resolver perfis: ' + String(errProf && errProf.message),
+    )
+  }
+
+  var mgmtUrl = BASE_URL + '/reports/fechamento-periodo'
+  var subject = 'Lógos AITSM — Fechamento de Período disparado (corte ' + cutoff + ')'
+
+  var htmlContent =
+    '<!DOCTYPE html><html><head><meta charset="UTF-8"></head>' +
+    '<body style="margin:0;padding:24px;font-family:Arial,sans-serif;background-color:#f1f5f9;color:#0f172a;">' +
+    '<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:10px;overflow:hidden;">' +
+    '<tr><td style="padding:28px 36px;background-color:#17181C;border-bottom:4px solid #D97706;"><span style="font-size:22px;font-weight:900;color:#FCD34D;letter-spacing:0.5px;text-transform:uppercase;">Lógos AITSM</span>' +
+    '<p style="margin:6px 0 0 0;font-size:13px;color:#e2e8f0;">Fechamento de Período — disparo automático</p></td></tr>' +
+    '<tr><td style="padding:36px;line-height:1.7;font-size:15px;color:#1e293b;">' +
+    '<p style="margin:0 0 14px 0;">Olá,</p>' +
+    '<p style="margin:0 0 14px 0;">O <strong>fechamento de período</strong> com data de corte <strong>' +
+    esc(cutoff) +
+    '</strong> (mês de ' +
+    esc(periodLabel) +
+    ') foi <strong>disparado automaticamente pelo sistema</strong> na virada do mês.</p>' +
+    '<div style="margin:0 0 14px 0;padding:14px 18px;background-color:#fffbeb;border-left:3px solid #D97706;border-radius:6px;">' +
+    '<p style="margin:0 0 6px 0;font-size:14px;">A partir de agora, <strong>lançamentos em data anterior ao corte estão bloqueados</strong> (horas de chamado, horas trabalhadas e horas em projeto).</p>' +
+    '<p style="margin:0;font-size:13px;color:#92400e;">Os <strong>aceites dos operadores continuam manuais</strong> — cada responsável confirma na página de gestão do fechamento.</p></div>' +
+    '<p style="margin:0;">Acesse a página de gestão para acompanhar os aceites por operador.</p>' +
+    '</td></tr>' +
+    '<tr><td style="padding:0 36px 32px 36px;"><a href="' +
+    mgmtUrl +
+    '" target="_blank" style="font-size:15px;font-family:Arial,sans-serif;color:#ffffff;text-decoration:none;padding:12px 26px;border-radius:6px;display:inline-block;font-weight:600;background-color:#D97706;">Abrir gestão do fechamento</a></td></tr>' +
+    '<tr><td style="padding:22px 36px;background-color:#f1f5f9;font-size:12px;color:#64748b;text-align:center;">Lógos AITSM • Central de Serviços Inteligente</td></tr>' +
+    '</table></body></html>'
+  var textContent =
+    'Fechamento de Período disparado (corte ' +
+    cutoff +
+    ')\n\n' +
+    'Disparado automaticamente pelo sistema na virada do mês (' +
+    periodLabel +
+    ').\n' +
+    'Lançamentos em data anterior ao corte estão bloqueados.\n' +
+    'Aceites dos operadores continuam manuais.\n' +
+    'Gestão do fechamento: ' +
+    mgmtUrl +
+    '\n\n' +
+    '— Lógos AITSM (e-mail automático, não responda)'
+
+  // ---- Dedupe por destinatário em email_sent_logs (mesma chave do manual) ----
+  var ledgerCol = $app.findCollectionByNameOrId('email_sent_logs')
+  var sentCount = 0
+
+  function alreadySent(recipient) {
+    try {
+      var dup = $app.findFirstRecordByFilter(
+        'email_sent_logs',
+        'alert_key = "period_closing_started" && reference_id = "' +
+          rec.id +
+          '" && recipient = "' +
+          String(recipient).replace(/"/g, '\\"') +
+          '"',
+      )
+      return !!dup
+    } catch (_) {
+      return false
+    }
+  }
+
+  function logSent(recipient) {
+    try {
+      var log = new Record(ledgerCol)
+      log.set('alert_key', 'period_closing_started')
+      log.set('reference_id', rec.id)
+      log.set('recipient', String(recipient).trim().toLowerCase())
+      log.set('sent_at', new Date().toISOString().replace('T', ' '))
+      log.set('subject', subject)
+      log.set('meta', JSON.stringify({ transport: 'skip_cloud', origin: 'auto_cron' }))
+      $app.save(log)
+    } catch (errLog) {
+      console.warn(
+        '[PERIOD_CLOSING_AUTO] falha ao salvar email_sent_logs: ' +
+          String(errLog && errLog.message),
+      )
+    }
+  }
+
+  var senderAddress = SENDER_FALLBACK
+  var senderName = 'Lógos AITSM'
+  try {
+    var stCfg = $app.settings
+    if (typeof stCfg === 'function') stCfg = stCfg()
+    if (stCfg && stCfg.meta && stCfg.meta.senderAddress) senderAddress = stCfg.meta.senderAddress
+    if (stCfg && stCfg.meta && stCfg.meta.senderName) senderName = stCfg.meta.senderName
+  } catch (_) {}
+
+  for (var mi = 0; mi < recipients.length; mi++) {
+    var dest = recipients[mi]
+    if (alreadySent(dest.email)) {
+      console.log('[PERIOD_CLOSING_AUTO] já enviado antes — pulado: ' + dest.email)
+      continue
+    }
+    // Grava o ledger ANTES do envio (mesma mecânica do lembrete): se o envio
+    // falhar, o erro é logado e o fechamento do mês não vira spam em
+    // reexecuções do cron.
+    logSent(dest.email)
+    try {
+      var msg = new MailerMessage({
+        from: { address: senderAddress, name: senderName },
+        to: [{ address: dest.email }],
+        subject: subject,
+        html: htmlContent,
+        text: textContent,
+      })
+      $app.newMailClient().send(msg)
+      sentCount++
+      console.log('[PERIOD_CLOSING_AUTO] e-mail de disparo enviado | destinatário=' + dest.email)
+    } catch (errSend) {
+      console.error(
+        '[PERIOD_CLOSING_AUTO] FALHA no envio | destinatário=' +
+          dest.email +
+          ' | motivo: ' +
+          String(errSend && errSend.message),
+      )
+    }
+  }
+
+  console.log(
+    '[PERIOD_CLOSING_AUTO] fim | corte=' +
+      cutoff +
+      ' | elegíveis=' +
+      recipients.length +
+      ' | enviados=' +
+      sentCount,
+  )
+})

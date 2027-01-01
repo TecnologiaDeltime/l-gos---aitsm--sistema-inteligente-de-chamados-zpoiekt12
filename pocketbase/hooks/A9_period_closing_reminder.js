@@ -1,13 +1,14 @@
 // ============================================================================
 // A9_period_closing_reminder.js — Lembrete preventivo do Fechamento de Período
-// (LÓGOS AITSM, v0.0.802)
+// (LÓGOS AITSM, v0.0.803)
 //
-// O Fechamento de Período não é automático: um responsável precisa dispará-lo
-// manualmente em /reports/fechamento-periodo. Este cron roda diariamente e,
-// no PENÚLTIMO dia do mês (2 dias antes do fim — ex. 30/01, 28/02 em ano
-// comum, 30/12), envia UM e-mail institucional lembrando os responsáveis de
-// iniciar o fechamento, para não esquecerem (caso concreto: dezembro/2026
-// terminou sem ninguém disparar o fechamento).
+// Desde a v0.0.803 o INÍCIO do fechamento é automático no primeiro dia do mês
+// (cron period_closing_auto, hook A9_period_closing_auto.js), mas os ACEITES
+// continuam manuais. Este cron segue valendo como REDDE DE SEGURANÇA: roda
+// diariamente e, no PENÚLTIMO dia do mês (2 dias antes do fim — ex. 30/01,
+// 28/02 em ano comum, 30/12), envia UM e-mail institucional lembrando os
+// responsáveis de acompanhar o fechamento e dar os aceites, caso a automação
+// não tenha conseguido rodar (ex. backend fora do ar nos dias 1 a 3).
 //
 // Destinatários (mesma mecânica do A9_period_closing.js, sem exclusão de
 // autor — aviso coletivo): usuários ativos com role "admin" ou "gestor" OU
@@ -15,10 +16,11 @@
 //   Qualidade, Gestor, Administrador, Supervisão Técnica.
 //
 // Supressão inteligente: se já existir um registro em period_closings com
-// cutoff_date dentro do mês corrente (fechamento do mês já iniciado, em
-// qualquer status), o lembrete é omitido. Fechamentos ANTERIORES em aberto
-// NÃO suprimem o lembrete — pelo contrário, são listados no e-mail como
-// pendências (ex. novembro/2026 aberto sem aceites).
+// cutoff_date dentro do mês corrente (fechamento do mês já iniciado —
+// manualmente ou pelo cron automático —, em qualquer status), o lembrete é
+// omitido. Fechamentos ANTERIORES em aberto NÃO suprimem o lembrete — pelo
+// contrário, são listados no e-mail como pendências (ex. novembro/2026
+// aberto sem aceites).
 //
 // Anti-duplicidade: ledger em email_sent_logs (alert_key
 // "period_closing_reminder", reference_id "reminder_AAAA-MM",

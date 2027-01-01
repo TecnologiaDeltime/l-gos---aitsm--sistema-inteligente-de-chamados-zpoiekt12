@@ -58,7 +58,11 @@ routerAdd('GET', '/backend/v1/period-closing/guard', (e) => {
   return e.json(200, { blocked_before: blockedBefore, closing_id: closingId, status: status })
 })
 
-// ---------- Disparo do fechamento (Admin + Qualidade: period_closing_manage) ----------
+// ---------- Disparo do fechamento (Admin + Qualidade: period_closing_manage)
+// Desde a v0.0.803 o início também acontece AUTOMATICAMENTE na virada do mês
+// (cron period_closing_auto, hook A9_period_closing_auto.js), criando o
+// registro com started_by_name "Sistema — automático" e disparando os mesmos
+// e-mails. Os aceites continuam manuais. ----------
 routerAdd(
   'POST',
   '/backend/v1/period-closing/start',
