@@ -32,6 +32,10 @@ const VARIABLES = [
   '{{prioridade}}',
   '{{prazo}}',
   '{{operador}}',
+  '{{periodo}}',
+  '{{cutoff}}',
+  '{{janela}}',
+  '{{link}}',
 ]
 
 const STATUS_BADGE: Record<string, string> = {

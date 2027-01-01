@@ -1,6 +1,6 @@
 // ============================================================================
 // A9_period_closing_auto.js — Fechamento de Período AUTOMÁTICO (LÓGOS AITSM)
-// (v0.0.806)
+// (v0.0.806; alerta não-executado também por WhatsApp a partir da v0.0.807)
 
 // HORÁRIO E JANELA DE DIAS CONFIGURÁVEIS (v0.0.805): a agenda do cron é fixa
 // no deploy, então o job roda A CADA 5 MINUTOS e, dentro do callback, compara
@@ -51,7 +51,8 @@
 // criado na virada, o lembrete passa a cobrir apenas o cenário de fallback
 // (backend fora do ar nos 4 dias da janela da automação).
 //
-// ALERTA DE FECHAMENTO NÃO EXECUTADO (v0.0.806): se a janela de dias
+// ALERTA DE FECHAMENTO NÃO EXECUTADO (v0.0.806; WhatsApp a partir da
+// v0.0.807): se a janela de dias
 // configurada TERMINOU (dia atual > period_closing_auto_day_end) e NÃO existe
 // registro em period_closings com cutoff_date = último dia do mês anterior,
 // envia UM e-mail URGENTE por destinatário avisando que o fechamento do
@@ -64,7 +65,15 @@
 // fechamento já existe (manual ou automático, qualquer status), NADA é
 // enviado. Se a verificação de existência falha, o alerta é omitido (nunca
 // alarme falso). Destinatários vazios (nenhum usuário com os perfis) não são
-// erro: apenas log de omissão.
+// erro: apenas log de omissão. Além do e-mail, o MESMO alerta é ENFILEIRADO
+// por WhatsApp (coleção whatsapp_queue, status "pendente", mecânica do hook
+// A0_whatsapp_notify) para os MESMOS destinatários que tiverem telefone
+// cadastrado em users.phone: canal global habilitado + evento habilitado
+// (event_key "period_closing_not_executed", seeded pela migração
+// 1733000004) + template salvo (fallback para o padrão do catálogo) +
+// dedupe PRÓPRIO em email_sent_logs (alert_key
+// "period_closing_not_executed_whatsapp", reference_id = cutoff_date) — um
+// WhatsApp por destinatário por mês, separado do dedupe do e-mail.
 //
 // IMPORTANTE (runtime Goja/PocketBase): o callback do cron roda em POOL DE VM
 // PRÓPRIA — nada de helpers globais de outros hooks; TODA a lógica vive
@@ -262,7 +271,11 @@ cronAdd('period_closing_auto', '*/5 * * * *', function () {
         if (!em || em.indexOf('@') < 1) return
         if (alertSeen[em]) return
         alertSeen[em] = true
-        alertRecipients.push({ email: em, name: String(u.getString('name') || 'Usuário') })
+        alertRecipients.push({
+          email: em,
+          name: String(u.getString('name') || 'Usuário'),
+          phone: String(u.getString('phone') || '').trim(),
+        })
       }
       try {
         var aCoreUsers = $app.findRecordsByFilter(
@@ -465,6 +478,152 @@ cronAdd('period_closing_auto', '*/5 * * * *', function () {
           ' | enviados=' +
           aSentCount,
       )
+
+      // ================================================================
+      // WhatsApp — MESMO alerta, canal enfileirado (v0.0.807)
+      // Mesma mecânica do A0_whatsapp_notify, 100% inline (escopo próprio
+      // do hook): canal global habilitado + evento habilitado → template
+      // → dedupe próprio (email_sent_logs, alert_key
+      // "period_closing_not_executed_whatsapp") → enfileira em
+      // whatsapp_queue com status "pendente". Só destinatários COM telefone.
+      // ================================================================
+      try {
+        // 1) Canal global habilitado?
+        var waChan = $app.findRecordsByFilter(
+          'whatsapp_channel_config',
+          'scope = "global" && enabled = true',
+          '',
+          1,
+          0,
+        )
+        if (waChan.length === 0) {
+          console.log(
+            '[PERIOD_CLOSING_AUTO] WhatsApp não-executado: canal global desabilitado — nada enfileirado',
+          )
+        } else {
+          // 2) Evento habilitado?
+          var waEv = $app.findRecordsByFilter(
+            'whatsapp_event_configs',
+            'event_key = "period_closing_not_executed" && enabled = true',
+            '',
+            1,
+            0,
+          )
+          if (waEv.length === 0) {
+            console.log(
+              '[PERIOD_CLOSING_AUTO] WhatsApp não-executado: evento period_closing_not_executed desabilitado — nada enfileirado',
+            )
+          } else {
+            // 3) Template (salvo > padrão) com as variáveis do período
+            var waTpl =
+              String(waEv[0].getString('template') || '') ||
+              '🚨 URGENTE: o Fechamento de Período de {{periodo}} (corte {{cutoff}}) NÃO foi executado.\nA janela automática ({{janela}}) já terminou.\nDispare manualmente em Relatórios > Fechamento de Período: {{link}}'
+            var waMessage = waTpl
+              .replace(/\{\{\s*periodo\s*\}\}/g, aPeriodLabel)
+              .replace(/\{\{\s*cutoff\s*\}\}/g, aCutoff)
+              .replace(/\{\{\s*janela\s*\}\}/g, configuredDays)
+              .replace(/\{\{\s*link\s*\}\}/g, aMgmtUrl)
+
+            // 4) Dedupe PRÓPRIO (1x por mês por destinatário) + envio
+            var waQueueCol = $app.findCollectionByNameOrId('whatsapp_queue')
+            var waSentCount = 0
+            var waEligible = 0
+            for (var wai = 0; wai < alertRecipients.length; wai++) {
+              var waDest = alertRecipients[wai]
+              var waPhone = String(waDest.phone || '').trim()
+              if (!waPhone) continue // sem telefone cadastrado: pula
+              waEligible++
+              var waDup = null
+              try {
+                waDup = $app.findFirstRecordByFilter(
+                  'email_sent_logs',
+                  'alert_key = "period_closing_not_executed_whatsapp" && reference_id = "' +
+                    aRefId +
+                    '" && recipient = "' +
+                    String(waPhone).replace(/"/g, '\\"') +
+                    '"',
+                )
+              } catch (_) {
+                waDup = null
+              }
+              if (waDup) {
+                console.log(
+                  '[PERIOD_CLOSING_AUTO] WhatsApp não-executado: já enviado antes — pulado: ' +
+                    waPhone,
+                )
+                continue
+              }
+              // Ledger ANTES de enfileirar (mesma mecânica do e-mail): se
+              // falhar, loga e segue — o mês não vira spam em reexecuções.
+              try {
+                var waLog = new Record(aLedgerCol)
+                waLog.set('alert_key', 'period_closing_not_executed_whatsapp')
+                waLog.set('reference_id', aRefId)
+                waLog.set('recipient', waPhone)
+                waLog.set('sent_at', new Date().toISOString().replace('T', ' '))
+                waLog.set('subject', 'WhatsApp — ' + aSubject)
+                waLog.set(
+                  'meta',
+                  JSON.stringify({ transport: 'whatsapp_queue', period: aCutoff.substring(0, 7) }),
+                )
+                $app.save(waLog)
+              } catch (errWaLog) {
+                console.warn(
+                  '[PERIOD_CLOSING_AUTO] WhatsApp não-executado: falha ao salvar email_sent_logs: ' +
+                    String(errWaLog && errWaLog.message),
+                )
+              }
+              try {
+                var waRec = new Record(waQueueCol)
+                waRec.set('event_key', 'period_closing_not_executed')
+                waRec.set('ticket_id', '')
+                waRec.set('ticket_number', 'corte ' + aCutoff)
+                waRec.set('recipient', waPhone)
+                waRec.set('recipient_name', waDest.name || 'Fila automática')
+                waRec.set('message', waMessage)
+                waRec.set('status', 'pendente')
+                waRec.set(
+                  'status_detail',
+                  'Alerta de fechamento não executado (corte ' + aCutoff + ')',
+                )
+                $app.save(waRec)
+                waSentCount++
+                console.log(
+                  '[PERIOD_CLOSING_AUTO] WhatsApp não-executado enfileirado | corte=' +
+                    aCutoff +
+                    ' | destinatário=' +
+                    waPhone,
+                )
+              } catch (errWaSend) {
+                console.error(
+                  '[PERIOD_CLOSING_AUTO] WhatsApp não-executado: FALHA ao enfileirar | destinatário=' +
+                    waPhone +
+                    ' | motivo: ' +
+                    String(errWaSend && errWaSend.message),
+                )
+              }
+            }
+            if (waEligible === 0) {
+              console.warn(
+                '[PERIOD_CLOSING_AUTO] WhatsApp não-executado: nenhum destinatário com telefone cadastrado — nada enfileirado',
+              )
+            }
+            console.log(
+              '[PERIOD_CLOSING_AUTO] WhatsApp não-executado: fim | corte=' +
+                aCutoff +
+                ' | elegíveis=' +
+                waEligible +
+                ' | enfileirados=' +
+                waSentCount,
+            )
+          }
+        }
+      } catch (errWa) {
+        console.error(
+          '[PERIOD_CLOSING_AUTO] WhatsApp não-executado: erro inesperado: ' +
+            String(errWa && errWa.message),
+        )
+      }
     } catch (errAlert) {
       console.error(
         '[PERIOD_CLOSING_AUTO] alerta não-executado: erro inesperado: ' +

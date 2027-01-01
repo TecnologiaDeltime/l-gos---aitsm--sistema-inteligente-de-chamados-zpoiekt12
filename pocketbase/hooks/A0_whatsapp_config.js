@@ -65,6 +65,7 @@ routerAdd(
       'ticket_paused',
       'ticket_resumed',
       'approval_requested',
+      'period_closing_not_executed',
     ]
 
     if (!hasChannel && !hasEvent && !isTest) {

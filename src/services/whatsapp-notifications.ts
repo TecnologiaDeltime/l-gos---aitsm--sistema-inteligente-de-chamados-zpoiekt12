@@ -125,6 +125,15 @@ export const WHATSAPP_EVENT_CATALOG: WhatsappEventDef[] = [
       '✅ Aprovação solicitada para o chamado {{ticket}}.\nCliente: {{cliente}}\nTítulo: {{titulo}}\nStatus: {{status}}\nOperador: {{operador}}',
     vars: ['ticket', 'cliente', 'titulo', 'status', 'operador'],
   },
+  {
+    key: 'period_closing_not_executed',
+    label: 'Fechamento de Período não executado',
+    description:
+      'Alerta URGENTE: a janela automática terminou sem o fechamento do período ser criado. Enfileirado junto com o e-mail para os mesmos destinatários que têm telefone cadastrado.',
+    defaultTemplate:
+      '🚨 URGENTE: o Fechamento de Período de {{periodo}} (corte {{cutoff}}) NÃO foi executado.\nA janela automática ({{janela}}) já terminou.\nDispare manualmente em Relatórios > Fechamento de Período: {{link}}',
+    vars: ['periodo', 'cutoff', 'janela', 'link'],
+  },
 ]
 
 /** Estado fixo do canal: desconectado até o admin conectar via Conectores */
