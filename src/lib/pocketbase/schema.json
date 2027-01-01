@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01T19:41:15.077Z",
+  "generatedAt": "2027-01-01T19:51:27.488Z",
   "collections": [
     {
       "name": "users",
@@ -12370,6 +12370,18 @@
         {
           "name": "period_closing_auto_time",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "period_closing_auto_day_start",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "period_closing_auto_day_end",
+          "type": "number",
           "required": false,
           "system": false
         }

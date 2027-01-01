@@ -1,13 +1,15 @@
 // ============================================================================
 // A9_period_closing_auto.js — Fechamento de Período AUTOMÁTICO (LÓGOS AITSM)
-// (v0.0.804)
+// (v0.0.805)
 
-// HORÁRIO DO DISPARO CONFIGURÁVEL (v0.0.804): a agenda do cron é fixa no
-// deploy, então o job roda A CADA 5 MINUTOS e, dentro do callback, compara a
-// hora/minuto atuais em UTC com o campo period_closing_auto_time do registro
-// global de system_settings (padrão "06:30", migrado como texto "HH:MM").
-// O disparo acontece quando o relógio UTC BATE (ou passou dentro do mesmo
-// ciclo do dia) o horário configurado, sempre dentro da janela dias 1–3.
+// HORÁRIO E JANELA DE DIAS CONFIGURÁVEIS (v0.0.805): a agenda do cron é fixa
+// no deploy, então o job roda A CADA 5 MINUTOS e, dentro do callback, compara
+// a hora/minuto atuais em UTC com o campo period_closing_auto_time do
+// registro global de system_settings (padrão "06:30", texto "HH:MM") e o dia
+// do mês atual com a janela period_closing_auto_day_start/end (padrão 1–3,
+// migrados como inteiros 1–28). O disparo acontece quando o relógio UTC BATE
+// (ou passou dentro do mesmo ciclo do dia) o horário configurado, dentro da
+// janela de dias configurada.
 // Guard de dia: a variável local guarda o último dia executado — como o pool
 // de VM do cron pode recriar o escopo, a idempotência REAL continua sendo a
 // existência do fechamento por cutoff_date + dedupe em email_sent_logs.
@@ -119,6 +121,9 @@ cronAdd('period_closing_auto', '*/5 * * * *', function () {
   var cfgHour = 6
   var cfgMin = 30
   var configuredTime = '06:30'
+  var cfgDayStart = 1
+  var cfgDayEnd = 3
+  var configuredDays = '1 a 3'
   try {
     var settingsRec = $app.findFirstRecordByFilter('system_settings', 'key = "global"')
     if (settingsRec) {
@@ -133,10 +138,21 @@ cronAdd('period_closing_auto', '*/5 * * * *', function () {
           configuredTime = p2(ch) + ':' + p2(cm)
         }
       }
+      // ---- Janela de dias do mês (v0.0.805) ----
+      // Lê period_closing_auto_day_start/day_end; inválidos/ausentes →
+      // cai no padrão 1–3 (comportamento original preservado).
+      var rawStart = parseInt(String(settingsRec.getInt('period_closing_auto_day_start') || ''), 10)
+      var rawEnd = parseInt(String(settingsRec.getInt('period_closing_auto_day_end') || ''), 10)
+      if (rawStart >= 1 && rawStart <= 28 && rawEnd >= 1 && rawEnd <= 28 && rawStart <= rawEnd) {
+        cfgDayStart = rawStart
+        cfgDayEnd = rawEnd
+        configuredDays =
+          rawStart === rawEnd ? 'dia ' + rawStart : 'dias ' + rawStart + ' a ' + rawEnd
+      }
     }
   } catch (errCfg) {
     console.error(
-      '[PERIOD_CLOSING_AUTO] falha ao ler period_closing_auto_time: ' +
+      '[PERIOD_CLOSING_AUTO] falha ao ler configuração do disparo automático: ' +
         String(errCfg && errCfg.message),
     )
   }
@@ -158,11 +174,15 @@ cronAdd('period_closing_auto', '*/5 * * * *', function () {
   globalThis.__periodClosingAutoLastFiredDay = utcDayKey
 
   console.log(
-    '[PERIOD_CLOSING_AUTO] horário configurado ' + configuredTime + ' UTC batido — executando',
+    '[PERIOD_CLOSING_AUTO] horário configurado ' +
+      configuredTime +
+      ' UTC batido — executando (janela de dias: ' +
+      configuredDays +
+      ')',
   )
 
-  // ---- Janela de execução: primeiro dia do mês (catch-up até o dia 3) ----
-  if (day > 3) return
+  // ---- Janela de execução: dias configurados do mês (padrão 1–3) ----
+  if (day < cfgDayStart || day > cfgDayEnd) return
 
   // ---- Período alvo: o mês ANTERIOR ----
   var prevY = year
