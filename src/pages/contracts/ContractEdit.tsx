@@ -14,7 +14,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Loader2, ArrowLeft, Save, AlertCircle, Plus, Trash2, Check } from 'lucide-react'
+import {
+  Loader2,
+  ArrowLeft,
+  Save,
+  AlertCircle,
+  Plus,
+  Trash2,
+  Check,
+  CornerDownRight,
+} from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   getContract,
@@ -199,11 +208,16 @@ export default function ContractEdit() {
   // Soma em tempo real (em SEGUNDOS) das horas distribuídas nos acordos
   // (níveis + personalizados). Os campos do formulário estão em HH:MM:SS.
   const allocatedHours = useMemo(() => {
-    const levelSum = CONTRACT_HOURS_LEVELS.reduce((sum, lvl) => {
-      const v = form[lvl.key]
-      const s = parseDurationToSeconds(v)
-      return sum + (s ?? 0)
-    }, 0)
+    // Backoffice NÃO soma no total alocado: é subárea do Nível 1 (0.0.729/0.0.730)
+    // e suas horas são sub-limite dentro do bloco de horas_level1.
+    const levelSum = CONTRACT_HOURS_LEVELS.filter((lvl) => lvl.key !== 'hours_backoffice').reduce(
+      (sum, lvl) => {
+        const v = form[lvl.key]
+        const s = parseDurationToSeconds(v)
+        return sum + (s ?? 0)
+      },
+      0,
+    )
     const customSum = customAgreements.reduce((sum, a) => {
       if (!a.active) return sum
       const s = parseDurationToSeconds(a.hours)
@@ -347,6 +361,99 @@ export default function ContractEdit() {
     fieldErrors[field] ? <p className="text-xs text-red-500 mt-0.5">{fieldErrors[field]}</p> : null
 
   const inputCls = 'h-9 text-sm'
+
+  // Linha de um acordo base (checkbox + rótulo + horas + remover).
+  const renderLevelRow = (key: string) => {
+    const level = CONTRACT_HOURS_LEVELS.find((l) => l.key === key)
+    if (!level) return null
+    const active = form[key] !== '' && form[key] !== undefined && form[key] !== null
+    return (
+      <div className="flex items-center gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+        <Checkbox
+          id={`dist-${key}`}
+          checked={active}
+          onCheckedChange={(checked) => set(key, checked ? form[key] || '00:00:00' : '')}
+        />
+        <label
+          htmlFor={`dist-${key}`}
+          className="text-xs font-medium cursor-pointer select-none min-w-[110px]"
+        >
+          {level.label}
+        </label>
+        <DurationInput
+          className={cn(inputCls, !active && 'opacity-40 pointer-events-none')}
+          placeholder="00:00:00"
+          value={form[key] ?? ''}
+          disabled={!active}
+          onChange={(val) => set(key, val)}
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 text-red-500 hover:text-red-600"
+          title={`Remover ${level.label}`}
+          onClick={() => {
+            setRemovedLevels((prev) => [...prev, key])
+            set(key, '')
+          }}
+        >
+          <Trash2 className="h-4 w-4" />
+        </Button>
+      </div>
+    )
+  }
+
+  // Bloco do Backoffice: SUBÁREA do Nível 1 — aparece indentado logo abaixo do
+  // campo do Nível 1, com texto de ajuda deixando claro que as horas do
+  // Backoffice são debitadas do total do Nível 1 (sub-limite).
+  const renderBackofficeRow = () => {
+    const active = form.hours_backoffice !== '' && form.hours_backoffice != null
+    return (
+      <div>
+        <div className="ml-6 flex items-center gap-3 rounded-lg border border-l-4 border-slate-200 border-l-amber-500 bg-amber-50/40 p-3 dark:border-slate-700 dark:border-l-amber-500 dark:bg-amber-950/20">
+          <Checkbox
+            id="dist-hours_backoffice"
+            checked={active}
+            onCheckedChange={(checked) =>
+              set('hours_backoffice', checked ? form.hours_backoffice || '00:00:00' : '')
+            }
+          />
+          <label
+            htmlFor="dist-hours_backoffice"
+            className="text-xs font-medium cursor-pointer select-none min-w-[110px]"
+          >
+            Backoffice
+          </label>
+          <DurationInput
+            className={cn(inputCls, !active && 'opacity-40 pointer-events-none')}
+            placeholder="00:00:00"
+            value={form.hours_backoffice ?? ''}
+            disabled={!active}
+            onChange={(val) => set('hours_backoffice', val)}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 text-red-500 hover:text-red-600"
+            title="Remover Backoffice"
+            onClick={() => {
+              setRemovedLevels((prev) => [...prev, 'hours_backoffice'])
+              set('hours_backoffice', '')
+            }}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </div>
+        <p className="ml-6 mt-1 flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+          <CornerDownRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+          Subárea do Nível 1: as horas do Backoffice são debitadas do total de horas do Nível 1
+          (sub-limite dentro das horas do Nível 1).
+        </p>
+      </div>
+    )
+  }
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -601,48 +708,16 @@ export default function ContractEdit() {
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 {CONTRACT_HOURS_LEVELS.filter((level) => !removedLevels.includes(level.key)).map(
                   (level) => {
-                    const active =
-                      form[level.key] !== '' &&
-                      form[level.key] !== undefined &&
-                      form[level.key] !== null
+                    // Backoffice NÃO é um acordo base independente: é subárea do
+                    // Nível 1 (0.0.729/0.0.730) e o próprio campo do Nível 1 já
+                    // renderiza o bloco subordinado do Backoffice abaixo dele.
+                    if (level.key === 'hours_backoffice') return null
                     return (
-                      <div
-                        key={level.key}
-                        className="flex items-center gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700"
-                      >
-                        <Checkbox
-                          id={`dist-${level.key}`}
-                          checked={active}
-                          onCheckedChange={(checked) =>
-                            set(level.key, checked ? form[level.key] || '00:00:00' : '')
-                          }
-                        />
-                        <label
-                          htmlFor={`dist-${level.key}`}
-                          className="text-xs font-medium cursor-pointer select-none min-w-[110px]"
-                        >
-                          {level.label}
-                        </label>
-                        <DurationInput
-                          className={cn(inputCls, !active && 'opacity-40 pointer-events-none')}
-                          placeholder="00:00:00"
-                          value={form[level.key] ?? ''}
-                          disabled={!active}
-                          onChange={(val) => set(level.key, val)}
-                        />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-red-500 hover:text-red-600"
-                          title={`Remover ${level.label}`}
-                          onClick={() => {
-                            setRemovedLevels((prev) => [...prev, level.key])
-                            set(level.key, '')
-                          }}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
+                      <div key={level.key} className="space-y-1.5">
+                        {renderLevelRow(level.key)}
+                        {level.key === 'hours_level1' &&
+                          !removedLevels.includes('hours_backoffice') &&
+                          renderBackofficeRow()}
                       </div>
                     )
                   },

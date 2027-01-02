@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
-import { ArrowLeft, FileDown, Pencil, AlertTriangle } from 'lucide-react'
+import { ArrowLeft, FileDown, Pencil, AlertTriangle, CornerDownRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -138,12 +138,19 @@ export default function ContractView() {
     hours: contract[lvl.key],
     selected: selectedLevelKeys.includes(lvl.key),
   }))
+  // Backoffice é SUBÁREA do Nível 1 (0.0.729/0.0.730): suas horas são sub-limite
+  // dentro de hours_level1 e NÃO entram na soma do "Total Contratado".
+  const backofficeHours = Number(contract.hours_backoffice) || 0
+  const baseLevelsWithoutBackoffice = baseLevels.filter((b) => b.label !== 'Backoffice')
   const distributionRows = [
-    ...baseLevels,
+    ...baseLevelsWithoutBackoffice,
     ...activeCustomAgreements.map((a) => ({ label: a.name, hours: a.hours, selected: true })),
   ].filter((r) => Number(r.hours) > 0 || r.selected)
   const distributionTotal = distributionRows.reduce((acc, r) => acc + (Number(r.hours) || 0), 0)
-  const showDistribution = distributionRows.length > 0
+  const showDistribution = distributionRows.length > 0 || backofficeHours > 0
+  const showBackofficeRow =
+    backofficeHours > 0 ||
+    (selectedLevelKeys.includes('hours_level1') && selectedLevelKeys.includes('hours_backoffice'))
 
   // Consumo no período filtrado
   const totalPeriodMinutes = periodInteractions.reduce(
@@ -291,6 +298,16 @@ export default function ContractView() {
               <div key={i}>
                 <p className="text-xs text-slate-500 dark:text-slate-400">{row.label}</p>
                 <p className="text-sm font-medium">{formatHours(row.hours || 0)}</p>
+                {/* Backoffice aparece logo abaixo do Nível 1, indentado (subárea). */}
+                {row.label === 'Nível 1' && showBackofficeRow && (
+                  <div className="mt-2 ml-3 border-l-2 border-l-amber-500 pl-2">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                      <CornerDownRight className="h-3 w-3" aria-hidden="true" /> Backoffice (subárea
+                      do Nível 1)
+                    </p>
+                    <p className="text-sm font-medium">{formatHours(backofficeHours)}</p>
+                  </div>
+                )}
               </div>
             ))}
           </div>

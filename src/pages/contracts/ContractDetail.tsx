@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, Trash2, Check } from 'lucide-react'
+import { Plus, Trash2, Check, CornerDownRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -55,10 +55,15 @@ export default function ContractDetail() {
   // Soma em tempo real (em SEGUNDOS) das horas distribuídas nos acordos
   // (níveis + personalizados). Os campos do formulário estão em HH:MM:SS.
   const allocatedHours = useMemo(() => {
-    const levelSum = CONTRACT_HOURS_LEVELS.reduce((sum, lvl) => {
-      const s = parseDurationToSeconds(hoursByLevel[lvl.key])
-      return sum + (s ?? 0)
-    }, 0)
+    // Backoffice NÃO soma no total alocado: é subárea do Nível 1 (0.0.729/0.0.730)
+    // e suas horas são sub-limite dentro do bloco de horas_level1.
+    const levelSum = CONTRACT_HOURS_LEVELS.filter((lvl) => lvl.key !== 'hours_backoffice').reduce(
+      (sum, lvl) => {
+        const s = parseDurationToSeconds(hoursByLevel[lvl.key])
+        return sum + (s ?? 0)
+      },
+      0,
+    )
     const customSum = customAgreements.reduce((sum, a) => {
       if (!a.active) return sum
       const s = parseDurationToSeconds(a.hours)
@@ -246,56 +251,124 @@ export default function ContractDetail() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {CONTRACT_HOURS_LEVELS.filter((level) => !removedLevels.includes(level.key)).map(
                   (level) => {
+                    // Backoffice NÃO é um acordo base independente: é subárea do
+                    // Nível 1 (0.0.729/0.0.730) e o próprio bloco do Nível 1
+                    // renderiza o campo subordinado do Backoffice abaixo dele.
+                    if (level.key === 'hours_backoffice') return null
                     const active =
                       hoursByLevel[level.key] !== '' &&
                       hoursByLevel[level.key] !== undefined &&
                       hoursByLevel[level.key] !== null
+                    const backofficeActive =
+                      hoursByLevel.hours_backoffice !== '' &&
+                      hoursByLevel.hours_backoffice !== undefined &&
+                      hoursByLevel.hours_backoffice !== null
                     return (
-                      <div
-                        key={level.key}
-                        className="flex items-center gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700"
-                      >
-                        <Checkbox
-                          id={`new-${level.key}`}
-                          checked={active}
-                          onCheckedChange={(checked) =>
-                            setHoursByLevel((prev) => ({
-                              ...prev,
-                              [level.key]: checked ? prev[level.key] || '00:00:00' : '',
-                            }))
-                          }
-                        />
-                        <label
-                          htmlFor={`new-${level.key}`}
-                          className="text-xs font-medium cursor-pointer select-none min-w-[110px]"
-                        >
-                          {level.label}
-                        </label>
-                        <DurationInput
-                          className={cn('h-9 text-sm', !active && 'opacity-40 pointer-events-none')}
-                          placeholder="00:00:00"
-                          value={hoursByLevel[level.key] ?? ''}
-                          disabled={!active}
-                          onChange={(val) => {
-                            setHoursByLevel((prev) => ({
-                              ...prev,
-                              [level.key]: val,
-                            }))
-                          }}
-                        />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-red-500 hover:text-red-600"
-                          title={`Remover ${level.label}`}
-                          onClick={() => {
-                            setRemovedLevels((prev) => [...prev, level.key])
-                            setHoursByLevel((prev) => ({ ...prev, [level.key]: '' }))
-                          }}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
+                      <div key={level.key} className="space-y-1.5">
+                        <div className="flex items-center gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                          <Checkbox
+                            id={`new-${level.key}`}
+                            checked={active}
+                            onCheckedChange={(checked) =>
+                              setHoursByLevel((prev) => ({
+                                ...prev,
+                                [level.key]: checked ? prev[level.key] || '00:00:00' : '',
+                              }))
+                            }
+                          />
+                          <label
+                            htmlFor={`new-${level.key}`}
+                            className="text-xs font-medium cursor-pointer select-none min-w-[110px]"
+                          >
+                            {level.label}
+                          </label>
+                          <DurationInput
+                            className={cn(
+                              'h-9 text-sm',
+                              !active && 'opacity-40 pointer-events-none',
+                            )}
+                            placeholder="00:00:00"
+                            value={hoursByLevel[level.key] ?? ''}
+                            disabled={!active}
+                            onChange={(val) => {
+                              setHoursByLevel((prev) => ({
+                                ...prev,
+                                [level.key]: val,
+                              }))
+                            }}
+                          />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-red-500 hover:text-red-600"
+                            title={`Remover ${level.label}`}
+                            onClick={() => {
+                              setRemovedLevels((prev) => [...prev, level.key])
+                              setHoursByLevel((prev) => ({ ...prev, [level.key]: '' }))
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                        {level.key === 'hours_level1' &&
+                          !removedLevels.includes('hours_backoffice') && (
+                            <>
+                              <div className="ml-6 flex items-center gap-3 rounded-lg border border-l-4 border-slate-200 border-l-amber-500 bg-amber-50/40 p-3 dark:border-slate-700 dark:border-l-amber-500 dark:bg-amber-950/20">
+                                <Checkbox
+                                  id="new-hours_backoffice"
+                                  checked={backofficeActive}
+                                  onCheckedChange={(checked) =>
+                                    setHoursByLevel((prev) => ({
+                                      ...prev,
+                                      hours_backoffice: checked
+                                        ? prev.hours_backoffice || '00:00:00'
+                                        : '',
+                                    }))
+                                  }
+                                />
+                                <label
+                                  htmlFor="new-hours_backoffice"
+                                  className="text-xs font-medium cursor-pointer select-none min-w-[110px]"
+                                >
+                                  Backoffice
+                                </label>
+                                <DurationInput
+                                  className={cn(
+                                    'h-9 text-sm',
+                                    !backofficeActive && 'opacity-40 pointer-events-none',
+                                  )}
+                                  placeholder="00:00:00"
+                                  value={hoursByLevel.hours_backoffice ?? ''}
+                                  disabled={!backofficeActive}
+                                  onChange={(val) =>
+                                    setHoursByLevel((prev) => ({
+                                      ...prev,
+                                      hours_backoffice: val,
+                                    }))
+                                  }
+                                />
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8 text-red-500 hover:text-red-600"
+                                  title="Remover Backoffice"
+                                  onClick={() => {
+                                    setRemovedLevels((prev) => [...prev, 'hours_backoffice'])
+                                    setHoursByLevel((prev) => ({ ...prev, hours_backoffice: '' }))
+                                  }}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </div>
+                              <p className="ml-6 flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+                                <CornerDownRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                Subárea do Nível 1: as horas do Backoffice são debitadas do total de
+                                horas do Nível 1 (sub-limite dentro das horas do Nível 1).
+                              </p>
+                            </>
+                          )}
                       </div>
                     )
                   },
