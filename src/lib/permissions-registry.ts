@@ -1246,6 +1246,13 @@ const BASE_SYSTEM_MODULES: GranularModuleDefinition[] = [
         path: '/settings?tab=auto_assign',
       },
       {
+        key: 'settings_backoffice_exhaustion_alert',
+        label: 'Alerta Backoffice x Nível 1',
+        description:
+          'Configurar o alerta disparado quando o consumo ou a alocação de horas da fila Backoffice (subárea do Nível 1) ultrapassa a franquia de horas do Nível 1 do contrato',
+        path: '/settings?tab=backoffice_alert',
+      },
+      {
         key: 'settings_period_closing_time',
         label: 'Horário do Fechamento de Período Automático',
         description:

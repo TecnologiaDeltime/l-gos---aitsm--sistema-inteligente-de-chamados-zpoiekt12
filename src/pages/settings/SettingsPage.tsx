@@ -40,9 +40,10 @@ import ClientPortalSettingsTab from '@/components/settings/ClientPortalSettingsT
 import { AiTicketSettingsTab } from '@/components/settings/AiTicketSettingsTab'
 import { ClientConsumptionAgentTab } from '@/components/settings/ClientConsumptionAgentTab'
 import { AutoAssignSettingsTab } from '@/components/settings/AutoAssignSettingsTab'
+import { BackofficeExhaustionAlertTab } from '@/components/settings/BackofficeExhaustionAlertTab'
 import { OperatorCompanyTab } from '@/components/settings/OperatorCompanyTab'
 import { CustomFieldsSettingsTab } from '@/components/settings/CustomFieldsSettingsTab'
-import { Building2, ListTree, Server } from 'lucide-react'
+import { Building2, ListTree, Server, Layers } from 'lucide-react'
 import { ProjectDeadlinesSettingsTab } from '@/components/settings/ProjectDeadlinesSettingsTab'
 import { PrtgSettingsTab } from '@/components/settings/PrtgSettingsTab'
 import { ZabbixSettingsTab } from '@/components/settings/ZabbixSettingsTab'
@@ -126,27 +127,29 @@ export default function SettingsPage() {
                     ? 'consumption_agent'
                     : searchParams.get('tab') === 'auto_assign'
                       ? 'auto_assign'
-                      : searchParams.get('tab') === 'prtg'
-                        ? 'prtg'
-                        : searchParams.get('tab') === 'zabbix'
-                          ? 'zabbix'
-                          : searchParams.get('tab') === 'project-deadlines'
-                            ? 'project-deadlines'
-                            : searchParams.get('tab') === 'portal_triage'
-                              ? 'portal_triage'
-                              : searchParams.get('tab') === 'email_alerts'
-                                ? 'email_alerts'
-                                : searchParams.get('tab') === 'operator_company'
-                                  ? 'operator_company'
-                                  : searchParams.get('tab') === 'custom_fields'
-                                    ? 'custom_fields'
-                                    : searchParams.get('tab') === 'audit_log'
-                                      ? 'audit_log'
-                                      : searchParams.get('tab') === 'whatsapp_notifications'
-                                        ? 'whatsapp_notifications'
-                                        : searchParams.get('tab') === 'period_closing'
-                                          ? 'period_closing'
-                                          : 'general'
+                      : searchParams.get('tab') === 'backoffice_alert'
+                        ? 'backoffice_alert'
+                        : searchParams.get('tab') === 'prtg'
+                          ? 'prtg'
+                          : searchParams.get('tab') === 'zabbix'
+                            ? 'zabbix'
+                            : searchParams.get('tab') === 'project-deadlines'
+                              ? 'project-deadlines'
+                              : searchParams.get('tab') === 'portal_triage'
+                                ? 'portal_triage'
+                                : searchParams.get('tab') === 'email_alerts'
+                                  ? 'email_alerts'
+                                  : searchParams.get('tab') === 'operator_company'
+                                    ? 'operator_company'
+                                    : searchParams.get('tab') === 'custom_fields'
+                                      ? 'custom_fields'
+                                      : searchParams.get('tab') === 'audit_log'
+                                        ? 'audit_log'
+                                        : searchParams.get('tab') === 'whatsapp_notifications'
+                                          ? 'whatsapp_notifications'
+                                          : searchParams.get('tab') === 'period_closing'
+                                            ? 'period_closing'
+                                            : 'general'
   const [mainTab, setMainTab] = useState<
     | 'general'
     | 'portal'
@@ -161,6 +164,7 @@ export default function SettingsPage() {
     | 'profiles'
     | 'consumption_agent'
     | 'auto_assign'
+    | 'backoffice_alert'
     | 'prtg'
     | 'zabbix'
     | 'project-deadlines'
@@ -187,6 +191,7 @@ export default function SettingsPage() {
       | 'profiles'
       | 'consumption_agent'
       | 'auto_assign'
+      | 'backoffice_alert'
       | 'prtg'
       | 'zabbix'
       | 'project-deadlines'
@@ -221,21 +226,23 @@ export default function SettingsPage() {
                             ? { tab: 'consumption_agent' }
                             : tab === 'auto_assign'
                               ? { tab: 'auto_assign' }
-                              : tab === 'prtg'
-                                ? { tab: 'prtg' }
-                                : tab === 'zabbix'
-                                  ? { tab: 'zabbix' }
-                                  : tab === 'project-deadlines'
-                                    ? { tab: 'project-deadlines' }
-                                    : tab === 'operator_company'
-                                      ? { tab: 'operator_company' }
-                                      : tab === 'custom_fields'
-                                        ? { tab: 'custom_fields' }
-                                        : tab === 'audit_log'
-                                          ? { tab: 'audit_log' }
-                                          : tab === 'whatsapp_notifications'
-                                            ? { tab: 'whatsapp_notifications' }
-                                            : {},
+                              : tab === 'backoffice_alert'
+                                ? { tab: 'backoffice_alert' }
+                                : tab === 'prtg'
+                                  ? { tab: 'prtg' }
+                                  : tab === 'zabbix'
+                                    ? { tab: 'zabbix' }
+                                    : tab === 'project-deadlines'
+                                      ? { tab: 'project-deadlines' }
+                                      : tab === 'operator_company'
+                                        ? { tab: 'operator_company' }
+                                        : tab === 'custom_fields'
+                                          ? { tab: 'custom_fields' }
+                                          : tab === 'audit_log'
+                                            ? { tab: 'audit_log' }
+                                            : tab === 'whatsapp_notifications'
+                                              ? { tab: 'whatsapp_notifications' }
+                                              : {},
     )
   }
 
@@ -266,6 +273,8 @@ export default function SettingsPage() {
       setMainTab('consumption_agent')
     } else if (tabFromUrl === 'auto_assign' && mainTab !== 'auto_assign') {
       setMainTab('auto_assign')
+    } else if (tabFromUrl === 'backoffice_alert' && mainTab !== 'backoffice_alert') {
+      setMainTab('backoffice_alert')
     } else if (tabFromUrl === 'prtg' && mainTab !== 'prtg') {
       setMainTab('prtg')
     } else if (tabFromUrl === 'zabbix' && mainTab !== 'zabbix') {
@@ -771,6 +780,23 @@ export default function SettingsPage() {
             </Button>
           )}
 
+          {permissions.canAccessItem('settings', 'settings_backoffice_exhaustion_alert') && (
+            <Button
+              type="button"
+              size="sm"
+              variant={mainTab === 'backoffice_alert' ? 'default' : 'ghost'}
+              onClick={() => handleTabChange('backoffice_alert')}
+              className={`h-8 text-xs font-semibold rounded-lg transition-all ${
+                mainTab === 'backoffice_alert'
+                  ? 'bg-amber-500/20 text-amber-500 border border-amber-500/30 shadow-xs shadow-amber-500/10'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5 mr-1.5 text-amber-500" />
+              Backoffice x Nível 1
+            </Button>
+          )}
+
           {permissions.canAccessItem('settings', 'settings_prtg_monitoring') && (
             <Button
               type="button"
@@ -1049,6 +1075,14 @@ export default function SettingsPage() {
             canConfigure={permissions.canConfigure('settings_auto_assign')}
             canEdit={permissions.canEdit('settings_auto_assign')}
             canConfigureEscalation={permissions.canEdit('settings_escalation_timeout')}
+          />
+        )}
+
+      {/* SEÇÃO ALERTA BACKOFFICE X NÍVEL 1 */}
+      {mainTab === 'backoffice_alert' &&
+        permissions.canAccessItem('settings', 'settings_backoffice_exhaustion_alert') && (
+          <BackofficeExhaustionAlertTab
+            canConfigure={permissions.canEdit('settings_backoffice_exhaustion_alert')}
           />
         )}
 
