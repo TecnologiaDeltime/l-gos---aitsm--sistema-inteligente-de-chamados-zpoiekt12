@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-02T00:43:48.276Z",
+  "generatedAt": "2027-01-02T00:47:39.484Z",
   "collections": [
     {
       "name": "users",
@@ -12382,6 +12382,12 @@
         {
           "name": "period_closing_auto_day_end",
           "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "backoffice_exhaustion_alert_enabled",
+          "type": "bool",
           "required": false,
           "system": false
         }
