@@ -12,7 +12,8 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { CalendarDays, Clock, Info, Loader2, Save } from 'lucide-react'
+import { CalendarDays, Clock, Info, Loader2, Save, Send } from 'lucide-react'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   PERIOD_CLOSING_DEFAULT_DAY_END,
   PERIOD_CLOSING_DEFAULT_DAY_START,
@@ -21,6 +22,8 @@ import {
   savePeriodClosingAutoTime,
   usePeriodClosingAutoTime,
 } from '@/hooks/use-period-closing-auto-time'
+import { sendPeriodClosingAlertTest } from '@/services/period-closing-test'
+import { getServerValidationMessage } from '@/lib/pocketbase/errors'
 
 interface PeriodClosingAutoTimeTabProps {
   canEdit: boolean
@@ -56,6 +59,34 @@ export function PeriodClosingAutoTimeTab({ canEdit }: PeriodClosingAutoTimeTabPr
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [dayError, setDayError] = useState<string | null>(null)
+  const [testing, setTesting] = useState(false)
+
+  const handleSendTest = async () => {
+    if (!canEdit || testing) return
+    setTesting(true)
+    try {
+      const r = await sendPeriodClosingAlertTest()
+      const noPhone =
+        r.whatsapp_queued === 0 && !r.whatsapp_channel_enabled
+          ? ' Canal WhatsApp global está desabilitado — mensagem não sai (veja Conectores).'
+          : r.whatsapp_queued === 0 && r.whatsapp_channel_enabled && !r.whatsapp_event_enabled
+            ? ' Evento WhatsApp do alerta está desabilitado — mensagem não sai.'
+            : r.whatsapp_queued === 0 && r.whatsapp_channel_enabled && r.whatsapp_event_enabled
+              ? ' Nenhum destinatário com telefone cadastrado.'
+              : ''
+      toast({
+        title: `Teste enviado: ${r.email_sent} e-mail(s), ${r.whatsapp_queued} WhatsApp(s) em fila`,
+        description: `Destinatários reais (admin/gestor + perfis Qualidade, Gestor, Administrador, Supervisão Técnica), com marcação [TESTE].${noPhone}`,
+      })
+    } catch (e: unknown) {
+      const msg =
+        getServerValidationMessage(e) ??
+        (e instanceof Error ? e.message : 'Falha ao disparar o teste do alerta.')
+      toast({ title: 'Erro no teste do alerta', description: msg, variant: 'destructive' })
+    } finally {
+      setTesting(false)
+    }
+  }
 
   const isValid = isValidTime(time)
   const isValidDays =
@@ -286,6 +317,36 @@ export function PeriodClosingAutoTimeTab({ canEdit }: PeriodClosingAutoTimeTabPr
             {PERIOD_CLOSING_DEFAULT_DAY_START}–{PERIOD_CLOSING_DEFAULT_DAY_END})
           </span>
         )}
+        <TooltipProvider delayDuration={300}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleSendTest}
+                disabled={!canEdit || testing}
+                className="ml-auto"
+              >
+                {testing ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Enviando teste...
+                  </>
+                ) : (
+                  <>
+                    <Send className="mr-2 h-4 w-4" />
+                    Enviar teste do alerta
+                  </>
+                )}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-xs">
+              Envia a versão de TESTE do alerta “Fechamento de Período NÃO executado” aos
+              destinatários reais (e-mail + WhatsApp), para validar ponta a ponta. Não cria
+              fechamento e não interfere no alerta real do mês.
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
       </CardFooter>
     </Card>
   )
